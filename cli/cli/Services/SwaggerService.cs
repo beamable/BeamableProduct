@@ -741,6 +741,8 @@ public class SwaggerService
 			(nameof(SplitTagsIntoSeparateDocuments), SplitTagsIntoSeparateDocuments),
 			(nameof(ExtractBeamoV2Names), ExtractBeamoV2Names),
 			(nameof(ExtractAuthV2Names), ExtractAuthV2Names),
+			(nameof(ExtractInventoryV2Names), ExtractInventoryV2Names),
+			(nameof(ExtractPlayerInventoryV2Names), ExtractPlayerInventoryV2Names),
 			(nameof(AddTitlesToAllSchemasIfNone), AddTitlesToAllSchemasIfNone),
 			(nameof(RewriteObjectEnumsAsStrings), RewriteObjectEnumsAsStrings),
 			(nameof(DetectNonSelfReferentialTypes), DetectNonSelfReferentialTypes),
@@ -980,6 +982,12 @@ public class SwaggerService
 		BuildProtoActorV2Extractor("Beamo Actor", "BeamoV2")(swagger);
 	private static List<OpenApiDocumentResult> ExtractAuthV2Names(OpenApiDocumentResult swagger) =>
 		BuildProtoActorV2Extractor("Auth Actor", "AuthV2")(swagger);
+	// C# inventory shares type names with Scala inventory's (InventoryView, CurrencyView...),
+	// which shipped games compile against: its two controllers' types take a prefix.
+	private static List<OpenApiDocumentResult> ExtractInventoryV2Names(OpenApiDocumentResult swagger) =>
+		BuildProtoActorV2Extractor("Inventory Actor", "InventoryV2")(swagger);
+	private static List<OpenApiDocumentResult> ExtractPlayerInventoryV2Names(OpenApiDocumentResult swagger) =>
+		BuildProtoActorV2Extractor("PlayerInventory Actor", "InventoryV2")(swagger);
 	
 	private static List<OpenApiDocumentResult> RewriteInlineResultSchemasAsReferences(OpenApiDocumentResult swagger)
 	{
