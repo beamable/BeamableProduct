@@ -64,6 +64,7 @@ Load a skill before attempting complex tasks:
 - `beam-offer-federation` — build a virtual offer provider (resolve, deliver, undo the offers Beamable grants) and use the player/operator offer routes
 - `beam-diagnose-project` — troubleshoot common local dev issues
 - `beam-build-and-deploy` — Docker build and cloud deployment
+- `beam-bundles` — publish marketplace bundles, and acquire, install, override and update them on zones
 - `beam-create-portal-extension` — portal UI extensions
 - `beam-campaign-node` — write a campaign node type for the Campaign Node Editor: describe/decode/encode and the Inspector for one node kind, replacing the built-in one by priority
 - `beam-login-auth` — authentication flows
