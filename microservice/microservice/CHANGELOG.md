@@ -5,48 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [7.4.0]
 
 ### Added
 
-- `Services.Segments` for zone microservices: create and change the zone's segments, move them between states, write their per-realm overrides, and read segments, memberships and counts. Setting `managedBy` on a request writes as that system (`vip`, for one): its segments' rules, realms, state and overrides then change only through requests naming it.
-- Observation-only process health: a dedicated-thread pool heartbeat, all-instance recovery snapshots, bounded incident diagnostics, and cached `/health/process` and `/health/process/incident` responses. `/health` keeps its existing status/body and adds observation headers. Process replacement, self-exit, and automatic managed-stack collection remain disabled.
-- Process health reports `no_live_connections` when no instance has a live connection, and logs an error every 30 seconds while that lasts. The process keeps reconnecting and is not restarted.
+- Added observation-only process health checks and incident details at `/health/process` and `/health/process/incident`. `/health` adds observation headers and keeps its status and body. Process replacement, self-exit, and automatic stack collection stay disabled.
+- Process health reports `no_live_connections` and logs an error every 30 seconds while all connections are down. The process keeps reconnecting.
+- Outbound platform requests time out after `BEAM_OUTBOUND_REQUEST_TIMEOUT_SECONDS` (30 seconds by default, 0 disables). Use `MicroserviceRequester.OverrideReplyTimeout(...)` for longer calls.
+- WebSocket checks use `WS_SEND_TIMEOUT_SECONDS` (30 seconds) and `WS_STALL_TIMEOUT_SECONDS` (60 seconds). On .NET 9+, enable optional ping/pong keep-alives with `WS_KEEPALIVE_TIMEOUT_SECONDS`.
+- `BEAM_SOCKET_RELIABILITY_ENFORCE=true` fails timed-out requests with `RequestTimeoutException` and replaces broken connections. The default records warnings and metrics.
+- Added `beam.ws.*` metrics for timeouts, pending requests, lost connections, and unhealthy sockets.
+- Use `IAuthApi.ConfirmPasswordUpdate(email, code, newPassword)` for password resets. The old overload is obsolete, and the backend will soon require the email.
 
-- `Services.Secrets` for realm and zone microservices: get, set, delete and list secrets in the service's own scope (the realm's secrets in a `Microservice`, the zone's in a `ZoneMicroservice`). From a zone service, `AssumeRealm(pid).Services.Secrets` reaches that realm's secrets.
-- `Services.Auth.BatchAccounts(request)` looks up many players in one call. It can narrow them by a stat filter, and returns each remaining player's account and the requested stat values, in each stat's own type. The request and response are the generated `AuthV2BatchAccountsRequest` and `AuthV2BatchAccountsResponse`; `BatchAccountsHelper` builds the filter, criteria and stats to request, and its `GetStat` extension reads a value back as text. Requests over 500 players are paged automatically.
-- The generated `IBeamAuthApi` has `PostBatch` for the `POST /api/accounts/batch` endpoint.
-- Outbound platform requests time out after `BEAM_OUTBOUND_REQUEST_TIMEOUT_SECONDS` (default 30, `0` disables). Use `MicroserviceRequester.OverrideReplyTimeout(...)` for longer calls.
-- Websocket health checks: `WS_SEND_TIMEOUT_SECONDS` (default 30) for blocked sends, and `WS_STALL_TIMEOUT_SECONDS` (default 60) for connections that stop answering. `WS_KEEPALIVE_TIMEOUT_SECONDS` enables ping/pong keep-alive on .NET 9+ (off by default).
-- `BEAM_SOCKET_RELIABILITY_ENFORCE=true` makes timeouts fail with `RequestTimeoutException` and replaces broken connections. Off by default: these checks only log a warning and record a metric.
-- `beam.ws.*` metrics for timed-out, pending and connection-lost requests, and for unhealthy connections.
-- `IAuthApi.ConfirmPasswordUpdate(email, code, newPassword)` confirms a password reset with the email address the code was sent to. The overload without `email` is obsolete: the backend will soon require it.
+### Fixed
+
+- Serializers built with `UnitySerializationSettings` still call `ISerializationCallbackReceiver.OnBeforeSerialize` after a failed write.
+- Requests with missing replies time out, and a dropped connection fails the requests sent on it.
+- Replies and event acknowledgements go back over the originating connection without waiting for re-authentication.
+- Missing `gateway/nonce` or `gateway/auth` replies no longer stall authentication.
+- The runtime stops retrying sessions the gateway keeps rejecting after re-authentication.
+- Failed or blocked WebSocket sends trigger a reconnect. Shutdown can finish while a send is blocked.
+- Realm-wide content, config, requests, and events continue when the first instance loses its connection.
+- The runtime logs failures in background tasks.
+- A failed reconnect or registration retries with backoff and keeps other instances serving.
+- Startup gives platform replies two minutes total, including eager manifest requests and retry delays. On timeout, the instance retries while a sibling serves. With no serving sibling, startup exits 12. Item downloads, user initialization, and custom event hooks keep their existing lifetimes.
+- After socket loss, the replacement finishes pending eager preload before initialization hooks and traffic. Downloads that finish after the close count toward the two-minute reconnect window. If preload is complete, serving can resume during manifest refresh.
+- Scheduled manifest retries log the manifest ID, status, next attempt, and delay.
+- After a startup socket closes, reconnect attempts share two minutes for backoff, connection, and authentication before exit 12. If a replacement authenticates and then times out waiting for a platform reply while a sibling serves, it starts a fresh two-minute window.
+- When a connection closes during setup, the runtime cancels that setup before its replacement proceeds.
+- A reconnect that waits three minutes for a setup reply is replaced.
 
 ### Changed
 
-- **Breaking:** `IFederatedPlayerInit.CreatePlayer` takes a `FederatedPlayerAccount` instead of the generated `Account`. The new type holds the fields the platform sends to player init (id, email, gamer tags, third parties, external identities, created and updated times, user name, country, language, role string, device ids, realm), with its own types for gamer tags, third parties and external identities, so the contract no longer changes with the account API's models. Implementations change the parameter type; the field names are the same.
+#### Other changes
 
-### Fixed
-- A JSON serializer built from `UnitySerializationSettings` still runs `ISerializationCallbackReceiver.OnBeforeSerialize` after a failed write. The callback converter used to stay removed from a reused serializer when a value's serialization threw.
-- A request whose reply never arrives no longer waits forever, and a dropped connection fails the requests sent on it.
-- Replies and event acknowledgements no longer wait for re-authentication, and are only sent on the connection their request or event came from.
-- The authentication daemon no longer stalls when a `gateway/nonce` or `gateway/auth` reply is lost.
-- A session the gateway keeps rejecting after re-authentication is no longer retried forever.
-- A failed or blocked websocket send now closes the connection and reconnects, instead of silently stalling it. Shutdown no longer hangs on a blocked send.
-- Content, realm config and other realm-wide requests and events keep working when the first instance's connection breaks.
-- Faulted background tasks are logged.
-- A reconnect that fails to authenticate or register no longer ends the whole process with exit code 12, which also stopped the instances that were still serving. The connection is replaced, with backoff, until one works.
-- During startup, an authenticated instance has two minutes of combined platform reply waits. On expiry it retries its connection with backoff while a sibling is serving. With no serving sibling, startup exits 12. Eager content manifest requests and their retry delays count toward this budget. Item downloads, user initialization and custom event hooks keep their existing lifetimes.
-- After a socket loss during eager content preload, a replacement that reconnects in time completes any pending preload before running initialization hooks and serving traffic. Time spent finishing item downloads after the close counts toward the two-minute reconnect window. If preload already succeeded, the replacement can serve while its manifest refresh is pending.
-- Each scheduled manifest retry logs the manifest ID, status, next attempt and delay.
-- After a startup socket closes, successive reconnect attempts share two minutes for backoff, connection and authentication before exit 12. If a replacement authenticates and a missing platform reply triggers another retry while a sibling serves, that retry starts a fresh two-minute reconnect window.
-- A connection that closes while it is being set up stops that setup, so it can no longer finish later alongside the replacement's.
-- A reconnect whose setup is still waiting for a reply after 3 minutes is dropped and replaced, instead of keeping its instance out of service for as long as the connection stays open.
-- Generate valid OpenAPI component keys and references for tuple callable types, while preserving C# type metadata. Invalid generated schemas now report their validation errors directly.
-- Content downloads no longer fail when `HOST` is more than one label under `beamable.com` (for example `wss://dev.ms-local.beamable.com/socket`) or includes a port. The content host check now parses `HOST` as a URI, and any `HOST` under `beamable.com` accepts content from `*.beamable.com`.
+- Zone microservices can manage segments and realm overrides through `Services.Segments`. Use the same `managedBy` value to update segments owned by that system.
+- `Services.Secrets` manages secrets in the service's realm or zone. Zone services can use `AssumeRealm(pid).Services.Secrets` for realm secrets.
+- `Services.Auth.BatchAccounts(request)` looks up players, optionally filters by stat, and returns typed stat values. Requests over 500 players page automatically. Use `BatchAccountsHelper` to build the query and `GetStat` to read a value as text.
+- Generated `IBeamAuthApi` clients expose `PostBatch` for `POST /api/accounts/batch`.
+- **Breaking change.** Change the parameter of `IFederatedPlayerInit.CreatePlayer` from `Account` to `FederatedPlayerAccount`. Existing field names stay the same. The new type defines its own gamer tags, third parties, and external identities.
+- Content downloads support `HOST` values with nested Beamable subdomains or ports.
 
-### Security
-- Content downloads from `*.beamable.com` now validate the server's TLS certificate. Previously the content resolver accepted any certificate from a host in the stack's domain. Private-cloud domains still skip validation, unchanged.
+##### Security
+
+- Content downloads from `*.beamable.com` validate TLS certificates. Private-cloud domains still skip validation.
 
 ## [7.3.0] - 2026-10-08
 
@@ -62,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Allow top-level `JSON arrays` (request bodies using [] rather than {}) in microservice requests when handlers have no body-bound parameters, including handlers with injected dependencies. Handlers can deserialize the array through `Context.Body`; handlers with body-bound parameters receive an explanatory `400 response`.
 - `Services.Inventory.GetCurrent()` and `GetCurrent("")` now omit the empty scope query parameter, which could leave inventory requests pending on runtimes 7.1.0 through 7.2.3. `GetCurrent(null)` also treats the scope as omitted instead of throwing before sending the request.
+- Generate valid OpenAPI component keys and references for tuple callable types, while preserving C# type metadata. Invalid generated schemas now report their validation errors directly.
 
 ## [7.2.3] - 2026-08-26
 
