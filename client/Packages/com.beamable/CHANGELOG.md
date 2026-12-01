@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Importing default content no longer fails with `ContentDeserializationException: json=''`. The import now waits for every content file to be written before reloading the Content window.
 - Realm switches run in order and notify subscribers even if content fails to load. A startup stall releases the switch after 30 seconds without sync progress. The Content window explains watcher startup failures and shutdown timeouts and offers **Retry**. A replacement watcher waits for shutdown.
 - Cancelling or timing out the Local Mode exit check keeps Local Mode on and allows retry. Pending and refused Inspector edits survive exit review, conflict resolution, and the final check.
 - CLI discovery matches development and pinned versions, avoids duplicate launches, and reports incompatible or unavailable servers. Discovery can recover after configuration changes.
