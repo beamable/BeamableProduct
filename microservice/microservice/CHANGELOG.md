@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a startup socket closes, reconnect attempts share two minutes for backoff, connection, and authentication before exit 12. If a replacement authenticates and then times out waiting for a platform reply while a sibling serves, it starts a fresh two-minute window.
 - When a connection closes during setup, the runtime cancels that setup before its replacement proceeds.
 - A reconnect that waits three minutes for a setup reply is replaced.
+- Unsubscribing from a platform event while that event is being dispatched no longer skips other subscribers or throws. Each dispatch uses the subscribers registered when it started.
 
 ### Changed
 
@@ -49,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ##### Security
 
 - Content downloads from `*.beamable.com` validate TLS certificates. Private-cloud domains still skip validation.
+- Updated `Microsoft.OpenApi` and `Microsoft.OpenApi.Readers` to 1.6.31 to fix the YAML alias denial-of-service issue (GHSA-7pxr-59rr-hqj2).
+- `Beamable.Tooling.Common` no longer depends on `System.ServiceModel.Primitives`, which brought in vulnerable versions of `System.Security.Cryptography.Xml` and `System.Security.Cryptography.Pkcs`. Services that use `System.ServiceModel` types must reference the package themselves.
 
 ## [7.3.0] - 2026-10-08
 

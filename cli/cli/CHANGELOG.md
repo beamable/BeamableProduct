@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beam local logs --forward` sends OpenTelemetry severity so Loki can classify lines without a level keyword.
 - `beam project run` binds generated zone Portal extension clients to `BeamZoneSdk`, matching `generate-portal-extension-clients`.
 
+##### Security
+
+- Updated `Microsoft.OpenApi` and `Microsoft.OpenApi.Readers` to 1.6.31 to fix the YAML alias denial-of-service issue (GHSA-7pxr-59rr-hqj2).
+- The CLI no longer ships vulnerable versions of `System.Security.Cryptography.Xml` and `System.Security.Cryptography.Pkcs`, which `System.ServiceModel.Primitives` brought in.
+
 ## [7.3.0] - 2026-10-08
 
 ### Changed
