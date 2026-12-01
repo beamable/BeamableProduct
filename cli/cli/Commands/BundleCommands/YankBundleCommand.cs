@@ -19,6 +19,8 @@ public class YankBundleCommandOutput
 
 public class YankBundleCommand : AtomicCommand<YankBundleCommandArgs, YankBundleCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public YankBundleCommand() : base("yank", "Yank a bundle checksum so it can no longer be newly referenced")
 	{
 	}

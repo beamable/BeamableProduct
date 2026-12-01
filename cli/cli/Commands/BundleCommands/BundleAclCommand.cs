@@ -24,6 +24,8 @@ public class BundleAclCommandOutput
 /// </summary>
 public class BundleAclCommand : AtomicCommand<BundleAclCommandArgs, BundleAclCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public BundleAclCommand() : base("acl", "Widen the ACL scope on a bundle")
 	{
 	}

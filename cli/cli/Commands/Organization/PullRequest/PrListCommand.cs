@@ -52,6 +52,8 @@ public class PrListCommandOutput
 
 public class PrListCommand : AtomicCommand<PrListCommandArgs, PrListCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrListCommand() : base("list", "List pull requests targeting the current realm")
 	{
 	}

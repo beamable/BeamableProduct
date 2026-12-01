@@ -51,6 +51,8 @@ public class BundlePlanCommand
 	, IResultSteam<RunProjectBuildErrorStreamChannel, RunProjectBuildErrorStream>
 	, IResultSteam<PlanReleaseProgressChannel, PlanReleaseProgress>
 {
+	public override bool IsForInternalUse => true;
+
 	public override bool AutoLogOutput => false;
 
 	public BundlePlanCommand() : base("plan", "Build an authored bundle and diff it against the published version")

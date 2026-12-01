@@ -18,6 +18,8 @@ public class BundleTagsCommandOutput
 
 public class BundleTagsCommand : AtomicCommand<BundleTagsCommandArgs, BundleTagsCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public BundleTagsCommand() : base("tags", "Show the tag to checksum mapping for a bundle")
 	{
 	}

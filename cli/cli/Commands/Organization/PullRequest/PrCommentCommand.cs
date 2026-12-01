@@ -18,6 +18,8 @@ public class PrCommentCommandOutput
 
 public class PrCommentCommand : AtomicCommand<PrCommentCommandArgs, PrCommentCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrCommentCommand() : base("comment", "Append a comment to a pull request's discussion thread")
 	{
 	}

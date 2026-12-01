@@ -19,6 +19,8 @@ public class UninstallBundleCommandOutput
 
 public class UninstallBundleCommand : AtomicCommand<UninstallBundleCommandArgs, UninstallBundleCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public UninstallBundleCommand() : base("uninstall", "Uninstall a bundle: remove its local pin from the manifest")
 	{
 	}

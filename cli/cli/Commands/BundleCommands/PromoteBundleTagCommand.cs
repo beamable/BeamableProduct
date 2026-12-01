@@ -21,6 +21,8 @@ public class PromoteBundleTagCommandOutput
 
 public class PromoteBundleTagCommand : AtomicCommand<PromoteBundleTagCommandArgs, PromoteBundleTagCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PromoteBundleTagCommand() : base("tag", "Advance a bundle tag to point at a checksum")
 	{
 	}

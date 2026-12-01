@@ -20,6 +20,8 @@ public class PrMergeCommandOutput
 
 public class PrMergeCommand : AtomicCommand<PrMergeCommandArgs, PrMergeCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrMergeCommand() : base("merge", "Merge a pull request and deploy its proposed manifest")
 	{
 	}

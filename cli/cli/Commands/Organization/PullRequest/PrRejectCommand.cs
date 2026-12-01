@@ -16,6 +16,8 @@ public class PrRejectCommandOutput
 
 public class PrRejectCommand : AtomicCommand<PrRejectCommandArgs, PrRejectCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrRejectCommand() : base("reject", "Reject a pending pull request")
 	{
 	}

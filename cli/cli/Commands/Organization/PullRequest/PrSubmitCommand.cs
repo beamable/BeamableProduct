@@ -19,6 +19,8 @@ public class PrSubmitCommandOutput
 
 public class PrSubmitCommand : AtomicCommand<PrSubmitCommandArgs, PrSubmitCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrSubmitCommand() : base("submit", "Submit a pull request proposing a new manifest for the current realm")
 	{
 	}

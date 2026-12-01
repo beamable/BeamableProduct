@@ -62,6 +62,8 @@ public class PublishBundleCommand
 	, IResultSteam<RunProjectBuildErrorStreamChannel, RunProjectBuildErrorStream>
 	, IResultSteam<PlanReleaseProgressChannel, PlanReleaseProgress>
 {
+	public override bool IsForInternalUse => true;
+
 	public override bool AutoLogOutput => false;
 
 	public PublishBundleCommand() : base("publish", "Build and publish an authored bundle to the catalog")

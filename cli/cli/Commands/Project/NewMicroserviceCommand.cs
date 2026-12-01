@@ -234,7 +234,7 @@ public class NewMicroserviceCommand : AppCommand<NewMicroserviceArgs>, IStandalo
 			(args, i) => args.GenerateCommon = i);
 		AddOption(new Option<bool>(
 				name: "--zone",
-				description: "If passed, creates a zone-scoped microservice (ZoneMicroservice, deployed per cid.zid) instead of a realm-scoped one"),
+				description: "If passed, creates a zone-scoped microservice (ZoneMicroservice, deployed per cid.zid) instead of a realm-scoped one") { IsHidden = true },
 			(args, i) => args.IsZone = i);
 
 

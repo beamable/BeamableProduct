@@ -33,6 +33,8 @@ public class BundleReleasesCommandOutput
 public class BundleReleasesCommand
 	: AtomicCommand<BundleReleasesCommandArgs, BundleReleasesCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	/// <summary>The endpoint's own maximum page size.</summary>
 	private const int PageSize = 200;
 

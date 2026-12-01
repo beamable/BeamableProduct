@@ -167,14 +167,17 @@ public class DocService
 
 	public string GetChildrenSection(string category, BeamCommandDescriptor command)
 	{
-		if (command.command.Subcommands.Count == 0)
+		var children = command.IsInternalSubtree
+			? command.children
+			: command.children.Where(child => !child.IsInternalSubtree).ToList();
+		if (children.Count == 0)
 		{
 			return "";
 		}
 
 		var sb = new StringBuilder();
 		sb.Append("### Sub Commands\n");
-		foreach (var sub in command.children)
+		foreach (var sub in children)
 		{
 			if (sub.children.Count > 0)
 			{

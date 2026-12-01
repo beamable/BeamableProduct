@@ -22,6 +22,8 @@ public class InstallBundleCommandOutput
 
 public class InstallBundleCommand : AtomicCommand<InstallBundleCommandArgs, InstallBundleCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public InstallBundleCommand() : base("install", "Install a bundle: pin its checksum into the local manifest")
 	{
 	}

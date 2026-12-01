@@ -23,6 +23,8 @@ public class NewBundleCommandOutput
 
 public class NewBundleCommand : AtomicCommand<NewBundleCommandArgs, NewBundleCommandOutput>
 {
+	public override bool IsForInternalUse => true;
+
 	public NewBundleCommand() : base("new", "Scaffold a new bundle config file in the workspace")
 	{
 	}

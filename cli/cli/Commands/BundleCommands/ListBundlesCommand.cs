@@ -30,6 +30,8 @@ public class ListBundlesCommandOutput
 
 public class ListBundlesCommand : AtomicCommand<ListBundlesCommandArgs, ListBundlesCommandOutput>
 {
+	public override bool IsForInternalUse => true;
+
 	public ListBundlesCommand() : base("list", "List locally authored bundles and published bundles visible to the current realm")
 	{
 	}

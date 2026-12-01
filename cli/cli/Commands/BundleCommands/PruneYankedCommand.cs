@@ -33,6 +33,8 @@ public class PruneYankedCommandOutput
 /// </summary>
 public class PruneYankedCommand : AtomicCommand<PruneYankedCommandArgs, PruneYankedCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PruneYankedCommand() : base("prune-yanked", "Find and clear pinned references whose checksum has been yanked")
 	{
 	}

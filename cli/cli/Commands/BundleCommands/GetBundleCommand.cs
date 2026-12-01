@@ -24,6 +24,8 @@ public class GetBundleCommandOutput
 
 public class GetBundleCommand : AtomicCommand<GetBundleCommandArgs, GetBundleCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public GetBundleCommand() : base("get", "Show a bundle's latest entry (or a specific tag/checksum) and its tags")
 	{
 	}

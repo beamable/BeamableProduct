@@ -18,6 +18,8 @@ public class PrDiffCommandOutput
 
 public class PrDiffCommand : AtomicCommand<PrDiffCommandArgs, PrDiffCommandOutput>, ISkipManifest
 {
+	public override bool IsForInternalUse => true;
+
 	public PrDiffCommand() : base("diff", "Show a pull request with its diff against the current manifest")
 	{
 	}
