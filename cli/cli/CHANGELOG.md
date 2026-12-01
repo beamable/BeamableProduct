@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `content save` returns exit code 8 when a reviewed file's hash no longer matches or the file was deleted after loading or review.
+- `content history` returns all entries when `--manifest-uids` is omitted.
 - `content ps` fetches the latest realm manifest on startup. During Local Mode exit, the watcher subscribes before checking for incoming changes and leaves files untouched until activation.
 - `beam project open` supports .NET 11 by adding only missing projects to the solution.
 - `beam server serve` no longer leaks about 2 MB per command or slows down over time. Commands keep the server's logger intact.
