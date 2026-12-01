@@ -8,6 +8,7 @@ import type { ScmPublishExpectation } from './ScmPublishExpectation';
 
 export type ScmPublishRequest = { 
   baseCommit?: string; 
+  branch?: string | null; 
   commits?: ScmPublishCommit[]; 
   expected?: ScmPublishExpectation; 
   pullRequest?: boolean; 

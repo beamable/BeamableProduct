@@ -7,4 +7,5 @@ import type { DatasetImport } from './DatasetImport';
 
 export type ListImportsResponse = { 
   imports?: DatasetImport[]; 
+  next?: string | null; 
 };

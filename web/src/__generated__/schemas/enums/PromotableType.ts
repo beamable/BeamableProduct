@@ -5,5 +5,9 @@
 
 export enum PromotableType {
   Content = "Content",
-  Microservices = "Microservices"
+  Microservices = "Microservices",
+  Services = "Services",
+  PortalExtensions = "PortalExtensions",
+  Schemas = "Schemas",
+  Bundles = "Bundles"
 }

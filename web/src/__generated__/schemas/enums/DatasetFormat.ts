@@ -5,5 +5,6 @@
 
 export enum DatasetFormat {
   Parquet = "Parquet",
-  Csv = "Csv"
+  Csv = "Csv",
+  Json = "Json"
 }

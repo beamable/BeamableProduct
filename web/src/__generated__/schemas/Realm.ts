@@ -7,6 +7,7 @@ export type Realm = {
   name: string; 
   plan: string; 
   zoneId: string; 
+  bundlesReconcileAt?: Date | null; 
   children?: string[] | null; 
   config?: Record<string, string>; 
   created?: Date; 
