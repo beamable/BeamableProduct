@@ -3,6 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
+import type { BeamoV2ComponentOrigin } from './BeamoV2ComponentOrigin';
 import type { BeamoV2ExtensionContentReference } from './BeamoV2ExtensionContentReference';
 
 export type BeamoV2PortalExtensionReference = { 
@@ -13,4 +14,5 @@ export type BeamoV2PortalExtensionReference = {
   enabled?: boolean; 
   files?: BeamoV2ExtensionContentReference[]; 
   name?: string; 
+  origin?: BeamoV2ComponentOrigin; 
 };

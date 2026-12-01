@@ -3,9 +3,9 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { Promotion } from './Promotion';
+import type { RealmsBasicPromotion } from './RealmsBasicPromotion';
 
 export type RealmsBasicPromotionScope = { 
   name: string; 
-  promotions: Promotion[]; 
+  promotions: RealmsBasicPromotion[]; 
 };

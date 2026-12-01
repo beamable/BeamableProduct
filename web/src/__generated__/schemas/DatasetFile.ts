@@ -20,11 +20,13 @@ export type DatasetFile = {
   discardedKey?: string | null; 
   error?: DatasetFileError; 
   id?: string; 
+  importedBy?: string | null; 
   label?: string | null; 
   originalName?: string | null; 
   partSizeBytes?: bigint | string; 
   schema?: FileSchema; 
   state?: DatasetFileState; 
+  transferId?: string | null; 
   updatedAt?: Date; 
   uploadId?: string | null; 
 };
