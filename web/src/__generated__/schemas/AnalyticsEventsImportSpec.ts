@@ -4,11 +4,10 @@
  */
 
 import type { AnalyticsEventsFields } from './AnalyticsEventsFields';
-import type { ImportExpression } from './ImportExpression';
 
 export type AnalyticsEventsImportSpec = { 
   fields: AnalyticsEventsFields; 
-  params: Record<string, ImportExpression>; 
   fileIds?: string[] | null; 
+  ignore?: string[]; 
   mapAccounts?: boolean; 
 };

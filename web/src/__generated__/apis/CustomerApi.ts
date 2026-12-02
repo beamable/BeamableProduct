@@ -721,7 +721,9 @@ export async function customersPostRealmsPromotion(requester: HttpRequester, cus
  * @param customerId - ID of the customer.
  * @param realmId - ID of the destination realm.
  * @param contentIds - Comma-separated list of content IDs to filter by.
- * @param promotables - Comma-separated list of promotable types to include.
+ * @param promotables - Comma-separated promotable types to include: Content, Microservices, Services,
+ * PortalExtensions, Schemas, Bundles. Unknown names are ignored; omitted means content and
+ * the whole manifest.
  * @param sourceRealmId - ID of the source realm.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 

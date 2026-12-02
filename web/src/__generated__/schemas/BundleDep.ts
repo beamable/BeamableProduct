@@ -3,8 +3,10 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
+import type { BundleDependencyKind } from './enums/BundleDependencyKind';
+
 export type BundleDep = { 
-  checksum?: string; 
+  kind?: BundleDependencyKind; 
   max?: bigint | string | null; 
   min?: bigint | string; 
   name?: string; 
