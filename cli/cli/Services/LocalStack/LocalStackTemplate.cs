@@ -1403,7 +1403,6 @@ public static class LocalStackTemplate
 		});
 	}
 
-	/// <summary>Splits a JVM argument string into individual flags (for PowerShell array splatting).</summary>
 	/// <summary>The heap the JVM would get from <paramref name="jvmArgs"/>: its last -Xmx in bytes, 0 when none.</summary>
 	private static long MaxHeapBytes(string jvmArgs)
 	{
@@ -1413,6 +1412,7 @@ public static class LocalStackTemplate
 		return long.TryParse(unit == 1 ? xmx[4..] : xmx[4..^1], out var n) ? n * unit : 0;
 	}
 
+	/// <summary>Splits a JVM argument string into individual flags (for PowerShell array splatting).</summary>
 	private static string[] SplitJvmArgs(string jvmArgs) =>
 		(jvmArgs ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
