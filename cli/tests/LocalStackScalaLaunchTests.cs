@@ -13,7 +13,7 @@ namespace tests;
 /// </summary>
 public class LocalStackScalaLaunchTests
 {
-	private static readonly string[] Tools = { "account", "auth", "dbflake", "gateway", "stats" };
+	private static readonly string[] Tools = { "account", "auth", "dbflake", "gateway", "mail", "stats" };
 
 	private static LocalStackConfig Create(string jvmArgs = null) =>
 		LocalStackTemplate.Create(new LocalStackTemplate.Options
@@ -100,6 +100,30 @@ public class LocalStackScalaLaunchTests
 			Assert.That(arguments, Does.Contain("-Xmx512m"), $"scala: {tool} must cap max heap");
 			Assert.That(arguments, Does.Contain("-Xms256m"), $"scala: {tool} must set an initial heap");
 		}
+	}
+
+	/// <summary>
+	/// The in-game rail's bulk sends land on mail (and notification); at 512m the local mail JVM died of GC
+	/// overhead near 80k mails. The JVM honours the LAST -Xmx, so the raise must come after the shared cap.
+	/// </summary>
+	[Test]
+	public void Mail_gets_a_larger_heap_than_the_shared_cap()
+	{
+		var arguments = Step(Create(), "scala: mail").arguments;
+
+		Assert.That(arguments.LastIndexOf("-Xmx2g", StringComparison.Ordinal),
+			Is.GreaterThan(arguments.IndexOf("-Xmx512m", StringComparison.Ordinal)));
+		Assert.That(Step(Create(), "scala: auth").arguments, Does.Not.Contain("-Xmx2g"));
+	}
+
+	/// <summary>
+	/// The Scala gateway's service client defaults to 4 connections, which queued every microservice call
+	/// in the rail load test; dev and staging set 16 through the same environment variable.
+	/// </summary>
+	[Test]
+	public void The_scala_gateway_gets_the_deployed_service_client_pool()
+	{
+		Assert.That(Step(Create(), "scala: gateway").environment["serviceClient.http.maxConnections"], Is.EqualTo("16"));
 	}
 
 	[Test]

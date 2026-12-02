@@ -56,6 +56,14 @@ namespace Beamable.Common
 		public string openTrackingUrl;
 
 		/// <summary>
+		/// Ready-made call-to-action URL for this recipient: records a click and redirects to the send node's
+		/// button. Render it verbatim as the link's href; render no tracked link when empty.
+		/// <para>Do NOT derive it from <see cref="openTrackingUrl"/>: the click stage is signed into this
+		/// token, so a pixel URL with <c>?s=beam_clicked</c> appended records nothing.</para>
+		/// </summary>
+		public string clickTrackingUrl;
+
+		/// <summary>
 		/// Values for THIS recipient only, beside the shared <see cref="MessageRailPayload.extraDataFed"/>.
 		/// Empty when the producer sent none (and when an older backend omits the field).
 		/// <para>The shared payload is what the backend coalesces batches on, so anything that differs

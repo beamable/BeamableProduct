@@ -869,6 +869,9 @@ public static class LocalStackTemplate
 			// the interpreter. The manifest already holds absolute machine-specific paths, so being
 			// OS-specific here is not a new portability constraint — re-run `init` per machine.
 			var onWindows = OperatingSystem.IsWindows();
+			// mail and notification carry the in-game rail's bulk sends; at 512m mail died of GC overhead near
+			// 80k mails. A later -Xmx wins, so this overrides the shared cap for these two only.
+			var jvmArgs = tool.name is "mail" or "notification" ? $"{o.scalaJvmArgs} -Xmx2g" : o.scalaJvmArgs;
 			var step = new LocalStackStep
 			{
 				name = $"scala: {tool.name}",
@@ -885,8 +888,8 @@ public static class LocalStackTemplate
 				shellKind = onWindows ? "powershell" : "sh",
 				mainClass = tool.mainClass,
 				arguments = onWindows
-					? ScalaLaunchPowerShell(tool.name, tool.mainClass, o.scalaJvmArgs)
-					: ScalaLaunchShell(tool.name, tool.mainClass, o.scalaJvmArgs),
+					? ScalaLaunchPowerShell(tool.name, tool.mainClass, jvmArgs)
+					: ScalaLaunchShell(tool.name, tool.mainClass, jvmArgs),
 				// BASIC/OBJECT service providers log "<type> Service Started: <name>" when they register.
 				// HTTP gateway apps (com.*.gateway.App) never do — they log "Serving traffic at ..." on bind.
 				readyWhenLogContains = isHttpApp ? "Serving traffic" : "Service Started",
@@ -910,6 +913,8 @@ public static class LocalStackTemplate
 				// permanent 404 and this gate could never fire; readiness passed only on the log substring.
 				step.readyWhenHttp200 = $"http://localhost:{o.scalaGatewayPort}/metadata";
 				step.port = o.scalaGatewayPort;
+				// The code default (4) queues every microservice call behind 4 connections; dev and staging set 16.
+				step.environment["serviceClient.http.maxConnections"] = "16";
 			}
 			else if (tool.name.Equals("analytics-gateway", StringComparison.OrdinalIgnoreCase))
 			{
