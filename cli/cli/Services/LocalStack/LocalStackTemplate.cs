@@ -870,8 +870,13 @@ public static class LocalStackTemplate
 			// OS-specific here is not a new portability constraint — re-run `init` per machine.
 			var onWindows = OperatingSystem.IsWindows();
 			// mail and notification carry the in-game rail's bulk sends; at 512m mail died of GC overhead near
-			// 80k mails. A later -Xmx wins, so this overrides the shared cap for these two only.
-			var jvmArgs = tool.name is "mail" or "notification" ? $"{o.scalaJvmArgs} -Xmx2g" : o.scalaJvmArgs;
+			// 80k mails. A later -Xmx wins, so raise a smaller shared cap but never lower a larger one.
+			var jvmArgs = tool.name is "mail" or "notification" && MaxHeapBytes(o.scalaJvmArgs) < 2L << 30
+				? $"{o.scalaJvmArgs} -Xmx2g"
+				: o.scalaJvmArgs;
+			// The code default (4) queues every microservice call behind 4 connections; dev and staging set 16.
+			// A -D property, not an env var: dash (/bin/sh on Debian) drops env names that contain dots.
+			if (isGateway) jvmArgs = $"{jvmArgs} -DserviceClient.http.maxConnections=16";
 			var step = new LocalStackStep
 			{
 				name = $"scala: {tool.name}",
@@ -913,8 +918,6 @@ public static class LocalStackTemplate
 				// permanent 404 and this gate could never fire; readiness passed only on the log substring.
 				step.readyWhenHttp200 = $"http://localhost:{o.scalaGatewayPort}/metadata";
 				step.port = o.scalaGatewayPort;
-				// The code default (4) queues every microservice call behind 4 connections; dev and staging set 16.
-				step.environment["serviceClient.http.maxConnections"] = "16";
 			}
 			else if (tool.name.Equals("analytics-gateway", StringComparison.OrdinalIgnoreCase))
 			{
@@ -1401,6 +1404,15 @@ public static class LocalStackTemplate
 	}
 
 	/// <summary>Splits a JVM argument string into individual flags (for PowerShell array splatting).</summary>
+	/// <summary>The heap the JVM would get from <paramref name="jvmArgs"/>: its last -Xmx in bytes, 0 when none.</summary>
+	private static long MaxHeapBytes(string jvmArgs)
+	{
+		var xmx = SplitJvmArgs(jvmArgs).LastOrDefault(a => a.StartsWith("-Xmx", StringComparison.Ordinal));
+		if (xmx == null || xmx.Length < 5) return 0;
+		var unit = char.ToLowerInvariant(xmx[^1]) switch { 't' => 1L << 40, 'g' => 1L << 30, 'm' => 1L << 20, 'k' => 1L << 10, _ => 1L };
+		return long.TryParse(unit == 1 ? xmx[4..] : xmx[4..^1], out var n) ? n * unit : 0;
+	}
+
 	private static string[] SplitJvmArgs(string jvmArgs) =>
 		(jvmArgs ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

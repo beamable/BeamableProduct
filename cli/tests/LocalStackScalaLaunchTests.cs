@@ -116,14 +116,31 @@ public class LocalStackScalaLaunchTests
 		Assert.That(Step(Create(), "scala: auth").arguments, Does.Not.Contain("-Xmx2g"));
 	}
 
+	[TestCase("-Xmx4g", "-Xmx4g", false)]
+	[TestCase("-Xmx4096m", "-Xmx4096m", false)]
+	[TestCase("-Xmx512m", "-Xmx2g", true)]
+	[TestCase("-Xmx1048576k", "-Xmx2g", true)]
+	public void Mail_keeps_a_larger_configured_heap(string shared, string expected, bool raised)
+	{
+		var arguments = Step(Create(shared), "scala: mail").arguments;
+
+		Assert.That(arguments, Does.Contain(expected));
+		Assert.That(arguments.Contains("-Xmx2g"), Is.EqualTo(raised));
+	}
+
 	/// <summary>
 	/// The Scala gateway's service client defaults to 4 connections, which queued every microservice call
-	/// in the rail load test; dev and staging set 16 through the same environment variable.
+	/// in the rail load test; dev and staging set 16. It goes in as a -D property because dash, Debian's /bin/sh,
+	/// drops environment variables whose names contain dots.
 	/// </summary>
 	[Test]
 	public void The_scala_gateway_gets_the_deployed_service_client_pool()
 	{
-		Assert.That(Step(Create(), "scala: gateway").environment["serviceClient.http.maxConnections"], Is.EqualTo("16"));
+		var gateway = Step(Create(), "scala: gateway");
+
+		Assert.That(gateway.arguments, Does.Contain("-DserviceClient.http.maxConnections=16"));
+		Assert.That(gateway.environment.ContainsKey("serviceClient.http.maxConnections"), Is.False);
+		Assert.That(Step(Create(), "scala: auth").arguments, Does.Not.Contain("maxConnections"));
 	}
 
 	[Test]
