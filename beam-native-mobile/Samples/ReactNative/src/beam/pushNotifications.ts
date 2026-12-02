@@ -65,7 +65,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * is restarting the gateway answers 503 — routinely, on every local stack restart. That is the
  * transient case, and it is the one that matters: a dropped registration is not retried by
  * anything else, so the token is lost until the app happens to ask again, and the player silently
- * stops receiving every campaign push. A 4xx is the opposite — a rejected token or the wrong
+ * stops receiving every journey push. A 4xx is the opposite — a rejected token or the wrong
  * player — and repeating it just delays the error the caller needs to see.
  */
 function isTransientRegistrationFailure(error: unknown): boolean {

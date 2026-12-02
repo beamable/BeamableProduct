@@ -31,7 +31,7 @@ import { DEVICE_PLATFORM } from './pushDevice';
 import type { PushPlatform } from './pushDevice';
 import {
   deepLinkFromNotification,
-  campaignCoordsFromNotification,
+  journeyCoordsFromNotification,
 } from './parsing';
 import { BEAMABLE_EVENTS } from './types';
 import type {
@@ -114,7 +114,7 @@ function asObject(json: unknown): Record<string, unknown> {
   return {};
 }
 
-/** Un-stringify a nested field (offers/campaignData arrive as JSON strings). */
+/** Un-stringify a nested field (offers/journeyData arrive as JSON strings). */
 function parseNested<T>(value: unknown): T | undefined {
   if (value == null) return undefined;
   if (typeof value === 'string') {
@@ -150,7 +150,7 @@ function toNotificationData(json: unknown, wasLaunch = false): NotificationData 
     // Set when an action button (not the body) was tapped; the button's id (parity with iOS).
     actionId: typeof actionId === 'string' && actionId.length > 0 ? actionId : undefined,
     wasLaunch,
-    campaignId: o.campaignId as string | undefined,
+    journeyId: o.journeyId as string | undefined,
     nodeId: o.nodeId as string | undefined,
     gamerTag: o.gamerTag as string | undefined,
     accountId: o.accountId as string | undefined,
@@ -160,7 +160,7 @@ function toNotificationData(json: unknown, wasLaunch = false): NotificationData 
     outreachId: (o.outreachId ?? o.beam_outreach) as string | undefined,
     trackId: o.trackId as string | undefined,
     offers: parseNested<NotificationOffer[]>(o.offers),
-    campaignData: parseNested<Record<string, unknown>>(o.campaignData),
+    journeyData: parseNested<Record<string, unknown>>(o.journeyData),
     userInfo: o,
   };
 }
@@ -396,7 +396,7 @@ function awaitEvent<K extends keyof EventMap>(
 // ---------------------------------------------------------------------------
 // Offer tracking — unified TS API over the two native bridge shapes.
 //
-// iOS native takes ONE OfferTrackRequest JSON (campaign fields + the single offer
+// iOS native takes ONE OfferTrackRequest JSON (journey fields + the single offer
 // flattened together). Android native takes TWO JSON strings: the notification's
 // intent-data JSON and the single offer JSON. We accept the intent context + offer at
 // the TS layer and adapt to each native signature.
@@ -407,14 +407,14 @@ function buildIosOfferRequest(
   offer?: NotificationOffer,
 ): string {
   return JSON.stringify({
-    campaignId: intent.campaignId ?? '',
+    journeyId: intent.journeyId ?? '',
     nodeId: intent.nodeId ?? '',
     gamerTag: intent.gamerTag,
     accountId: intent.accountId,
     cidPid: intent.cidPid,
     deeplink: intent.deeplink,
     // The attribution stamp the push carried. Without it the funnel is still recorded but cannot be
-    // counted against a campaign send node, so the portal's funnel columns stay at zero.
+    // counted against a journey send node, so the portal's funnel columns stay at zero.
     outreachId: intent.outreachId,
     trackId: intent.trackId,
     offer,
@@ -467,7 +467,7 @@ export const BeamableNotifications = {
 
   // ── Pure payload parsers (safe on every platform) ────────────────────────
   deepLinkFromNotification,
-  campaignCoordsFromNotification,
+  journeyCoordsFromNotification,
 
   /** Initialize push + deeplink. Call once at app start. */
   initialize(): void {
@@ -797,11 +797,11 @@ export const BeamableNotifications = {
   },
 
   /**
-   * Record that the user clicked an offer from a campaign in-app, attributed to the
+   * Record that the user clicked an offer from a journey in-app, attributed to the
    * originating notification's intent data. Emits a `Clicked` funnel event natively.
    *
    * There is deliberately no conversion counterpart: the platform concludes a conversion when the
-   * player meets a campaign objective, and ignores any a device reports.
+   * player meets a journey objective, and ignores any a device reports.
    */
   trackOfferClicked(
     intent: NotificationIntentData,
@@ -901,7 +901,7 @@ export type {
 } from './pushDevice';
 
 // Pure payload parsers (also available on the BeamNotifications façade).
-export { deepLinkFromNotification, campaignCoordsFromNotification } from './parsing';
+export { deepLinkFromNotification, journeyCoordsFromNotification } from './parsing';
 
 // React hooks (P0 ergonomics) — the idiomatic way to consume the SDK from components.
 // (`BeamNotificationsState` is re-exported via `export * from './types'` above.)

@@ -13,7 +13,7 @@ The flows this covers, end to end:
 
 1. **Push-token registration** — get the device's APNs/FCM token and register it with Beamable.
 2. **List registered devices** — read back the player's device registrations.
-3. **Track `Clicked`** — emit native funnel analytics for a campaign offer (iOS + Android).
+3. **Track `Clicked`** — emit native funnel analytics for a journey offer (iOS + Android).
 4. **Native events** — observe `notificationOpened`, `notificationReceived`, `notificationPresented`, etc.
 
 ```
@@ -28,7 +28,7 @@ The flows this covers, end to end:
 │                                                                         │
 └── Beamable realm ───────────────────────────────────────────────────────┘
      CampaignService microservice · apns_push / fcm_push credentials ·
-     Portal Campaign Builder (delivery)
+     Portal Journeys builder (delivery)
 ```
 
 Autolinking selects the correct native code per platform — the iOS Swift core (an
@@ -116,7 +116,7 @@ beam.use(CampaignServiceClient);   // adds beam.campaignServiceClient
 Device registration and listing are player-facing (`[ClientCallable]`) endpoints on a
 Beamable microservice. This sample uses **`CampaignService`**, which consolidates
 device registration, delivery, and the analytics funnel. The app calls only the
-player-facing endpoints — **delivery** is driven from the **Portal Campaign Builder**.
+player-facing endpoints — **delivery** is driven from the **Portal Journeys builder**.
 
 | Endpoint | Attr | Purpose |
 |---|---|---|
@@ -129,10 +129,10 @@ The operator/admin side of the same service — what the Portal calls, not the a
 | Endpoint | Purpose |
 |---|---|
 | `ListRegisteredPlayers()` | the registered-device roster: every player with a device, their device count, push platforms, game platform/device, and last-updated |
-| `SendCampaignPushToPlayer(playerId, request)` | fan a `PushCampaignRequest` (title / body / deep link, plus optional campaign coordinates, offers, and `campaignData`) out to one player's devices, returning a per-player result |
+| `SendCampaignPushToPlayer(playerId, request)` | fan a `PushCampaignRequest` (title / body / deep link, plus optional campaign coordinates, offers, and `campaignData`, the legacy service's own field names) out to one player's devices, returning a per-player result |
 
 > The app never calls these two. They exist for a Portal surface driving delivery directly; production
-> campaign sends go through the campaign runtime and the `push` message rail instead.
+> journey sends go through the journey runtime and the `push` message rail instead.
 
 **Generate & register the typed client.** A microservice client is generated from the
 service (the Beam CLI emits it) and registered with `beam.use(...)`. In this sample the
@@ -280,7 +280,7 @@ This emits **native** analytics through the Beamable analytics endpoint (iOS + A
 
 ```ts
 // Spread the push's coords — outreachId is what the platform matches the click on.
-const coords = BeamNotifications.campaignCoordsFromNotification(notification);
+const coords = BeamNotifications.journeyCoordsFromNotification(notification);
 const intent = { ...coords, gamerTag: String(beam.player.id), cidPid: `${cid}.${pid}`, deeplink };
 const offer  = { itemId: 'sword_01', value: 100, customData: { tier: 'gold' } };
 BeamNotifications.trackOfferClicked(intent, offer);
@@ -288,7 +288,7 @@ BeamNotifications.trackOfferClicked(intent, offer);
 ```
 
 There is no conversion call. The platform concludes a conversion when the player meets a
-campaign objective (an ordinary analytics event, sent with no category) and ignores any a
+journey objective (an ordinary analytics event, sent with no category) and ignores any a
 device reports.
 
 ### Closed-app analytics auth

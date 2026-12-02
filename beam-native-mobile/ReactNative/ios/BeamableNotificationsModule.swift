@@ -197,7 +197,7 @@ final class BeamableNotificationsModule: RCTEventEmitter {
     // New bridge method (additive) — the core already exposes the API via the C ABI
     // (bmn_trackOfferClicked) and NotificationManager; here we
     // surface it to React Native. The JS arg is an `OfferTrackRequest` JSON string
-    // (campaign context + the single offer), matching the iOS core model.
+    // (journey context + the single offer), matching the iOS core model.
 
     @objc(trackOfferClicked:)
     func trackOfferClicked(_ requestJson: NSString) {

@@ -13,8 +13,8 @@ NSE and grafts it into the packaged build + re-signs.
 The full-featured Beamable NSE (the staged `Extension/` sources) does **not** POST to a configurable
 webhook. It reads the player's persisted auth (bearer token + `cid`/`pid`/`host` realm routing) from
 the **App Group** shared container — the same store the app writes via `ConfigureAuth` — and POSTs a
-Beamable `CoreEvent` to `/report/custom_batch/{cid}/{pid}/{gamerTag}` for tracked campaign pushes
-(`campaignId`+`nodeId`). If the authenticated POST can't finish within the NSE's ~30s budget it
+Beamable `CoreEvent` to `/report/custom_batch/{cid}/{pid}/{gamerTag}` for tracked journey pushes
+(`journeyId`+`nodeId`). If the authenticated POST can't finish within the NSE's ~30s budget it
 persists the event to the App Group for replay on next app open. There is no `BMNAnalyticsEndpoint`
 or `AnalyticsEndpoint` setting in this model.
 
@@ -56,8 +56,8 @@ Plugins/BeamPlatformNotifications/Scripts/add-nse.sh --app <path>.app --project-
 ## Verify
 
 Register the device ("Send push to myself" needs the device registered first), then **fully
-kill the app** and trigger a tracked-campaign push — Beamable should record a **Received** funnel
-event for that `campaignId`/`nodeId` (the NSE POSTs it to `/report/custom_batch`, or persists it for
+kill the app** and trigger a tracked-journey push — Beamable should record a **Received** funnel
+event for that `journeyId`/`nodeId` (the NSE POSTs it to `/report/custom_batch`, or persists it for
 replay on next app open if the NSE budget expires first).
 
 > Untested in this repo's CI — signed iOS packaging needs your device + account, so expect a
@@ -67,7 +67,7 @@ replay on next app open if the NSE budget expires first).
 
 Android has no NSE; the equivalent closed-app reporting lives in the Beamable Kotlin core, which the
 APL compiles into the app. On push receipt — **even when the app is fully killed** (no Unreal runtime
-running) — the core emits the **Received** funnel event for tracked campaign pushes, authenticating
+running) — the core emits the **Received** funnel event for tracked journey pushes, authenticating
 with the player token the app persisted via `ConfigureAuth` and POSTing the same Beamable `CoreEvent`
 to `/report/custom_batch`. No webhook endpoint and no manifest `analytics.endpoint` are involved; it
 ships and works automatically once `ConfigureAuth` has run at least once.
@@ -81,4 +81,4 @@ ships and works automatically once `ConfigureAuth` has run at least once.
 
 Beyond the native Received/Opened stages, the app emits the offer **Clicked** funnel event
 via `TrackOfferClicked` (passing an `OfferTrackRequest`), attributed back to the
-originating campaign. These go through the same authenticated `/report/custom_batch` POST.
+originating journey. These go through the same authenticated `/report/custom_batch` POST.

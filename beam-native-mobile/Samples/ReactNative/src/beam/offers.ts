@@ -1,7 +1,7 @@
 /**
  * App-specific bindings for the **virtual offer federation** (`IFederatedVirtualOffer`).
  *
- * A player is granted an offer in one of two ways: a campaign lane attaches it to the message it
+ * A player is granted an offer in one of two ways: a journey lane attaches it to the message it
  * sends, and Beamable grants it to each recipient as the send goes out; or an operator grants it
  * directly (`POST /api/offers/grants`). Both land in the same list, and the player claims either
  * here. Which provider the offer comes from is a *federation* — an extension point, not a Beamable
@@ -76,7 +76,7 @@ export const BADGE_REWARD_TYPE = 'badge';
 /**
  * The reserved per-recipient key carrying every grant id made for a send, comma-separated.
  *
- * The campaign writes it (`OfferContract.GrantsKey`) so a rail can deep-link the player
+ * The journey writes it (`OfferContract.GrantsKey`) so a rail can deep-link the player
  * straight to what they were given — the offer *ref* alone is not something a player can be sent
  * to. A send node can carry several offers, hence a list. A client only ever **reads** it.
  */
@@ -118,7 +118,7 @@ export type Reward = {
 /**
  * Why a granted offer cannot be acted on, or why a claim was refused.
  *
- * `properties` is the structured form of `message`. For a campaign gate (`condition-unmet`) it
+ * `properties` is the structured form of `message`. For a journey gate (`condition-unmet`) it
  * names the requirement that failed — see `describeProgress`.
  */
 export type Reason = {
@@ -184,7 +184,7 @@ export type OfferGrant = {
   } | null;
   /**
    * Whether the player can act on this NOW. Distinct from `state`: a `Granted` offer can still be
-   * unavailable because a store requirement or the campaign's own gate is unmet — and that gate is
+   * unavailable because a store requirement or the journey's own gate is unmet — and that gate is
    * re-evaluated on every read, so a locked row unlocks by itself once the player qualifies.
    */
   available: boolean;
@@ -239,7 +239,7 @@ export async function listOffers(federationId?: OfferFederationId): Promise<Offe
  * a free offer (reward, badge) it is simply the claim.
  *
  * The endpoint answers **200 with `success: false`** for an expired, revoked, already-claimed or
- * unknown grant, or one whose campaign gate is not met yet — a resolved promise is not a success.
+ * unknown grant, or one whose journey gate is not met yet — a resolved promise is not a success.
  * Throwing the server's own `message` is deliberate: it is the only sentence that says what to fix.
  * The refusal's `reason` adds the gate's progress when it has one, and its `state` says where the
  * grant stands now — a refused claim of an expired or revoked grant is final, a gated one is not.
@@ -404,7 +404,7 @@ export async function readBadgeStat(reward: Reward): Promise<string | undefined>
  * Whether the sample can act on this grant — the single Buy / Claim button on the card.
  *
  * `available` rather than merely `state`, because a Granted offer can still be gated — by a store
- * requirement or by the campaign's own condition — and that gate is re-evaluated on every read, so
+ * requirement or by the journey's own condition — and that gate is re-evaluated on every read, so
  * a locked row here unlocks on its own once the player qualifies.
  *
  * The embedded offer is deliberately NOT required. Redeem takes the grant id alone; the offer is

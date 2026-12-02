@@ -27,7 +27,7 @@ import org.json.JSONObject
  * @param receivedTimeMillis when the device received it (System.currentTimeMillis()).
  * @param wasForeground whether the app was foregrounded when received (best-effort).
  * @param deepLink convenience copy of dataPayload["deeplink"] if present, else null.
- * @param intentData the full parsed campaign/funnel intent-data schema, when present.
+ * @param intentData the full parsed journey/funnel intent-data schema, when present.
  */
 data class PushReceivedEvent(
     val messageId: String?,
@@ -84,9 +84,9 @@ data class NotificationChannelSpec(
  * @param category id of a registered [NotificationCategorySpec] whose action buttons to render
  *   (orthogonal to [style], like [badge]). Takes precedence over [buttons].
  * @param buttons payload-authored action buttons as a raw JSON array string — `[{id,title,role}]`,
- *   the `buttons` wire key. Rendered when no registered [category] matches, so a campaign's own button
+ *   the `buttons` wire key. Rendered when no registered [category] matches, so a journey's own button
  *   labels reach the device without the app pre-registering anything. Carried as a JSON string because
- *   the FCM data map is string-only (same convention as `offers` / `campaignData`).
+ *   the FCM data map is string-only (same convention as `offers` / `journeyData`).
  */
 data class NotificationTemplate(
     val id: Int = 0,
@@ -249,30 +249,30 @@ data class NotificationOffer(
  * Canonical cross-platform notification intent-data schema. Embedded inside the
  * FCM `data` map as a FLAT string→string map (Decision Q3 — nested objects are stringified).
  *
- * Scalars ([campaignId], [nodeId], [gamerTag], [accountId], [cidPid], [deeplink]) are plain
- * strings. [offersJson] and [campaignDataJson] arrive as JSON-encoded strings and are parsed
- * lazily via [offers] / [campaignData].
+ * Scalars ([journeyId], [nodeId], [gamerTag], [accountId], [cidPid], [deeplink]) are plain
+ * strings. [offersJson] and [journeyDataJson] arrive as JSON-encoded strings and are parsed
+ * lazily via [offers] / [journeyData].
  *
  * Field names match the shared contract used by iOS and the engine SDKs verbatim.
  */
 data class NotificationIntentData(
-    val campaignId: String? = null,
+    val journeyId: String? = null,
     val nodeId: String? = null,
     val gamerTag: String? = null,
     val accountId: String? = null,
     val cidPid: String? = null,
     /**
      * The push's attribution stamp: the per-recipient join key (wire key `beam_outreach`) and the
-     * send's coordinates (wire key `trackId`, "campaign:{campaign}:{version}:{node}"). Echoed back
-     * verbatim on the funnel so the campaign runtime can count the stage against the send node that
-     * produced this push. Both null on a notification that did not come from a campaign send.
+     * send's coordinates (wire key `trackId`, "journey:{journey}:{version}:{node}"). Echoed back
+     * verbatim on the funnel so the journey runtime can count the stage against the send node that
+     * produced this push. Both null on a notification that did not come from a journey send.
      */
     val outreachId: String? = null,
     val trackId: String? = null,
     /** Raw JSON-encoded string of the `offers` array, or null. */
     val offersJson: String? = null,
-    /** Raw JSON-encoded string of the free-form `campaignData` object, or null. */
-    val campaignDataJson: String? = null,
+    /** Raw JSON-encoded string of the free-form `journeyData` object, or null. */
+    val journeyDataJson: String? = null,
     val deeplink: String? = null
 ) {
 
@@ -289,9 +289,9 @@ data class NotificationIntentData(
         }
     }
 
-    /** Parses [campaignDataJson] into a free-form map (empty when absent/unparseable). */
-    fun campaignData(): Map<String, Any?> {
-        val raw = campaignDataJson ?: return emptyMap()
+    /** Parses [journeyDataJson] into a free-form map (empty when absent/unparseable). */
+    fun journeyData(): Map<String, Any?> {
+        val raw = journeyDataJson ?: return emptyMap()
         return try {
             val obj = JSONObject(raw)
             val out = LinkedHashMap<String, Any?>()
@@ -306,14 +306,14 @@ data class NotificationIntentData(
         }
     }
 
-    /** True when both campaignId and nodeId are present — i.e. part of a tracked campaign. */
-    fun isTrackedCampaign(): Boolean = !campaignId.isNullOrEmpty() && !nodeId.isNullOrEmpty()
+    /** True when both journeyId and nodeId are present — i.e. part of a tracked journey. */
+    fun isTrackedJourney(): Boolean = !journeyId.isNullOrEmpty() && !nodeId.isNullOrEmpty()
 
     /** True when realm scope + player are present, so an authenticated POST is possible. */
     fun hasFunnelCredentials(): Boolean = !cidPid.isNullOrEmpty() && !gamerTag.isNullOrEmpty()
 
     companion object {
-        const val KEY_CAMPAIGN_ID = "campaignId"
+        const val KEY_JOURNEY_ID = "journeyId"
         const val KEY_NODE_ID = "nodeId"
         const val KEY_GAMER_TAG = "gamerTag"
         const val KEY_ACCOUNT_ID = "accountId"
@@ -327,15 +327,15 @@ data class NotificationIntentData(
         const val KEY_OUTREACH_ID_ALT = "outreachId"
         const val KEY_TRACK_ID = "trackId"
         const val KEY_OFFERS = "offers"
-        const val KEY_CAMPAIGN_DATA = "campaignData"
+        const val KEY_JOURNEY_DATA = "journeyData"
         const val KEY_DEEPLINK = "deeplink"
 
         /**
          * Builds [NotificationIntentData] from a flat string→string map (the FCM `data` map).
-         * Nested objects ([KEY_OFFERS], [KEY_CAMPAIGN_DATA]) are kept as their raw JSON strings.
+         * Nested objects ([KEY_OFFERS], [KEY_JOURNEY_DATA]) are kept as their raw JSON strings.
          */
         fun fromDataMap(data: Map<String, String?>): NotificationIntentData = NotificationIntentData(
-            campaignId = data[KEY_CAMPAIGN_ID]?.ifEmpty { null },
+            journeyId = data[KEY_JOURNEY_ID]?.ifEmpty { null },
             nodeId = data[KEY_NODE_ID]?.ifEmpty { null },
             gamerTag = data[KEY_GAMER_TAG]?.ifEmpty { null },
             accountId = data[KEY_ACCOUNT_ID]?.ifEmpty { null },
@@ -343,7 +343,7 @@ data class NotificationIntentData(
             outreachId = (data[KEY_OUTREACH_ID] ?: data[KEY_OUTREACH_ID_ALT])?.ifEmpty { null },
             trackId = data[KEY_TRACK_ID]?.ifEmpty { null },
             offersJson = data[KEY_OFFERS]?.ifEmpty { null },
-            campaignDataJson = data[KEY_CAMPAIGN_DATA]?.ifEmpty { null },
+            journeyDataJson = data[KEY_JOURNEY_DATA]?.ifEmpty { null },
             deeplink = data[KEY_DEEPLINK]?.ifEmpty { null }
         )
 

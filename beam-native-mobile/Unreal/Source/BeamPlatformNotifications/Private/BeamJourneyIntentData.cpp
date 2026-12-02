@@ -1,19 +1,19 @@
-#include "BeamCampaignIntentData.h"
+#include "BeamJourneyIntentData.h"
 
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-namespace BeamCampaignIntent
+namespace BeamJourneyIntent
 {
 	/** Keys that land in a typed field, so they must not be duplicated into Extras. */
 	static const TSet<FString>& ReservedKeys()
 	{
 		static const TSet<FString> Keys = {
-			TEXT("campaignId"), TEXT("nodeId"), TEXT("gamerTag"), TEXT("accountId"), TEXT("cidPid"),
+			TEXT("journeyId"), TEXT("nodeId"), TEXT("gamerTag"), TEXT("accountId"), TEXT("cidPid"),
 			TEXT("deeplink"), TEXT("deepLink"), TEXT("deep_link"),
 			TEXT("outreachId"), TEXT("beam_outreach"), TEXT("trackId"),
-			TEXT("offers"), TEXT("campaignData"),
+			TEXT("offers"), TEXT("journeyData"),
 			TEXT("beam_offer_grants"),
 			// Fields ParseNotification already lifted onto FBMNNotificationData.
 			TEXT("userInfo"), TEXT("dataPayload"), TEXT("id"), TEXT("actionId"), TEXT("wasLaunch"),
@@ -71,9 +71,9 @@ namespace BeamCampaignIntent
 		return ValueToString(Value);
 	}
 
-	static FBeamCampaignPushOffer ReadOffer(const TSharedPtr<FJsonObject>& Bag)
+	static FBeamJourneyPushOffer ReadOffer(const TSharedPtr<FJsonObject>& Bag)
 	{
-		FBeamCampaignPushOffer Out;
+		FBeamJourneyPushOffer Out;
 		if (!Bag.IsValid()) return Out;
 
 		Bag->TryGetStringField(TEXT("itemId"), Out.ItemId);
@@ -99,7 +99,7 @@ namespace BeamCampaignIntent
 	 * Reads `offers`, which is a real array on iOS and a JSON *string* on Android. Both are accepted;
 	 * this branch is the single place the platform divergence is reconciled.
 	 */
-	static void ReadOffers(const TArray<TSharedPtr<FJsonObject>>& Buckets, TArray<FBeamCampaignPushOffer>& Out)
+	static void ReadOffers(const TArray<TSharedPtr<FJsonObject>>& Buckets, TArray<FBeamJourneyPushOffer>& Out)
 	{
 		Out.Reset();
 		for (const TSharedPtr<FJsonObject>& Bucket : Buckets)
@@ -138,26 +138,26 @@ namespace BeamCampaignIntent
 	}
 }
 
-FBeamCampaignIntentData UBeamCampaignIntentLibrary::ParseFromNotification(const FBMNNotificationData& Notification)
+FBeamJourneyIntentData UBeamJourneyIntentLibrary::ParseFromNotification(const FBMNNotificationData& Notification)
 {
-	FBeamCampaignIntentData Intent = ParseFromRawJson(Notification.RawJson);
+	FBeamJourneyIntentData Intent = ParseFromRawJson(Notification.RawJson);
 
 	// ParseNotification already resolved the deep link across every spelling and nesting; trust it
-	// when the campaign fields alone did not produce one.
+	// when the journey fields alone did not produce one.
 	if (Intent.Deeplink.IsEmpty()) Intent.Deeplink = Notification.DeepLink;
 
-	// Title and body are lifted onto the notification itself, but a campaign screen wants them too.
+	// Title and body are lifted onto the notification itself, but a journey screen wants them too.
 	if (!Notification.Title.IsEmpty()) Intent.Extras.Add(TEXT("title"), Notification.Title);
 	if (!Notification.Body.IsEmpty())  Intent.Extras.Add(TEXT("body"), Notification.Body);
 
 	return Intent;
 }
 
-FBeamCampaignIntentData UBeamCampaignIntentLibrary::ParseFromRawJson(const FString& RawJson)
+FBeamJourneyIntentData UBeamJourneyIntentLibrary::ParseFromRawJson(const FString& RawJson)
 {
-	using namespace BeamCampaignIntent;
+	using namespace BeamJourneyIntent;
 
-	FBeamCampaignIntentData Intent;
+	FBeamJourneyIntentData Intent;
 	if (RawJson.IsEmpty()) return Intent;
 
 	TSharedPtr<FJsonObject> Root;
@@ -171,7 +171,7 @@ FBeamCampaignIntentData UBeamCampaignIntentLibrary::ParseFromRawJson(const FStri
 	if (Root->TryGetObjectField(TEXT("userInfo"), Nested) && Nested)    Buckets.Add(*Nested);
 	if (Root->TryGetObjectField(TEXT("dataPayload"), Nested) && Nested) Buckets.Add(*Nested);
 
-	Intent.CampaignId = FirstNonEmpty(Buckets, {TEXT("campaignId")});
+	Intent.JourneyId = FirstNonEmpty(Buckets, {TEXT("journeyId")});
 	Intent.NodeId     = FirstNonEmpty(Buckets, {TEXT("nodeId")});
 	Intent.GamerTag   = FirstNonEmpty(Buckets, {TEXT("gamerTag")});
 	Intent.AccountId  = FirstNonEmpty(Buckets, {TEXT("accountId")});
@@ -187,10 +187,10 @@ FBeamCampaignIntentData UBeamCampaignIntentLibrary::ParseFromRawJson(const FStri
 	for (const TSharedPtr<FJsonObject>& Bucket : Buckets)
 	{
 		if (!Bucket.IsValid()) continue;
-		if (const TSharedPtr<FJsonValue> Value = Bucket->TryGetField(TEXT("campaignData")))
+		if (const TSharedPtr<FJsonValue> Value = Bucket->TryGetField(TEXT("journeyData")))
 		{
-			Intent.CampaignDataJson = ToJsonString(Value);
-			if (!Intent.CampaignDataJson.IsEmpty()) break;
+			Intent.JourneyDataJson = ToJsonString(Value);
+			if (!Intent.JourneyDataJson.IsEmpty()) break;
 		}
 	}
 
@@ -223,13 +223,13 @@ FBeamCampaignIntentData UBeamCampaignIntentLibrary::ParseFromRawJson(const FStri
 	return Intent;
 }
 
-FString UBeamCampaignIntentLibrary::BuildOfferTrackRequestJson(const FBeamCampaignIntentData& Intent, const FBeamCampaignPushOffer& Offer)
+FString UBeamJourneyIntentLibrary::BuildOfferTrackRequestJson(const FBeamJourneyIntentData& Intent, const FBeamJourneyPushOffer& Offer)
 {
 	FString Out;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
 	Writer->WriteObjectStart();
 
-	Writer->WriteValue(TEXT("campaignId"), Intent.CampaignId);
+	Writer->WriteValue(TEXT("journeyId"), Intent.JourneyId);
 	Writer->WriteValue(TEXT("nodeId"), Intent.NodeId);
 	Writer->WriteValue(TEXT("gamerTag"), Intent.GamerTag);
 	Writer->WriteValue(TEXT("accountId"), Intent.AccountId);
@@ -259,7 +259,7 @@ FString UBeamCampaignIntentLibrary::BuildOfferTrackRequestJson(const FBeamCampai
 	return Out;
 }
 
-FString UBeamCampaignIntentLibrary::BuildAuthConfigJson(const FString& AccessToken, const FString& RefreshToken, int64 ExpiresAtEpochMs, const FString& Cid, const FString& Pid, const FString& Host)
+FString UBeamJourneyIntentLibrary::BuildAuthConfigJson(const FString& AccessToken, const FString& RefreshToken, int64 ExpiresAtEpochMs, const FString& Cid, const FString& Pid, const FString& Host)
 {
 	FString Out;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);

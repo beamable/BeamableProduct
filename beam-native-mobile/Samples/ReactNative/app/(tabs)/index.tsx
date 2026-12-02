@@ -197,7 +197,7 @@ export default function PushTab() {
           Opt in registers this device's {remoteProvider} token with the backend `push` message
           rail (POST /api/message-rail/register) so the realm can target it; opt out unregisters
           the player (POST /api/message-rail/unregister). Delivery is driven from the Portal
-          Campaign Builder.
+          Journeys builder.
         </Hint>
         <AsyncButton label="Opt in to push (register this device)" run={optInToPush} />
         <AsyncButton

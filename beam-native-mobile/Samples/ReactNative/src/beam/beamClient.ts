@@ -94,7 +94,7 @@ export function getBeam(): Beam | null {
  * The typed client for the `CampaignService` microservice, or null until
  * `initBeam()` has resolved. Use it to register this device's APNs/FCM token and
  * to list the player's registered devices — e.g. `getPushService()?.listMyDevices()`.
- * (Push delivery itself is driven server-side / from the Portal Campaign Builder.)
+ * (Push delivery itself is driven server-side / from the Portal Journeys builder.)
  */
 export function getPushService(): CampaignServiceClient | null {
   return beamInstance?.campaignServiceClient ?? null;
@@ -192,10 +192,10 @@ export async function initBeam(): Promise<Beam> {
       // microservice itself trust whatever player they are handed, so the gateway is the
       // authorized front door and the only thing a client should call.
       OffersService,
-      // The in-game rail delivers campaigns as Beamable mail, so the Inbox tab reads
+      // The in-game rail delivers journeys as Beamable mail, so the Inbox tab reads
       // `beam.mail`. AnalyticsService is registered alongside it deliberately: MailService
-      // reports the campaign funnel's `Opened` through it on the Unread -> Read transition, so
-      // without analytics the Inbox still works but every in-game campaign reports zero
+      // reports the journey funnel's `Opened` through it on the Unread -> Read transition, so
+      // without analytics the Inbox still works but every in-game journey reports zero
       // engagement -- a silent failure, which is why they are listed together.
       MailService,
       AnalyticsService,
