@@ -50,6 +50,9 @@ jobs:
     concurrency:
       group: release-nuget
       cancel-in-progress: true
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
+      commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - name: review options
         run: |
@@ -62,6 +65,7 @@ jobs:
           echo releaseType=${{ inputs.releaseType }}
           
       - uses: actions/checkout@v5
+        id: checkout
         with: 
           ref: ${{ github.event.inputs.commit }}
 
@@ -200,25 +204,6 @@ jobs:
           DRY_RUN: ${{ inputs.dryRun }}
           NUGET_TOOLS_KEY: ${{ secrets.NUGET_TOOLS_KEY }}
 
-      - name: Publish Changelog
-        continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
-        if: ${{ inputs.dryRun == false }} 
-        run: sh ./build/bin/upload-changelogs.sh
-        env:
-          COPY_UNITY_SDK: 'false'
-          COPY_CLI: 'true'
-          COPY_WEB_SDK: 'false'
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          GITHUB_USERNAME: ${{ secrets.GIT_CHANGELOGS_USERNAME }}
-          GITHUB_PASSWORD: ${{ secrets.GIT_CHANGELOGS_PASSWORD }}
-          BRANCH: >-
-            ${{ fromJson('{
-              "nightly": "daily",
-              "rc": "staging",
-              "exp": "staging",
-              "production": "production"
-            }')[github.event.inputs.releaseType] }}
-
       - name: Create Release
         if: ${{ inputs.dryRun == false }}
         env:
@@ -229,3 +214,18 @@ jobs:
             --title "CLI ${{ steps.version.outputs.VERSION }}" \
             --notes "CLI Release ${{ steps.version.outputs.VERSION }}" \
             ${{ inputs.releaseType != 'production' && '--prerelease' || '' }}
+
+  changelog:
+    needs: nuget
+    if: ${{ !inputs.dryRun }}
+    uses: ./.github/workflows/publish-changelog.yml
+    permissions:
+      contents: read
+    with:
+      product: cli
+      version: ${{ needs.nuget.outputs.version }}
+      releaseType: ${{ inputs.releaseType }}
+      sourceRef: ${{ needs.nuget.outputs.commit }}
+      allowFailure: true
+    secrets:
+      CHANGELOG_PUBLISHER_PRIVATE_KEY: ${{ secrets.CHANGELOG_PUBLISHER_PRIVATE_KEY }}

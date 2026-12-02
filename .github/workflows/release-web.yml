@@ -70,13 +70,16 @@ jobs:
     permissions:
       id-token: write
       contents: write
-      actions: write
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+      version: ${{ steps.version.outputs.VERSION }}
 
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v5
+        id: checkout
         with:
           ref: ${{ github.event.inputs.commit }}
 
@@ -141,43 +144,53 @@ jobs:
             --notes "Web SDK Release ${{ steps.version.outputs.VERSION }}" \
             ${{ inputs.releaseType != 'production' && '--prerelease' || '' }}
 
-      - name: Publish Changelog
-        continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
-        if: ${{ inputs.dryRun == false && inputs.releaseType != 'dev' }}
-        run: sh ./../build/bin/upload-changelogs.sh
-        env:
-          COPY_UNITY_SDK: 'false'
-          COPY_CLI: 'false'
-          COPY_WEB_SDK: 'true'
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          GITHUB_USERNAME: ${{ secrets.GIT_CHANGELOGS_USERNAME }}
-          GITHUB_PASSWORD: ${{ secrets.GIT_CHANGELOGS_PASSWORD }}
-          BRANCH: >-
-            ${{ fromJson('{
-              "nightly": "daily",
-              "rc": "staging",
-              "exp": "staging",
-              "production": "production"
-            }')[github.event.inputs.releaseType] }}
-
       - name: Dry run build
         if: ${{ inputs.dryRun == true }}
         run: pnpm prepublishOnly
 
+  changelog:
+    needs: web-sdk-release
+    if: ${{ !inputs.dryRun && inputs.releaseType != 'dev' }}
+    uses: ./.github/workflows/publish-changelog.yml
+    permissions:
+      contents: read
+    with:
+      product: web
+      version: ${{ needs.web-sdk-release.outputs.version }}
+      releaseType: ${{ inputs.releaseType }}
+      sourceRef: ${{ needs.web-sdk-release.outputs.commit }}
+      allowFailure: ${{ inputs.releaseType == 'rc' }}
+    secrets:
+      CHANGELOG_PUBLISHER_PRIVATE_KEY: ${{ secrets.CHANGELOG_PUBLISHER_PRIVATE_KEY }}
+
+  portal-toolkit:
+    needs: [web-sdk-release, changelog]
+    if: >-
+      ${{ !cancelled() && !inputs.dryRun && inputs.toolkitVersion != '' &&
+          needs.web-sdk-release.result == 'success' &&
+          (needs.changelog.result == 'success' ||
+           (inputs.releaseType == 'dev' && needs.changelog.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
       # A dispatch (not a workflow_call) so the toolkit publishes under its own workflow, the one npm trusts for it
       - name: Release the portal toolkit
-        if: ${{ inputs.dryRun == false && inputs.toolkitVersion != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SDK_VERSION: ${{ needs.web-sdk-release.outputs.version }}
+          SOURCE_COMMIT: ${{ inputs.commit }}
           TOOLKIT_VERSION: ${{ inputs.toolkitVersion }}
+          WORKFLOW_REF: ${{ github.ref_name }}
         run: |
           IFS=. read -r MAJOR MINOR PATCH <<< "$TOOLKIT_VERSION"
-          gh workflow run release-portal-toolkit.yml --ref "${{ github.ref_name }}" \
-            -f commit="${{ inputs.commit }}" \
+          gh workflow run release-portal-toolkit.yml --ref "$WORKFLOW_REF" \
+            -f commit="$SOURCE_COMMIT" \
             -f major="$MAJOR" -f minor="$MINOR" -f patch="$PATCH" \
             -f rcNumber="${{ inputs.toolkitRcNumber }}" \
             -f releaseType="${{ inputs.releaseType }}" \
             -f dryRun=false \
-            -f sdkVersion="${{ steps.version.outputs.VERSION }}" \
+            -f sdkVersion="$SDK_VERSION" \
             -f updateExtensions="${{ inputs.updateExtensions }}"
-          echo "Dispatched the portal toolkit release $TOOLKIT_VERSION on @beamable/sdk ${{ steps.version.outputs.VERSION }}"
+          echo "Dispatched the portal toolkit release $TOOLKIT_VERSION on @beamable/sdk $SDK_VERSION"

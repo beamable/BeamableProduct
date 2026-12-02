@@ -1,0 +1,126 @@
+name: Publish Changelog
+
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product whose changelogs to publish
+        type: choice
+        required: true
+        options:
+          - cli
+          - unity
+          - web
+      version:
+        description: Release version to record in the changelog commit
+        type: string
+        required: true
+      releaseType:
+        description: Release type that determines the destination branch
+        type: choice
+        required: true
+        options:
+          - nightly
+          - rc
+          - exp
+          - production
+      sourceRef:
+        description: Source branch, tag, or commit SHA (defaults to the selected workflow ref)
+        type: string
+  workflow_call:
+    inputs:
+      product:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      releaseType:
+        type: string
+        required: true
+      sourceRef:
+        type: string
+        required: true
+      allowFailure:
+        type: boolean
+        default: false
+    secrets:
+      CHANGELOG_PUBLISHER_PRIVATE_KEY:
+        required: true
+
+jobs:
+  publish:
+    name: Publish Changelog
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out uploader
+        id: uploader
+        uses: actions/checkout@v5
+        continue-on-error: ${{ inputs.allowFailure == true }}
+        with:
+          ref: ${{ github.sha }}
+          path: uploader
+          sparse-checkout: /build/bin/upload-changelogs.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check out source changelogs
+        id: source
+        if: ${{ steps.uploader.outcome == 'success' }}
+        uses: actions/checkout@v5
+        continue-on-error: ${{ inputs.allowFailure == true }}
+        with:
+          ref: ${{ inputs.sourceRef || github.sha }}
+          path: changelog-source
+          sparse-checkout: |
+            /cli/cli/CHANGELOG.md
+            /microservice/microservice/CHANGELOG.md
+            /client/Packages/com.beamable/CHANGELOG.md
+            /client/Packages/com.beamable.server/CHANGELOG.md
+            /web/CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Create changelog installation token
+        id: app-token
+        if: ${{ steps.source.outcome == 'success' }}
+        continue-on-error: ${{ inputs.allowFailure == true }}
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.CHANGELOG_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.CHANGELOG_PUBLISHER_PRIVATE_KEY }}
+          owner: beamable
+          repositories: Changelogs
+          permission-contents: write
+
+      - name: Upload changelogs
+        id: upload
+        if: ${{ steps.app-token.outcome == 'success' }}
+        continue-on-error: ${{ inputs.allowFailure == true }}
+        run: sh ./uploader/build/bin/upload-changelogs.sh
+        env:
+          CHANGELOG_SOURCE_DIR: ${{ github.workspace }}/changelog-source
+          COPY_CLI: ${{ inputs.product == 'cli' }}
+          COPY_UNITY_SDK: ${{ inputs.product == 'unity' }}
+          COPY_WEB_SDK: ${{ inputs.product == 'web' }}
+          VERSION: ${{ inputs.version }}
+          CHANGELOG_INSTALLATION_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: >-
+            ${{ fromJSON('{
+              "nightly": "daily",
+              "rc": "staging",
+              "exp": "staging",
+              "production": "production"
+            }')[inputs.releaseType] }}
+
+      - name: Warn about changelog failure
+        if: >-
+          ${{ inputs.allowFailure == true && (
+            steps.uploader.outcome == 'failure' ||
+            steps.source.outcome == 'failure' ||
+            steps.app-token.outcome == 'failure' ||
+            steps.upload.outcome == 'failure'
+          ) }}
+        run: echo '::warning::Changelog publishing failed. See the failed step in this job for details.'

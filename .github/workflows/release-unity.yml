@@ -72,6 +72,7 @@ jobs:
         ${{ fromJSON('{"6000.2.8f1": "3.2.0", "6000.3.0f1": "3.2.1"}')[matrix.unityVersion] || '3.1.0' }}
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
+      commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - name: review options
         run: |
@@ -83,6 +84,7 @@ jobs:
           echo rc=${{ inputs.rcNumber }}
           echo releaseType=${{ inputs.releaseType }}
       - uses: actions/checkout@v5
+        id: checkout
         with:
           ref: ${{ github.event.inputs.commit }}
 
@@ -392,25 +394,6 @@ jobs:
           NPM_AUTH: ${{secrets.NEXUS_NPM_AUTH}}
           NPM_REGISTRY: ${{steps.version.outputs.NEXUS_REG}}
 
-      - name: Publish Changelog
-        continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
-        if: ${{ inputs.dryRun == false }}
-        run: sh ./build/bin/upload-changelogs.sh
-        env:
-          COPY_UNITY_SDK: 'true'
-          COPY_CLI: 'false'
-          COPY_WEB_SDK: 'false'
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          GITHUB_USERNAME: ${{ secrets.GIT_CHANGELOGS_USERNAME }}
-          GITHUB_PASSWORD: ${{ secrets.GIT_CHANGELOGS_PASSWORD }}
-          BRANCH: >-
-            ${{ fromJson('{
-              "nightly": "daily",
-              "rc": "staging",
-              "exp": "staging",
-              "production": "production"
-            }')[github.event.inputs.releaseType] }}
-
       - name: Create Release
         if: ${{ inputs.dryRun == false }}
         env:
@@ -458,6 +441,21 @@ jobs:
           else
             echo "::warning::No open milestone titled '$title' to close"
           fi
+
+  changelog:
+    needs: package
+    if: ${{ !inputs.dryRun }}
+    uses: ./.github/workflows/publish-changelog.yml
+    permissions:
+      contents: read
+    with:
+      product: unity
+      version: ${{ needs.package.outputs.version }}
+      releaseType: ${{ inputs.releaseType }}
+      sourceRef: ${{ needs.package.outputs.commit }}
+      allowFailure: true
+    secrets:
+      CHANGELOG_PUBLISHER_PRIVATE_KEY: ${{ secrets.CHANGELOG_PUBLISHER_PRIVATE_KEY }}
 
   lightbeam:
     needs: package
