@@ -3,8 +3,8 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export enum CampaignOfferDelivery {
-  AllOrNothing = "AllOrNothing",
-  AtLeastOne = "AtLeastOne",
-  BestEffort = "BestEffort"
-}
+export type JourneyStageFunnelDto = { 
+  lagging?: boolean; 
+  pending?: bigint | string; 
+  sealed?: bigint | string; 
+};

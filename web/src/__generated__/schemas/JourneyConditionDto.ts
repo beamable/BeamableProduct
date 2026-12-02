@@ -3,8 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export type CampaignStageFunnelDto = { 
-  lagging?: boolean; 
-  pending?: bigint | string; 
-  sealed?: bigint | string; 
+export type JourneyConditionDto = { 
+  lockedMessage?: string | null; 
+  payload?: string; 
 };

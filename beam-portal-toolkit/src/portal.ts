@@ -144,8 +144,8 @@ export interface SiteEventDeclaration {
  *
  * @example
  *   "sites": [{
- *     "id": "campaign-offer", "presentation": "stack",
- *     "description": "An offer a campaign lane sends with its message.",
+ *     "id": "journey-offer", "presentation": "stack",
+ *     "description": "An offer a journey lane sends with its message.",
  *     "static": { "type": "object", "required": ["federationId"],
  *                 "properties": { "federationId": { "type": "string" } } },
  *     "input":  { "type": "object", "required": ["laneId"], "properties": { "laneId": { "type": "string" } } },
@@ -155,9 +155,9 @@ export interface SiteEventDeclaration {
 export interface SiteDeclaration {
   /**
    * Names one kind of place across a Host. Use a domain name
-   * (`campaign-offer`, not `offer`) so two owners don't pick one id for
+   * (`journey-offer`, not `offer`) so two owners don't pick one id for
    * different things. A site has no version: a change old mounts can't follow
-   * goes under a new id (`campaign-offer-v2`) rendered beside the old one.
+   * goes under a new id (`journey-offer-v2`) rendered beside the old one.
    */
   id: string;
   /**
@@ -336,7 +336,7 @@ export interface SiteFunctionContext<TBeam = Beam> {
 
 /**
  * The `output` functions a bundle registers, per site id, then per function name:
- * `{ "campaign-node": { validate: async (config, ctx) => [...] } }`. They belong to the mount, not to a
+ * `{ "journey-node": { validate: async (config, ctx) => [...] } }`. They belong to the mount, not to a
  * rendered instance, so the owner can call them with nothing mounted.
  */
 export type SiteFunctions<TBeam = Beam> = Record<
@@ -362,7 +362,7 @@ export interface ExtensionMountPoint {
    */
   id?: string;
   /**
-   * The site ids this mount fills, e.g. `["campaign-offer"]`; a placed page
+   * The site ids this mount fills, e.g. `["journey-offer"]`; a placed page
    * lists `["extension-page"]`. Bare ids: no `#`, no `@`, no parent. The mount
    * shows in every instance of these sites, on any page.
    *
@@ -406,7 +406,7 @@ export interface ExtensionMountPoint {
    * What this mount declares for the sites it fills, checked at load against each site's `static` schema
    * and read by the owner with nothing mounted (`SiteMount.static`). With one site id it is the value
    * itself; with several, and any of them declaring `static`, it is keyed by site id:
-   * `{ "message-rail": {…}, "campaign-offer": {…} }`. The mount reads its own as `context.site.static`.
+   * `{ "message-rail": {…}, "journey-offer": {…} }`. The mount reads its own as `context.site.static`.
    */
   static?: unknown;
   navLabel?: string;
@@ -560,7 +560,7 @@ export interface BaseExtensionContext<TBeam> extends Map<any, any> {
    * deploy, enable, or disable. See {@link CandidateMetadata}.
    *
    * @example
-   *   const obs = context.getMountSiteCandidates('campaign-offer');
+   *   const obs = context.getMountSiteCandidates('journey-offer');
    *   const ids = obs.get().map((c) => c.beamId);   // e.g. to seed `include`
    */
   getMountSiteCandidates(site: MountSiteHandle): ExtensionObservable<CandidateMetadata[]>;

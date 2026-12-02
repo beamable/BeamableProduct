@@ -3,5 +3,8 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export type ApiCampaignsArchivePostCampaignResponse = { 
-};
+export enum JourneyOfferDelivery {
+  AllOrNothing = "AllOrNothing",
+  AtLeastOne = "AtLeastOne",
+  BestEffort = "BestEffort"
+}

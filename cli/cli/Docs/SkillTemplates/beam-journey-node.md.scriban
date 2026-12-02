@@ -1,25 +1,25 @@
 ---
-name: beam-campaign-node
-description: Write a campaign node type for the Campaign Node Editor — a zone portal extension that sets how one Campaign System node kind is shown, edited and written, replacing the built-in one by priority.
+name: beam-journey-node
+description: Write a journey node type for the Journey Node Editor — a zone portal extension that sets how one Journey System node kind is shown, edited and written, replacing the built-in one by priority.
 ---
 
-# Campaign Node Types
+# Journey Node Types
 
-> For the extension project itself (scaffold, build, deploy), load `beam-create-portal-extension`. For the campaign graph a node belongs to (node kinds, outcomes, publish, versions), load `beam-campaign-api`. A Send node's message comes from a rail (`beam-message-rail-federation`) and its offers from offer providers (`beam-offer-federation`).
+> For the extension project itself (scaffold, build, deploy), load `beam-create-portal-extension`. For the journey graph a node belongs to (node kinds, outcomes, publish, versions), load `beam-journey-api`. A Send node's message comes from a rail (`beam-message-rail-federation`) and its offers from offer providers (`beam-offer-federation`).
 
 ## High-Level Architecture
 
 ```
-Campaign Node Editor (zone extension, owner of the `campaign-node` site, presentation `host`)
+Journey Node Editor (zone extension, owner of the `journey-node` site, presentation `host`)
   │  canvas · Add node menu · Inspector panel · working graph in the browser
   │
-  ├─ per node kind, the `campaign-node` mount with the highest `priority` ──▶ node type extension
+  ├─ per node kind, the `journey-node` mount with the highest `priority` ──▶ node type extension
   │     describe({ config })                                    → lines, outputs, errors   (the editor draws the node)
   │     decode({ node })                                        → config                   (load)
-  │     encode({ nodeId, campaignId, config, connectedOutputs }) → body, outcomes, pids      (save)
+  │     encode({ nodeId, journeyId, config, connectedOutputs }) → body, outcomes, pids      (save)
   │     Inspector: rendered by the editor for the selected node ──configChanged──▶ editor
   │
-  └─ Save / Publish ──▶ POST /api/campaigns/draft | /api/campaigns/publish ──▶ Campaign System
+  └─ Save / Publish ──▶ POST /api/journeys/draft | /api/journeys/publish ──▶ Journey System
                                                        (validates, versions, runs the graph)
 ```
 
@@ -28,22 +28,22 @@ Campaign Node Editor (zone extension, owner of the `campaign-node` site, present
 | Part | File |
 |---|---|
 | Your node type: manifest (mount + static) | `package.json` → `beamable.mounts` |
-| Your node type: contract (copied) | `src/campaignNode.ts` |
+| Your node type: contract (copied) | `src/journeyNode.ts` |
 | Your node type: describe / decode / encode | `src/<kind>Node.ts` |
 | Your node type: entrypoint | `src/main.tsx` |
 | Your node type: Inspector | `src/App.tsx` |
 | Your node type: round-trip test | `src/__tests__/<kind>Node.test.ts` |
-| Site declaration (agentic-portal) | `bundles/features/player-engagement/portal-extensions/campaign-node-editor/package.json` → `beamable.sites` |
-| Priority rule (agentic-portal) | `bundles/features/player-engagement/portal-extensions/campaign-node-editor/src/model/pickTypes.ts` |
-| Graph written on Save (agentic-portal) | `bundles/features/player-engagement/portal-extensions/campaign-node-editor/src/model/save.ts` |
-| Built-in node types (agentic-portal) | `bundles/extensions-libs/campaign-node/src/nodes/` (`entry`, `segment`, `schedule`, `gate`, `send`) |
-| Built-in Schedule extension (agentic-portal) | `bundles/features/player-engagement/portal-extensions/campaign-node-schedule/` |
+| Site declaration (agentic-portal) | `bundles/features/player-engagement/portal-extensions/journey-node-editor/package.json` → `beamable.sites` |
+| Priority rule (agentic-portal) | `bundles/features/player-engagement/portal-extensions/journey-node-editor/src/model/pickTypes.ts` |
+| Graph written on Save (agentic-portal) | `bundles/features/player-engagement/portal-extensions/journey-node-editor/src/model/save.ts` |
+| Built-in node types (agentic-portal) | `bundles/extensions-libs/journey-node/src/nodes/` (`entry`, `segment`, `schedule`, `gate`, `send`) |
+| Built-in Schedule extension (agentic-portal) | `bundles/features/player-engagement/portal-extensions/journey-node-schedule/` |
 
 ## Business Goals Constraints
 
-- Operators author campaigns as a graph. Each Campaign System node kind — `Entry`, `Segment`, `Schedule`, `AnalyticsGate`, `Send` — is edited through one node type extension.
+- Operators author journeys as a graph. Each Journey System node kind — `Entry`, `Segment`, `Schedule`, `AnalyticsGate`, `Send` — is edited through one node type extension.
 - A team changes how a kind is edited (its Inspector, its defaults, what the node shows) by shipping a node type with a higher `priority`. The editor needs no change.
-- Behavior belongs to the Campaign System. A node type authors one of the five kinds and can only declare outcomes the runtime produces for it.
+- Behavior belongs to the Journey System. A node type authors one of the five kinds and can only declare outcomes the runtime produces for it.
 - One type per kind is active. A stored node records no type: the active type for its kind reads it.
 
 ## Performance Constraints
@@ -56,22 +56,22 @@ Campaign Node Editor (zone extension, owner of the `campaign-node` site, present
 | `encode` calls | one per edited or new node on Save / Publish | editor |
 | `activate()` | once per kind (the active type), nothing mounted | editor |
 | Inspector instances | one: the selected node's | editor |
-| Nodes / edges per campaign | 500 / 2 000 | Campaign System |
-| Goals / offers / offer groups per Send | 32 / 48 / 48 | Campaign System |
-| `customProperties` per node | 64 entries; key ≤ 256 chars; value ≤ 65 536 chars | Campaign System |
+| Nodes / edges per journey | 500 / 2 000 | Journey System |
+| Goals / offers / offer groups per Send | 32 / 48 / 48 | Journey System |
+| `customProperties` per node | 64 entries; key ≤ 256 chars; value ≤ 65 536 chars | Journey System |
 
 ## Usage Guide
 
 ### Steps
 
 1. Create a **zone** portal extension in a Beamable workspace, like any portal extension (`beam-create-portal-extension`), with the project files below.
-2. Add the mount to `package.json` (below). No `sites` declaration is needed: the editor owns `campaign-node`.
-3. Copy the contract file to `src/campaignNode.ts`.
+2. Add the mount to `package.json` (below). No `sites` declaration is needed: the editor owns `journey-node`.
+3. Copy the contract file to `src/journeyNode.ts`.
 4. Write `src/<kind>Node.ts`: `describe`, `decode`, `encode`. Start from the Schedule reference.
 5. Register the functions in `src/main.tsx`.
 6. Write the Inspector in `src/App.tsx` with `useNodeConfig`.
 7. Write the round-trip test against nodes as the built-in type writes them; run it with `vitest`.
-8. Run the extension in a zone with the Campaign Node Editor: in the local stack, or deployed (`beam-build-and-deploy`). The Add node menu shows your type in place of the built-in one. A static, input, result or event that doesn't fit the site schema is reported as a site error in the browser console and in the extension's gear dialog.
+8. Run the extension in a zone with the Journey Node Editor: in the local stack, or deployed (`beam-build-and-deploy`). The Add node menu shows your type in place of the built-in one. A static, input, result or event that doesn't fit the site schema is reported as a site error in the browser console and in the extension's gear dialog.
 
 ### Project files
 
@@ -140,7 +140,7 @@ An override is the built-in type's mount for the same `kind` with a `priority` a
   "serviceScope": "zone",
   "mounts": [
     {
-      "siteIds": ["campaign-node"],
+      "siteIds": ["journey-node"],
       "static": {
         "kind": "Schedule",
         "title": "ACME Schedule",
@@ -181,7 +181,7 @@ An override is the built-in type's mount for the same `kind` with a `priority` a
 | Inspector `input` | `{ nodeId: string, config: object, connectedOutputs: string[] }` — `connectedOutputs` are the output keys that have an edge. The `ZoneExtensionContext` the Inspector receives carries `site` and `mount`, which `useSite` / `useNodeConfig` read |
 | `describe` | args `{ config }` → `{ lines: string[] (≤ 3 shown, ≤ 80 chars each), outputs: { key, label, timing }[], errors: string[] }`. The first line is the node's title on the canvas; `errors` block Save |
 | `decode` | args `{ node: GraphNodeDto }` → `{ config }`. Called with `{ node: { id, body: { kind } } }` for a new node |
-| `encode` | args `{ nodeId, campaignId, config, connectedOutputs }` → `{ body: NodeBodyDto, outcomes: { key, timing }[], pids: string[] }` |
+| `encode` | args `{ nodeId, journeyId, config, connectedOutputs }` → `{ body: NodeBodyDto, outcomes: { key, timing }[], pids: string[] }` |
 | `configChanged` event | payload `{ nodeId, config }` |
 | `timing` | `"Immediate"` \| `"Delayed"` |
 
@@ -195,7 +195,7 @@ What the editor does with them:
 Rules for every type:
 
 - `decode` reads any stored node of its kind, whatever wrote it, and never throws: an unreadable field becomes a default and `describe` reports it.
-- `decode` followed by `encode`, with no edit in between, returns the same `body` JSON (`customProperties` key order included) and the same `outcomes`, for every node as the built-in type writes it (fields the kind doesn't define are not kept). A difference publishes as a structural change: a new campaign version, and the live one drains.
+- `decode` followed by `encode`, with no edit in between, returns the same `body` JSON (`customProperties` key order included) and the same `outcomes`, for every node as the built-in type writes it (fields the kind doesn't define are not kept). A difference publishes as a structural change: a new journey version, and the live one drains.
 - Everything crossing the site is JSON. 64-bit fields (`*Ms`) are strings in a stored node and in `encode`'s output; instants are ISO strings.
 - The three functions are pure and keep no state per node: one activated instance answers for every node of the kind, in parallel.
 - Outcome keys must be ones the runtime produces for the kind (tables below). A declared outcome with no edge drops the player there.
@@ -203,14 +203,14 @@ Rules for every type:
 
 ### Contract file
 
-`src/campaignNode.ts`, copied as is:
+`src/journeyNode.ts`, copied as is:
 
 ```ts
 import { useEffect, useRef, useState } from 'react'
 import type { ExtensionMountPoint, ExtensionSite } from '@beamable/portal-toolkit'
 import { useSite } from '@beamable/portal-toolkit/react'
 
-export const CAMPAIGN_NODE_SITE = 'campaign-node'
+export const JOURNEY_NODE_SITE = 'journey-node'
 
 export type NodeKind = 'Entry' | 'Segment' | 'Schedule' | 'Send' | 'AnalyticsGate'
 export type OutcomeTiming = 'Immediate' | 'Delayed'
@@ -234,7 +234,7 @@ export interface DescribeResult { lines: string[]; outputs: NodeOutput[]; errors
 export type WireBody = { kind?: string; customProperties?: Record<string, string> | null; [field: string]: unknown }
 export interface WireNode { id?: string; lane?: string | null; body?: WireBody; outcomes?: { key?: string; timing?: string }[] }
 
-export interface EncodeArgs<C> { nodeId: string; campaignId: string; config: C; connectedOutputs: string[] }
+export interface EncodeArgs<C> { nodeId: string; journeyId: string; config: C; connectedOutputs: string[] }
 export interface EncodeResult { body: WireBody; outcomes: { key: string; timing: OutcomeTiming }[]; pids: string[] }
 
 export interface NodeDefinition<C> {
@@ -246,7 +246,7 @@ export interface NodeDefinition<C> {
 /** The `functions` option of `registerReactZoneExtension`. */
 export function siteFunctions<C>(def: NodeDefinition<C>) {
   return {
-    [CAMPAIGN_NODE_SITE]: {
+    [JOURNEY_NODE_SITE]: {
       describe: async (args: { config: C }) => def.describe(args),
       decode: async (args: { node: WireNode }) => def.decode(args),
       encode: async (args: EncodeArgs<C>) => def.encode(args),
@@ -260,7 +260,7 @@ export function siteFunctions<C>(def: NodeDefinition<C>) {
  * emitted (some inputs re-report the value they were given).
  */
 export function useNodeConfig<C>(context: { site: ExtensionSite; mount: ExtensionMountPoint }) {
-  const { input, emit } = useSite<unknown, NodeInput<C>>(context, CAMPAIGN_NODE_SITE)
+  const { input, emit } = useSite<unknown, NodeInput<C>>(context, JOURNEY_NODE_SITE)
   const [config, setConfig] = useState<C>(input.config)
   const nodeRef = useRef(input.nodeId)
   const configRef = useRef(config)
@@ -302,7 +302,7 @@ export function msTo(value: number | null | undefined): string | null {
 `src/scheduleNode.ts`:
 
 ```ts
-import { msFrom, msTo, type NodeDefinition } from './campaignNode'
+import { msFrom, msTo, type NodeDefinition } from './journeyNode'
 
 export type ScheduleMode = 'for' | 'until' | 'now'
 export interface ScheduleConfig { mode: ScheduleMode; delayMs: number | null; when: string | null }
@@ -368,7 +368,7 @@ export const scheduleNode: NodeDefinition<ScheduleConfig> = {
 import { registerReactZoneExtension } from '@beamable/portal-toolkit/react'
 import { name as beamId } from '../package.json'
 import App from './App'
-import { siteFunctions } from './campaignNode'
+import { siteFunctions } from './journeyNode'
 import { scheduleNode } from './scheduleNode'
 
 registerReactZoneExtension({ beamId, App, functions: siteFunctions(scheduleNode) })
@@ -379,7 +379,7 @@ registerReactZoneExtension({ beamId, App, functions: siteFunctions(scheduleNode)
 ```tsx
 import type { ZoneExtensionContext } from '@beamable/portal-toolkit'
 import { BeamInput, BeamOption, BeamSelect } from '@beamable/portal-toolkit/react'
-import { useNodeConfig } from './campaignNode'
+import { useNodeConfig } from './journeyNode'
 import { scheduleNode, type ScheduleConfig, type ScheduleMode } from './scheduleNode'
 
 const UNITS = [['minutes', 60_000], ['hours', 3_600_000], ['days', 86_400_000]] as const
@@ -456,7 +456,7 @@ export default function App({ context }: { context: ZoneExtensionContext }) {
 
 ```ts
 import { describe, expect, it } from 'vitest'
-import type { WireNode } from '../campaignNode'
+import type { WireNode } from '../journeyNode'
 import { scheduleNode } from '../scheduleNode'
 
 const stored: WireNode[] = [
@@ -468,7 +468,7 @@ const stored: WireNode[] = [
 describe('Schedule', () => {
   it.each(stored.map((n) => [n.id!, n] as const))('decode then encode gives back %s', (_id, node) => {
     const { config } = scheduleNode.decode({ node })
-    const out = scheduleNode.encode({ nodeId: node.id!, campaignId: 'cmp', config: JSON.parse(JSON.stringify(config)), connectedOutputs: [] })
+    const out = scheduleNode.encode({ nodeId: node.id!, journeyId: 'cmp', config: JSON.parse(JSON.stringify(config)), connectedOutputs: [] })
     expect(out.body).toEqual(node.body)
     expect(out.outcomes).toEqual(node.outcomes)
   })
@@ -516,13 +516,13 @@ describe('Schedule', () => {
 
 | | |
 |---|---|
-| `body` | `{ kind: "Send", send: { railFederationId, targetPid, message, campaignOffers, campaignOfferGroups, goals, maxWaitMs, offerDelivery?, offerMaxGrantWaitMs?, deliveryMaxWaitMs? }, customProperties }` |
-| `message` | `` `${campaignId}:${railFederationId}` `` |
+| `body` | `{ kind: "Send", send: { railFederationId, targetPid, message, journeyOffers, journeyOfferGroups, goals, maxWaitMs, offerDelivery?, offerMaxGrantWaitMs?, deliveryMaxWaitMs? }, customProperties }` |
+| `message` | `` `${journeyId}:${railFederationId}` `` |
 | `targetPid` | Required: the realm the message goes to and offers are granted in |
 | `goals` | `[{ label, predicate, observePid, timerMs: null }]` — labels unique per node, no `.`, no leading `$`; events not `beam_*` |
 | `maxWaitMs` | The conversion window, > 0 and ≥ every leaf `withinMs`. The built-in Send writes the larger of 604 800 000 and the longest leaf window |
-| `campaignOffers` | `[{ entryId, offerId, federationId, label, invalidatesEntryIds \| null, condition?, extraData \| null, durationMs \| null, required }]`; `[]` with none |
-| `campaignOfferGroups` | `[{ id, label \| null, memberEntryIds, mode: "All" \| "Exclusive" }]` or `null` |
+| `journeyOffers` | `[{ entryId, offerId, federationId, label, invalidatesEntryIds \| null, condition?, extraData \| null, durationMs \| null, required }]`; `[]` with none |
+| `journeyOfferGroups` | `[{ id, label \| null, memberEntryIds, mode: "All" \| "Exclusive" }]` or `null` |
 | `offerDelivery`, `offerMaxGrantWaitMs` | Only when the node has offers. `"AllOrNothing"` \| `"AtLeastOne"` \| `"BestEffort"` |
 | `customProperties` | The rail's `extraData` keys (none starting with `portal`), then `portalRailBeamId`, `portalLane`, `portalLaneName`, `portalGoalNames` (JSON goal id → name, only when a goal is renamed), then any other stored `portal*` key — in this order. The rail reads the whole map |
 | `pids` | `targetPid` and every goal `observePid` |
@@ -536,4 +536,4 @@ describe('Schedule', () => {
 | `Skipped` — no player in `targetPid` | `Immediate` | Only when connected |
 | `OffersNotGranted` — offers failed under `offerDelivery` | `Immediate` | Only when connected |
 
-A Send Inspector that keeps the message and offer pickers renders the `message-rail` and `campaign-offer` sites, so the extension declares them in `beamable.sites` with the Campaigns extension's declarations, passes `{ laneId: nodeId, laneName, realmPid: targetPid, draft }` as their input, and applies their `draftChanged` events to the node's config.
+A Send Inspector that keeps the message and offer pickers renders the `message-rail` and `journey-offer` sites, so the extension declares them in `beamable.sites` with the Journeys extension's declarations, passes `{ laneId: nodeId, laneName, realmPid: targetPid, draft }` as their input, and applies their `draftChanged` events to the node's config.

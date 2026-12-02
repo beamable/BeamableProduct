@@ -5,7 +5,7 @@
 
 import type { AuthorDto } from './AuthorDto';
 
-export type CampaignAuditDto = { 
+export type JourneyAuditDto = { 
   createdAt?: Date; 
   createdBy?: AuthorDto; 
   createdBySystem?: string; 

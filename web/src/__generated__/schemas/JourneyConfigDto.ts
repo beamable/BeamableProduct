@@ -3,7 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export type CampaignConfigDto = { 
+export type JourneyConfigDto = { 
   acceptedRealms?: string[]; 
   description?: string | null; 
   endAt?: Date | null; 

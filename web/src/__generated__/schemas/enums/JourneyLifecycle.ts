@@ -3,7 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export enum CampaignLifecycle {
+export enum JourneyLifecycle {
   Draft = "Draft",
   Launching = "Launching",
   Active = "Active",

@@ -3,7 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export type CampaignChangeErrorDto = { 
+export type JourneyChangeErrorDto = { 
   code?: string; 
   edge?: string | null; 
   goalLabel?: string | null; 

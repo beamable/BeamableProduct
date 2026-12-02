@@ -3,11 +3,11 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignSummaryDto } from './CampaignSummaryDto';
+import type { JourneySummaryDto } from './JourneySummaryDto';
 
-export type CampaignSummaryDtoCampaignPageDto = { 
+export type JourneySummaryDtoJourneyPageDto = { 
   limit?: number; 
-  records?: CampaignSummaryDto[]; 
+  records?: JourneySummaryDto[]; 
   skip?: number; 
   total?: bigint | string; 
 };

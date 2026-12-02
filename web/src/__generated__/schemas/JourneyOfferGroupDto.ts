@@ -3,11 +3,11 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignOfferGroupMode } from './enums/CampaignOfferGroupMode';
+import type { JourneyOfferGroupMode } from './enums/JourneyOfferGroupMode';
 
-export type CampaignOfferGroupDto = { 
+export type JourneyOfferGroupDto = { 
   id?: string; 
   label?: string | null; 
   memberEntryIds?: string[]; 
-  mode?: CampaignOfferGroupMode; 
+  mode?: JourneyOfferGroupMode; 
 };

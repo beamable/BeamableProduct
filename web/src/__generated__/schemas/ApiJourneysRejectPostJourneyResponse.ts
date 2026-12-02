@@ -3,7 +3,5 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-export enum CampaignOfferGroupMode {
-  All = "All",
-  Exclusive = "Exclusive"
-}
+export type ApiJourneysRejectPostJourneyResponse = { 
+};

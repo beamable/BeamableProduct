@@ -3,26 +3,26 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import { campaignIdPlaceholder } from '@/__generated__/apis/constants';
 import { DELETE } from '@/constants';
 import { endpointEncoder } from '@/utils/endpointEncoder';
 import { GET } from '@/constants';
+import { journeyIdPlaceholder } from '@/__generated__/apis/constants';
 import { makeApiRequest } from '@/utils/makeApiRequest';
 import { POST } from '@/constants';
 import { versionPlaceholder } from '@/__generated__/apis/constants';
-import type { ApiCampaignsArchivePostCampaignResponse } from '@/__generated__/schemas/ApiCampaignsArchivePostCampaignResponse';
-import type { ApiCampaignsCancelPostCampaignResponse } from '@/__generated__/schemas/ApiCampaignsCancelPostCampaignResponse';
-import type { ApiCampaignsDeleteCampaignResponse } from '@/__generated__/schemas/ApiCampaignsDeleteCampaignResponse';
-import type { ApiCampaignsRejectPostCampaignResponse } from '@/__generated__/schemas/ApiCampaignsRejectPostCampaignResponse';
-import type { ApiCampaignsUnarchivePostCampaignResponse } from '@/__generated__/schemas/ApiCampaignsUnarchivePostCampaignResponse';
-import type { ApiCampaignsWindDownPostCampaignResponse } from '@/__generated__/schemas/ApiCampaignsWindDownPostCampaignResponse';
-import type { CampaignFunnelDto } from '@/__generated__/schemas/CampaignFunnelDto';
-import type { CampaignGraphDto } from '@/__generated__/schemas/CampaignGraphDto';
-import type { CampaignLifecycle } from '@/__generated__/schemas/enums/CampaignLifecycle';
-import type { CampaignStatusDto } from '@/__generated__/schemas/CampaignStatusDto';
-import type { CampaignSummaryDtoCampaignPageDto } from '@/__generated__/schemas/CampaignSummaryDtoCampaignPageDto';
+import type { ApiJourneysArchivePostJourneyResponse } from '@/__generated__/schemas/ApiJourneysArchivePostJourneyResponse';
+import type { ApiJourneysCancelPostJourneyResponse } from '@/__generated__/schemas/ApiJourneysCancelPostJourneyResponse';
+import type { ApiJourneysDeleteJourneyResponse } from '@/__generated__/schemas/ApiJourneysDeleteJourneyResponse';
+import type { ApiJourneysRejectPostJourneyResponse } from '@/__generated__/schemas/ApiJourneysRejectPostJourneyResponse';
+import type { ApiJourneysUnarchivePostJourneyResponse } from '@/__generated__/schemas/ApiJourneysUnarchivePostJourneyResponse';
+import type { ApiJourneysWindDownPostJourneyResponse } from '@/__generated__/schemas/ApiJourneysWindDownPostJourneyResponse';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
+import type { JourneyFunnelDto } from '@/__generated__/schemas/JourneyFunnelDto';
+import type { JourneyGraphDto } from '@/__generated__/schemas/JourneyGraphDto';
+import type { JourneyLifecycle } from '@/__generated__/schemas/enums/JourneyLifecycle';
+import type { JourneyStatusDto } from '@/__generated__/schemas/JourneyStatusDto';
+import type { JourneySummaryDtoJourneyPageDto } from '@/__generated__/schemas/JourneySummaryDtoJourneyPageDto';
 import type { NewVersionResponseDto } from '@/__generated__/schemas/NewVersionResponseDto';
 import type { QueueCheckDto } from '@/__generated__/schemas/QueueCheckDto';
 import type { RejectRequestDto } from '@/__generated__/schemas/RejectRequestDto';
@@ -35,15 +35,15 @@ import type { SaveDraftResponseDto } from '@/__generated__/schemas/SaveDraftResp
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param payload - The `CampaignGraphDto` instance to use for the API request
+ * @param payload - The `JourneyGraphDto` instance to use for the API request
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostDraft(requester: HttpRequester, payload: CampaignGraphDto, gamertag?: string): Promise<HttpResponse<SaveDraftResponseDto>> {
-  let endpoint = "/api/campaigns/draft";
+export async function journeysPostDraft(requester: HttpRequester, payload: JourneyGraphDto, gamertag?: string): Promise<HttpResponse<SaveDraftResponseDto>> {
+  let endpoint = "/api/journeys/draft";
   
   // Make the API request
-  return makeApiRequest<SaveDraftResponseDto, CampaignGraphDto>({
+  return makeApiRequest<SaveDraftResponseDto, JourneyGraphDto>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -59,15 +59,15 @@ export async function campaignsPostDraft(requester: HttpRequester, payload: Camp
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param payload - The `CampaignGraphDto` instance to use for the API request
+ * @param payload - The `JourneyGraphDto` instance to use for the API request
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostSubmit(requester: HttpRequester, payload: CampaignGraphDto, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
-  let endpoint = "/api/campaigns/submit";
+export async function journeysPostSubmit(requester: HttpRequester, payload: JourneyGraphDto, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
+  let endpoint = "/api/journeys/submit";
   
   // Make the API request
-  return makeApiRequest<ReviewResponseDto, CampaignGraphDto>({
+  return makeApiRequest<ReviewResponseDto, JourneyGraphDto>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -83,14 +83,14 @@ export async function campaignsPostSubmit(requester: HttpRequester, payload: Cam
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param override - The `override` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostSchedule(requester: HttpRequester, campaignId: string, version: number, override?: boolean, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/schedule".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostSchedule(requester: HttpRequester, journeyId: string, version: number, override?: boolean, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/schedule".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
   return makeApiRequest<ReviewResponseDto>({
@@ -111,18 +111,18 @@ export async function campaignsPostSchedule(requester: HttpRequester, campaignId
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param payload - The `CampaignGraphDto` instance to use for the API request
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param payload - The `JourneyGraphDto` instance to use for the API request
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param override - The `override` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostScheduleWithEdits(requester: HttpRequester, campaignId: string, version: number, payload: CampaignGraphDto, override?: boolean, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/schedule-with-edits".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostScheduleWithEdits(requester: HttpRequester, journeyId: string, version: number, payload: JourneyGraphDto, override?: boolean, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/schedule-with-edits".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<ReviewResponseDto, CampaignGraphDto>({
+  return makeApiRequest<ReviewResponseDto, JourneyGraphDto>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -141,13 +141,13 @@ export async function campaignsPostScheduleWithEdits(requester: HttpRequester, c
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsGetQueueCheck(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<QueueCheckDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/queue-check".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysGetQueueCheck(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<QueueCheckDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/queue-check".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
   return makeApiRequest<QueueCheckDto>({
@@ -166,16 +166,16 @@ export async function campaignsGetQueueCheck(requester: HttpRequester, campaignI
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param payload - The `RejectRequestDto` instance to use for the API request
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostReject(requester: HttpRequester, campaignId: string, version: number, payload: RejectRequestDto, gamertag?: string): Promise<HttpResponse<ApiCampaignsRejectPostCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/reject".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostReject(requester: HttpRequester, journeyId: string, version: number, payload: RejectRequestDto, gamertag?: string): Promise<HttpResponse<ApiJourneysRejectPostJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/reject".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsRejectPostCampaignResponse, RejectRequestDto>({
+  return makeApiRequest<ApiJourneysRejectPostJourneyResponse, RejectRequestDto>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -191,16 +191,16 @@ export async function campaignsPostReject(requester: HttpRequester, campaignId: 
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostCancel(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiCampaignsCancelPostCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/cancel".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostCancel(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiJourneysCancelPostJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/cancel".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsCancelPostCampaignResponse>({
+  return makeApiRequest<ApiJourneysCancelPostJourneyResponse>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -215,13 +215,13 @@ export async function campaignsPostCancel(requester: HttpRequester, campaignId: 
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostRestore(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/restore".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostRestore(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<ReviewResponseDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/restore".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
   return makeApiRequest<ReviewResponseDto>({
@@ -239,13 +239,13 @@ export async function campaignsPostRestore(requester: HttpRequester, campaignId:
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostNewVersion(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<NewVersionResponseDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/new-version".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostNewVersion(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<NewVersionResponseDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/new-version".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
   return makeApiRequest<NewVersionResponseDto>({
@@ -263,12 +263,12 @@ export async function campaignsPostNewVersion(requester: HttpRequester, campaign
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
  * @param createdAfter - The `createdAfter` parameter to include in the API request.
  * @param createdBefore - The `createdBefore` parameter to include in the API request.
  * @param createdBy - The `createdBy` parameter to include in the API request.
  * @param descending - The `descending` parameter to include in the API request.
  * @param includeArchived - The `includeArchived` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param limit - The `limit` parameter to include in the API request.
  * @param name - The `name` parameter to include in the API request.
  * @param phase - The `phase` parameter to include in the API request.
@@ -283,21 +283,21 @@ export async function campaignsPostNewVersion(requester: HttpRequester, campaign
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsGet(requester: HttpRequester, campaignId?: string, createdAfter?: Date, createdBefore?: Date, createdBy?: string, descending?: boolean, includeArchived?: boolean, limit?: number, name?: string, phase?: CampaignLifecycle[], publishedAfter?: Date, publishedBefore?: Date, publishedBy?: string, realm?: string, segment?: string, skip?: number, sort?: unknown, tag?: string, gamertag?: string): Promise<HttpResponse<CampaignSummaryDtoCampaignPageDto>> {
-  let endpoint = "/api/campaigns";
+export async function journeysGet(requester: HttpRequester, createdAfter?: Date, createdBefore?: Date, createdBy?: string, descending?: boolean, includeArchived?: boolean, journeyId?: string, limit?: number, name?: string, phase?: JourneyLifecycle[], publishedAfter?: Date, publishedBefore?: Date, publishedBy?: string, realm?: string, segment?: string, skip?: number, sort?: unknown, tag?: string, gamertag?: string): Promise<HttpResponse<JourneySummaryDtoJourneyPageDto>> {
+  let endpoint = "/api/journeys";
   
   // Make the API request
-  return makeApiRequest<CampaignSummaryDtoCampaignPageDto>({
+  return makeApiRequest<JourneySummaryDtoJourneyPageDto>({
     r: requester,
     e: endpoint,
     m: GET,
     q: {
-      campaignId,
       createdAfter,
       createdBefore,
       createdBy,
       descending,
       includeArchived,
+      journeyId,
       limit,
       name,
       phase,
@@ -321,16 +321,16 @@ export async function campaignsGet(requester: HttpRequester, campaignId?: string
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsGetByCampaignIdAndVersion(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<CampaignGraphDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysGetByJourneyIdAndVersion(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<JourneyGraphDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<CampaignGraphDto>({
+  return makeApiRequest<JourneyGraphDto>({
     r: requester,
     e: endpoint,
     m: GET,
@@ -345,16 +345,16 @@ export async function campaignsGetByCampaignIdAndVersion(requester: HttpRequeste
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsDelete(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiCampaignsDeleteCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysDelete(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiJourneysDeleteJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsDeleteCampaignResponse>({
+  return makeApiRequest<ApiJourneysDeleteJourneyResponse>({
     r: requester,
     e: endpoint,
     m: DELETE,
@@ -369,16 +369,16 @@ export async function campaignsDelete(requester: HttpRequester, campaignId: stri
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsGetStatus(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<CampaignStatusDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/status".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysGetStatus(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<JourneyStatusDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/status".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<CampaignStatusDto>({
+  return makeApiRequest<JourneyStatusDto>({
     r: requester,
     e: endpoint,
     m: GET,
@@ -393,17 +393,17 @@ export async function campaignsGetStatus(requester: HttpRequester, campaignId: s
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param live - The `live` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsGetFunnel(requester: HttpRequester, campaignId: string, version: number, live?: boolean, gamertag?: string): Promise<HttpResponse<CampaignFunnelDto>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/funnel".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysGetFunnel(requester: HttpRequester, journeyId: string, version: number, live?: boolean, gamertag?: string): Promise<HttpResponse<JourneyFunnelDto>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/funnel".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<CampaignFunnelDto>({
+  return makeApiRequest<JourneyFunnelDto>({
     r: requester,
     e: endpoint,
     m: GET,
@@ -421,16 +421,16 @@ export async function campaignsGetFunnel(requester: HttpRequester, campaignId: s
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param version - The `version` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostWindDown(requester: HttpRequester, campaignId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiCampaignsWindDownPostCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/{version}/wind-down".replace(campaignIdPlaceholder, endpointEncoder(campaignId)).replace(versionPlaceholder, endpointEncoder(version));
+export async function journeysPostWindDown(requester: HttpRequester, journeyId: string, version: number, gamertag?: string): Promise<HttpResponse<ApiJourneysWindDownPostJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/{version}/wind-down".replace(journeyIdPlaceholder, endpointEncoder(journeyId)).replace(versionPlaceholder, endpointEncoder(version));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsWindDownPostCampaignResponse>({
+  return makeApiRequest<ApiJourneysWindDownPostJourneyResponse>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -445,15 +445,15 @@ export async function campaignsPostWindDown(requester: HttpRequester, campaignId
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostArchiveByCampaignId(requester: HttpRequester, campaignId: string, gamertag?: string): Promise<HttpResponse<ApiCampaignsArchivePostCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/archive".replace(campaignIdPlaceholder, endpointEncoder(campaignId));
+export async function journeysPostArchiveByJourneyId(requester: HttpRequester, journeyId: string, gamertag?: string): Promise<HttpResponse<ApiJourneysArchivePostJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/archive".replace(journeyIdPlaceholder, endpointEncoder(journeyId));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsArchivePostCampaignResponse>({
+  return makeApiRequest<ApiJourneysArchivePostJourneyResponse>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -468,15 +468,15 @@ export async function campaignsPostArchiveByCampaignId(requester: HttpRequester,
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param campaignId - The `campaignId` parameter to include in the API request.
+ * @param journeyId - The `journeyId` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function campaignsPostUnarchiveByCampaignId(requester: HttpRequester, campaignId: string, gamertag?: string): Promise<HttpResponse<ApiCampaignsUnarchivePostCampaignResponse>> {
-  let endpoint = "/api/campaigns/{campaignId}/unarchive".replace(campaignIdPlaceholder, endpointEncoder(campaignId));
+export async function journeysPostUnarchiveByJourneyId(requester: HttpRequester, journeyId: string, gamertag?: string): Promise<HttpResponse<ApiJourneysUnarchivePostJourneyResponse>> {
+  let endpoint = "/api/journeys/{journeyId}/unarchive".replace(journeyIdPlaceholder, endpointEncoder(journeyId));
   
   // Make the API request
-  return makeApiRequest<ApiCampaignsUnarchivePostCampaignResponse>({
+  return makeApiRequest<ApiJourneysUnarchivePostJourneyResponse>({
     r: requester,
     e: endpoint,
     m: POST,

@@ -19,7 +19,7 @@ namespace Beamable.Common
 
 		/// <summary>
 		/// Whether this federation is configured well enough to deliver at all, for the platform to
-		/// consult BEFORE a campaign that targets this rail is published. Report only what is knowable
+		/// consult BEFORE a journey that targets this rail is published. Report only what is knowable
 		/// cheaply: no provider round-trips, because a publish waits on this.
 		/// <para>Set <see cref="MessageRailConfigStatus.readable"/> false when the answer is genuinely
 		/// UNKNOWN (the credential store could not be read). The platform treats unknown as "allow" -
@@ -51,9 +51,9 @@ namespace Beamable.Common
 		/// from the handset echoing <see cref="MessageRailContract.OutreachKey"/>, so a push federation
 		/// can ignore it; email has no handset, which is why the pixel is the only signal available.</para>
 		/// <para>Do NOT build this URL yourself. It carries a signed token whose payload includes the
-		/// recipient's gamer tag, which the campaign funnel needs to resolve an account — a
+		/// recipient's gamer tag, which the journey funnel needs to resolve an account — a
 		/// federation-built copy cannot be signed and has historically dropped that field, which makes
-		/// every open it records invisible to the campaign funnel.</para>
+		/// every open it records invisible to the journey funnel.</para>
 		/// </summary>
 		public string openTrackingUrl;
 
@@ -62,7 +62,7 @@ namespace Beamable.Common
 		/// Empty when the producer sent none (and when an older backend omits the field).
 		/// <para>The shared payload is what the backend coalesces batches on, so anything that differs
 		/// per player travels here instead. A rendering federation merges these over the payload's keys
-		/// for this player — a campaign's offer grant ids
+		/// for this player — a journey's offer grant ids
 		/// (<c>beam_offer_grants</c>, comma-separated) arrive this way.</para>
 		/// </summary>
 		public Dictionary<string, string> data = new Dictionary<string, string>();

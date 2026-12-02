@@ -5,21 +5,21 @@ description: Build a virtual offer provider — a microservice implementing IFed
 
 # Virtual Offer Federation
 
-> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Granting offers from a campaign send node: `beam-campaign-api`. Calling the player routes from a web client: `beam-web-guide`.
+> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Granting offers from a journey send node: `beam-journey-api`. Calling the player routes from a web client: `beam-web-guide`.
 
 ## High-Level Architecture
 
 ```
-Campaign send page / operator POST /offers/grants
+Journey send page / operator POST /offers/grants
         │  GrantMany: offer_grants rows written Pending (id = hash(cid, pid, origin, originKey, entryId))
         ▼
 OfferService ──▶ GrantOffers(grants) ──▶ provider microservice: validate + resolve offer
         │                                   └─▶ OfferGrantResponse { offer, publicProperties, serverProperties }
-        ▼  message staged (campaign) / request answered (operator)
+        ▼  message staged (journey) / request answered (operator)
 Confirm: Pending → Granted, public/server properties stored (cut to their limits); the snapshot once per realm (offer_snapshots)
 
 Player ──▶ GET /api/offers/grants ──▶ registry page (Granted/Claiming) ──▶ GetGrantAvailability(grants) per provider ──▶ availability
-                                                               └─▶ campaign gate (stat rule) folded in
+                                                               └─▶ journey gate (stat rule) folded in
 Player ──▶ POST /api/offers/grants/{grantId}/redeem ──▶ claim (CAS; exclusive group anchor) ──▶ gate ──▶ RedeemGrant(grant, params)
                                          ◀── Settled → Redeemed (+ forfeits) · Refused → Granted · Ambiguous → stays Claiming
 
@@ -37,24 +37,24 @@ Version end / DELETE /api/offers/origins/{originId} ──▶ ExpireOrigin: open
 | Wire mirror of the contract | BeamableAPI `BeamableShared/Federation/Offer/OfferMessages.cs`, `IFederatedVirtualOffer.cs` |
 | Platform → provider calls (discovery, chunking, timeouts) | BeamableAPI `BeamableShared/Federation/Offer/OfferFederation.cs` |
 | Registry: grant states, claim, expiry, origins | BeamableAPI `BeamableShared/Services/Offer/OfferRegistry.cs`, `OfferService.cs` |
-| Campaign gate, rate limiter, gateway options | BeamableAPI `BeamableShared/Services/Offer/OfferGate.cs`, `OfferGatewayOptions.cs` |
+| Journey gate, rate limiter, gateway options | BeamableAPI `BeamableShared/Services/Offer/OfferGate.cs`, `OfferGatewayOptions.cs` |
 | Routes and bodies | BeamableAPI `BeamableGateway/Controllers/OfferController.cs`, `BeamableShared/Services/Offer/OfferRequests.cs` |
-| Campaign hand-out | BeamableAPI `BeamableShared/Services/Campaigns/Runtime/CampaignOfferStep.cs` |
+| Journey hand-out | BeamableAPI `BeamableShared/Services/Journeys/Runtime/JourneyOfferStep.cs` |
 | Shared provider code (grant per distinct offer, redeem) | agentic-portal `bundles/features/player-engagement-offers/libs/OfferProviders/OfferProvider.cs` (a common library) |
-| Reference providers (store, reward, badge) | agentic-portal `bundles/features/player-engagement-offers/microservices/PlayerEngagement{CampaignOffer,RewardOffer,BadgeOffer}Service/` |
+| Reference providers (store, reward, badge) | agentic-portal `bundles/features/player-engagement-offers/microservices/PlayerEngagement{JourneyOffer,RewardOffer,BadgeOffer}Service/` |
 | Web client | BeamableProduct `web/src/services/OffersService.ts` |
 
 ## Business Goals Constraints
 
 - An offer is something a player buys with soft currency, or is simply given. Real-money offers need product ids, a native purchase flow and receipts; they are not this federation.
 - Beamable's offer registry owns every grant's state. A provider resolves, delivers and undoes; it never stores whether a grant exists, is visible or was taken.
-- A grant becomes visible only when whatever tells the player about it is durable (a campaign's staged message, an operator's answered request). A grant whose message never went out is never shown.
+- A grant becomes visible only when whatever tells the player about it is durable (a journey's staged message, an operator's answered request). A grant whose message never went out is never shown.
 - The registry knows each grant's provider, so the player lists every provider's offers in one call and redeems by grant id alone.
 - Beamable ships three providers (`beamable_virtual_store`, `beamable_reward`, `beamable_badge`); a game's own provider registers under its own federation id and is treated identically. Nothing branches on the id.
 
 ## Performance Constraints
 
-- **Grant calls**: chunks of `Campaigns:Send:MaxGrantsPerCall` (250, at most 1000) grants per `GrantOffers`, up to `MaxParallelGrants` (48) calls in flight per provider from each campaign runtime (fewer when the provider answers `maxInFlight`, split among the runtimes), `OfferGroupGrantTimeoutMs` (30 s) per call. A send page holds up to `MaxGrantsPerPage` (10,000) grants. Operator grants: up to `Offer:Gateway:MaxItemsPerRequest` (10,000) grants per request, sent in calls of `Offer:Gateway:MaxGrantsPerCall` (250), `Offer:Gateway:GrantTimeoutMs` (60 s) each.
+- **Grant calls**: chunks of `Journeys:Send:MaxGrantsPerCall` (250, at most 1000) grants per `GrantOffers`, up to `MaxParallelGrants` (48) calls in flight per provider from each journey runtime (fewer when the provider answers `maxInFlight`, split among the runtimes), `OfferGroupGrantTimeoutMs` (30 s) per call. A send page holds up to `MaxGrantsPerPage` (10,000) grants. Operator grants: up to `Offer:Gateway:MaxItemsPerRequest` (10,000) grants per request, sent in calls of `Offer:Gateway:MaxGrantsPerCall` (250), `Offer:Gateway:GrantTimeoutMs` (60 s) each.
 - **Pacing is the provider's**: there is no rate setting for a provider. Grant and revoke answers carry `maxInFlight` (calls you take at once; absent = Beamable climbs back to its ceiling one call a second) and `retryAfterMs` for the provider as a whole, and `throttled` (+ optional `retryAfterMs`) per item; a throttled item goes back to the queue without counting as a failure. The platform only keeps its own ceilings.
 - **Redeem / availability / revoke calls**: 30 s federation call timeout. The list waits `Offer:Gateway:AvailabilityTimeoutMs` (5 s) per provider, then lists that provider's grants without its rules.
 - **List**: `Offer:Service:PlayerGrantsPageSize` (512) grants per page, one `GetGrantAvailability` call per provider present on the page, except providers whose realm config sets `hasAvailabilityRules` to `false` (answered available without a call).
@@ -64,7 +64,7 @@ Version end / DELETE /api/offers/origins/{originId} ──▶ ExpireOrigin: open
 - **Revokes**: always through the revoke worker's queue (an operator's revoke and a forfeit are due at once), up to `Offer:Workers:MaxRevokesPerCall` (256) grants per call, at most `RevokeConcurrency` (16) calls in flight and `RevokeCallsPerSecond` (200), lower when the provider asks.
 - **Metadata**: `Offer:Service:MaxMetadataBytes` (16 KiB, keys + values, UTF-8) per grant.
 - **Player rate limits** (per player being acted on): redeem 10/s burst 20, read 10/s burst 20 (`Offer:Gateway:Redeem*`, `Read*`). Request maps: at most 256 entries, values up to 8,192 chars.
-- **Expiry**: campaign grants last the offer's `durationMs` or `Campaigns:Send:DefaultOfferDurationMs` (30 days); operator grants default to `Offer:Gateway:DefaultGrantDurationSeconds` (30 days).
+- **Expiry**: journey grants last the offer's `durationMs` or `Journeys:Send:DefaultOfferDurationMs` (30 days); operator grants default to `Offer:Gateway:DefaultGrantDurationSeconds` (30 days).
 
 ## Usage Guide
 
@@ -92,7 +92,7 @@ public class MyShopId : IFederationId
 }
 ```
 
-Starts with a letter; letters, digits, `_` only. Campaign send nodes and the registry address the provider by it.
+Starts with a letter; letters, digits, `_` only. Journey send nodes and the registry address the provider by it.
 
 How Beamable treats the provider is realm config, not code: each setting is `offers|{federationId}.<setting>`, set on the realm, its zone or the customer (most specific wins). A changed value holds from the next call; what a grant takes from it (revoke lead, redelivery window, ambiguous outcome) is fixed on the grant when it is written.
 
@@ -140,7 +140,7 @@ Answer an `OfferGrantBatchResponse` whose `grants` hold exactly one `OfferGrantR
 | `grantId` | Registry id; idempotency key for everything about this grant |
 | `playerId`, `offerId` | Who, and the provider's own opaque offer reference |
 | `expiresAtUnixSeconds` | When the grant stops being redeemable; hand it to a third-party service if the offer lives there |
-| `metadata` | Caller data: authored fields (`offer_*` by convention) plus platform attribution keys (`beam_campaign`, `beam_campaign_version`, `beam_node`, `beam_outreach`). Ignore `beam_*` keys when reading authored fields |
+| `metadata` | Caller data: authored fields (`offer_*` by convention) plus platform attribution keys (`beam_journey`, `beam_journey_version`, `beam_node`, `beam_outreach`). Ignore `beam_*` keys when reading authored fields |
 
 ```csharp
 new OfferGrantResponse
@@ -156,7 +156,7 @@ new OfferGrantResponse { grantId = item.grantId, success = false,
 ```
 
 - `offer` is required on success: it is stored and shown to the player, so later catalog edits do not change what was granted.
-- `retriable = true` holds the campaign's send and asks again with the same grant ids; `false` sends the message without the offer. A failed or timed-out call is always retried.
+- `retriable = true` holds the journey's send and asks again with the same grant ids; `false` sends the message without the offer. A failed or timed-out call is always retried.
 - A refused member of an `Exclusive` group fails the whole group for that player.
 - The same grant id may arrive again (retries, a lost answer): answer it as the grant it already is.
 - `publicProperties` is this grant's own data for the player, unlike `offer.properties`, which every grant of the offer shares. `serverProperties` is yours alone. Limits per grant (keys and values, UTF-8): `Offer:Service:MaxPublicPropertiesBytes` (4 KB) and `MaxServerPropertiesBytes` (16 KB). Past them the entries are kept in ordinal key order while they fit and the rest is dropped, never failed: the player's offer says `publicPropertiesTruncated`, every `OfferGrantRef` says `serverPropertiesTruncated`, and the cut is logged and counted.
@@ -172,7 +172,7 @@ return new OfferGrantBatchResponse
 
 ### 5. RedeemGrant: deliver once
 
-The registry has already claimed the grant for this redeem and checked the campaign's gate; enforce only your own rules.
+The registry has already claimed the grant for this redeem and checked the journey's gate; enforce only your own rules.
 
 | `OfferRedeemOutcome` | Registry effect | Use when |
 |---|---|---|
@@ -198,7 +198,7 @@ The value is read by name, ignoring case. Of the reference providers, the store 
 ### 6. RevokeGrants and GetGrantAvailability
 
 - `RevokeGrants`: undo what grants that ended unredeemed created in your service. Called for every provider; answer `success = true` when there is nothing to undo. Must work from `grantId` alone: a grant whose grant answer was lost has no `offer` and no properties. Answered as an `OfferRevokeBatchResponse` (`revokes`), paced the same way as grants: `throttled` per grant, `maxInFlight` / `retryAfterMs` for the batch. Revokes wait while the customer is sending.
-- `GetGrantAvailability`: one `OfferAvailability { grantId, available, unavailableReasons, publicProperties? }` per grant, by your own rules (stock, schedule, limits). `publicProperties` replaces what was stored at grant time for this read only (null keeps it, empty clears it; nothing is stored), cut like the stored ones. The campaign gate is added by the platform. A provider without rules or live data of its own answers every grant available, and its realm config sets `hasAvailabilityRules` to `false` (step 2) so it is not called.
+- `GetGrantAvailability`: one `OfferAvailability { grantId, available, unavailableReasons, publicProperties? }` per grant, by your own rules (stock, schedule, limits). `publicProperties` replaces what was stored at grant time for this read only (null keeps it, empty clears it; nothing is stored), cut like the stored ones. The journey gate is added by the platform. A provider without rules or live data of its own answers every grant available, and its realm config sets `hasAvailabilityRules` to `false` (step 2) so it is not called.
 
 ### 7. Player routes
 
@@ -213,7 +213,7 @@ The value is read by name, ignoring case. Of the reference providers, the store 
 - A player may act only on their own grants; non-guest tokens may act on any player. 429 past the rate limit.
 - Redeem answers 200 for refusals: `success = false` with `status` `unknown-grant`, `unavailable` (with `reason` when the gate is closed), or `pending` (retry later). A redeemed grant answers `success = true` again.
 
-### 8. Operator routes (`CampaignOffer` resource, Write permission)
+### 8. Operator routes (`JourneyOffer` resource, Write permission)
 
 | Route | Body | Answer |
 |---|---|---|
@@ -231,4 +231,4 @@ The value is read by name, ignoring case. Of the reference providers, the store 
 beam_exec("project run --ids <Name>OfferService")
 ```
 
-The OpenAPI document must contain `<federationId>/GrantOffers`, `RedeemGrant`, `RevokeGrants`, `GetGrantAvailability`. Publishing a campaign whose offer names a federation with no registered provider fails with `OfferFederationNotRegistered`.
+The OpenAPI document must contain `<federationId>/GrantOffers`, `RedeemGrant`, `RevokeGrants`, `GetGrantAvailability`. Publishing a journey whose offer names a federation with no registered provider fails with `OfferFederationNotRegistered`.

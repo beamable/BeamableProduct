@@ -1,6 +1,6 @@
-# Campaign funnel: what changed in the endpoints
+# Journey funnel: what changed in the endpoints
 
-The platform reworked how campaign funnels are counted. Funnel stages are no longer a separate,
+The platform reworked how journey funnels are counted. Funnel stages are no longer a separate,
 name-routed code path — they are ordinary watched-goal rows parked by the send node, counted from the
 same records everything else is counted from.
 
@@ -22,7 +22,7 @@ always were.
 ```json
 [{ "op": "g.core", "e": "beam_opened",
    "p": { "outreachId": "<the beam_outreach from the push>",
-          "trackId": "campaign:c:1:send",
+          "trackId": "journey:c:1:send",
           "funnelType": "Opened" } }]
 ```
 
@@ -53,7 +53,7 @@ when a player meets an objective, so a device-reported one would count players w
 
 ### `beam_` is reserved
 
-An authored event may not start with `beam_`. `CampaignGraphValidator` refuses to publish a graph
+An authored event may not start with `beam_`. `JourneyGraphValidator` refuses to publish a graph
 whose entry triggers, inaction triggers or goal predicates name one (`ReservedEventName`), which is
 what guarantees a `beam_` event on the stream came from the platform. The rule is enforced on the
 **graph**, not the event: a client that fires `beam_opened` by hand still gets `202` and quietly
@@ -65,9 +65,9 @@ miscounts a live funnel. Never let user-typed event names through with that pref
 |---|---|---|
 | `e` | **required, exact** | the `beam_*` stage name. Anything else is never watched. |
 | `p.outreachId` | **required, exact** | must equal the push's / mail's `beam_outreach`. It is the decisive match key; missing means nothing counts. |
-| `p.trackId` | optional | the campaign path no longer reads it — the campaign and node come off the parked row the `outreachId` matched. Send it when you have it; it is useful for BI. |
+| `p.trackId` | optional | the journey path no longer reads it — the journey and node come off the parked row the `outreachId` matched. Send it when you have it; it is useful for BI. |
 | `p.funnelType` | optional, display only | handsets send a readable label (`Received` / `Opened` / `Clicked`), which the Portal's Athena-backed detail table shows as its "Step" column. The server never reads it. The rails use the same param for the *channel* (`email` / `ingame` / `notification`); that disagreement predates this change. |
-| `c` / `category` | **gone** | the gateway no longer binds it and nothing reads it. It used to stop a player's own opens from enrolling them into a campaign triggered by them; the reserved prefix does that now. |
+| `c` / `category` | **gone** | the gateway no longer binds it and nothing reads it. It used to stop a player's own opens from enrolling them into a journey triggered by them; the reserved prefix does that now. |
 
 The failure mode throughout is **silence**. A wrong name or a missing `outreachId` is not rejected —
 it simply never matches a parked row, and the funnel reads zero while every request returns `202`.
@@ -76,7 +76,7 @@ it simply never matches a parked row, and the funnel reads zero while every requ
 
 1. **A stage is no longer admitted on its name alone.** There is no longer a list of consumed stage
    names; `beam_opened` is an ordinary watched event. The realm needs at least one live published
-   campaign with a send node, or the event is dropped at the header gate before it is even decoded.
+   journey with a send node, or the event is dropped at the header gate before it is even decoded.
 2. **Stages count on nodes that route nothing on them.** A node counts every stage regardless of which
    outcomes it declares edges for. Funnels that used to be structurally zero now populate.
 3. **Out-of-order now works.** A `beam_opened` that arrives before its delivery receipt counts the
@@ -95,12 +95,12 @@ Routing **outcome** keys on graph edges (`Sent`, `Delivered`, `Opened`, `Clicked
 ## 2. Reading a funnel — two breaking changes
 
 ```
-GET /campaigns/{campaignId}/{version}/funnel?live=true
+GET /journeys/{journeyId}/{version}/funnel?live=true
 ```
 
 `live` is new and **defaults to true**. `live=false` answers from the sealed counters alone: one query
 instead of two, with `pending` reported as zero. Worth asking for on any view that is not watching a
-campaign in flight, because the pending half is the one that scans the collection the event firehose
+journey in flight, because the pending half is the one that scans the collection the event firehose
 is writing to.
 
 ### 2a. Stage values are objects, not numbers
@@ -113,7 +113,7 @@ The total is `sealed + pending`. `sealed` is settled; `pending` is still being r
 may want to show it as provisional.
 
 `lagging: true` means the pending slice was **not measured at all**. A `0` under a lagging stage means
-"unknown", not "none" — do not render it as zero. It is campaign-wide and stamped on every stage.
+"unknown", not "none" — do not render it as zero. It is journey-wide and stamped on every stage.
 
 ### 2b. Stage keys were renamed
 
@@ -126,7 +126,7 @@ may want to show it as provisional.
 | `Goal:<label>` | `beam_goal_<label>` |
 | `Converted:<label>` | `beam_met_<label>` |
 
-There is also `beam_queued` — the campaign's own handed-to-the-rail top of funnel, above `beam_sent`.
+There is also `beam_queued` — the journey's own handed-to-the-rail top of funnel, above `beam_sent`.
 
 The stage keys and the wire event names are now one vocabulary: what a device sends is what the funnel
 counts under.
@@ -140,7 +140,7 @@ Two of these count different things and should be labelled differently wherever 
 
 ### 2c. A write then an immediate read can come back stale
 
-Results are cached per (realm, campaign version, `live`) for a short TTL, and the pending slice depends
+Results are cached per (realm, journey version, `live`) for a short TTL, and the pending slice depends
 on a background rollup pass. A CLI or test that fires an event and polls straight away should poll with
 `live=true` and allow for the TTL before believing a zero.
 
@@ -172,8 +172,8 @@ The web `MailService` and the C# `AbsMailApi` used to refuse to attribute a mail
 
 ### The funnel read lands via codegen, not by hand
 
-The only funnel reader here is generated: `web/src/__generated__/apis/CampaignApi.ts`. There is no CLI
-campaign command. `pnpm codegen` pulls the spec from a live host, so the new shape and the `beam_*`
+The only funnel reader here is generated: `web/src/__generated__/apis/JourneyApi.ts`. There is no CLI
+journey command. `pnpm codegen` pulls the spec from a live host, so the new shape and the `beam_*`
 keys appear only once a host has the change deployed. Nothing to hand-edit — sequence it after
 deployment and re-run codegen.
 
@@ -202,11 +202,11 @@ npm run android:local:release -- --clean
 
 Then:
 
-1. Send a campaign to the device — `beam_sent` and `beam_delivered` move.
+1. Send a journey to the device — `beam_sent` and `beam_delivered` move.
 2. Open the notification — `beam_opened` moves, and `beam_delivered` is non-zero even if its receipt
    arrived late (that is the backfill).
 3. Tap through — `beam_clicked` moves.
-4. Read a campaign mail through the web SDK — `beam_opened` moves for the in-game rail.
+4. Read a journey mail through the web SDK — `beam_opened` moves for the in-game rail.
 5. Read the funnel and check for the new key names and the object-valued stages. Allow for the cache
    TTL before believing a zero, and check `lagging` before believing it is real.
 

@@ -3,10 +3,10 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignLifecycle } from './enums/CampaignLifecycle';
+import type { JourneyLifecycle } from './enums/JourneyLifecycle';
 
-export type CampaignStatusDto = { 
-  campaignId?: string; 
-  phase?: CampaignLifecycle; 
+export type JourneyStatusDto = { 
+  journeyId?: string; 
+  phase?: JourneyLifecycle; 
   version?: number; 
 };

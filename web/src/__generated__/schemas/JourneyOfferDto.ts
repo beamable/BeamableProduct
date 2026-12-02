@@ -3,10 +3,10 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignConditionDto } from './CampaignConditionDto';
+import type { JourneyConditionDto } from './JourneyConditionDto';
 
-export type CampaignOfferDto = { 
-  condition?: CampaignConditionDto; 
+export type JourneyOfferDto = { 
+  condition?: JourneyConditionDto; 
   durationMs?: bigint | string | null; 
   entryId?: string; 
   extraData?: Record<string, string> | null; 

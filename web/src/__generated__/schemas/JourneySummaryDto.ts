@@ -5,17 +5,17 @@
 
 import type { AuthorDto } from './AuthorDto';
 import type { QueueConflictDto } from './QueueConflictDto';
-import type { CampaignLifecycle } from './enums/CampaignLifecycle';
+import type { JourneyLifecycle } from './enums/JourneyLifecycle';
 
-export type CampaignSummaryDto = { 
+export type JourneySummaryDto = { 
   acceptedRealms?: string[]; 
   archived?: boolean; 
-  campaignId?: string; 
   createdAt?: Date | null; 
   createdBy?: AuthorDto; 
   endAt?: Date | null; 
+  journeyId?: string; 
   name?: string; 
-  phase?: CampaignLifecycle; 
+  phase?: JourneyLifecycle; 
   publishedAt?: Date | null; 
   publishedBy?: AuthorDto; 
   queueCheck?: QueueConflictDto[] | null; 
