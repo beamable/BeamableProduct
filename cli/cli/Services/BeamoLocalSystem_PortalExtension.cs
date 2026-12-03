@@ -583,8 +583,10 @@ public class PortalExtensionSiteDeclaration
 	public const string PRESENTATION_STACK = "stack";
 	public const string PRESENTATION_TABS = "tabs";
 	public const string PRESENTATION_ROUTE_TABS = "route-tabs";
+	// The owner renders each mount itself, through the site's typed contract (e.g. the journey-node editor).
+	public const string PRESENTATION_HOST = "host";
 
-	public static readonly string[] Presentations = { PRESENTATION_STACK, PRESENTATION_TABS, PRESENTATION_ROUTE_TABS };
+	public static readonly string[] Presentations = { PRESENTATION_STACK, PRESENTATION_TABS, PRESENTATION_ROUTE_TABS, PRESENTATION_HOST };
 
 	// The portal's page site: a full-page mount lists it, with a page.
 	public const string ExtensionPageSiteId = "extension-page";

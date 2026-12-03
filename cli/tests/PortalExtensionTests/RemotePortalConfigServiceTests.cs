@@ -130,7 +130,7 @@ public class RemotePortalConfigServiceTests
 	{
 		var properties = Package(new List<PortalExtensionSiteDeclaration>
 		{
-			Decl("player-profile-tabs", "route-tabs"), Decl("a", "tabs"), Decl("b", "stack")
+			Decl("player-profile-tabs", "route-tabs"), Decl("a", "tabs"), Decl("b", "stack"), Decl("journey-node", "host")
 		}, new[] { "extension-page" }, new[] { "campaign-offer", "campaign-offer-v2" });
 
 		Assert.That(PortalExtensionSiteDeclarationChecks.GetErrors(properties), Is.Empty);
@@ -139,7 +139,7 @@ public class RemotePortalConfigServiceTests
 
 	[TestCase(null)]
 	[TestCase("grid")]
-	[TestCase("host")]
+	[TestCase("Host")]
 	[TestCase("Stack")]
 	public void DeclarationChecks_UnknownPresentation_IsAnError(string presentation)
 	{
