@@ -133,7 +133,6 @@ response.@params["delivery"] = "durable";   // only if no delivery receipt will 
 response.maxBatchSize = 500;                // provider cap; 0 = unlimited
 
 response.sentPlayers.Add(gamerTag.ToString());
-response.sentPayloadFed[gamerTag.ToString()] = payload.extraDataFed;
 
 response.errorPlayersWithStatus.Add(new MessageRailErrorPlayerStatus
 {
@@ -163,6 +162,7 @@ Both arrive per recipient on `MessageRailRecipient`.
 
 - **`outreachId`** — embed in the rendered message/deep link under `MessageRailContract.OutreachKey` (`beam_outreach`), with the payload's `analyticsTrackRef` as `trackId`. Without them Opened/Clicked cannot attribute.
 - **`openTrackingUrl`** — render verbatim as a 1x1 image; render nothing when empty (tracking off). Never build it yourself: it carries a platform-signed token with the gamer tag.
+- **`clickTrackingUrl`** — render verbatim as the call-to-action href; it records the click and redirects to the send node's button. Never append `?s=beam_clicked` to `openTrackingUrl`: the stage is signed into the token, so that records nothing.
 - Turn the provider's own open/click tracking **off** (second pixel, rewritten CTA href).
 - Push ignores the pixel; the handset echoes `beam_outreach`.
 

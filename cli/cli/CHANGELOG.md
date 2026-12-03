@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `beam local setup` sizes the local stack like dev: the Scala gateway's pool of connections to microservices is 16 (passed as `-DserviceClient.http.maxConnections=16`; the code default of 4 made local federation load tests fail), and the Scala mail and notification services get a 2 GB heap unless a larger `-Xmx` is already set. Existing stacks pick it up with `beam local setup --only settings --force`.
 - `content save` leaves the file and its timestamp untouched when the saved properties are equivalent, validates the request before writing, and writes changed items one at a time. A file write failure retains exit code 5.
 - Publishing blocks incoming content and unverified history until explicitly reconciled with a local/realm choice in `content resolve`. Preserve `referenceManifestId` in content JSON: empty/null requires review; omission fails file loading.
 
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AbsMailApi` now reports the campaign funnel's `beam_opened` stage automatically when campaign mail moves from `Unread` to `Read`, so a game writes no tracking code of its own. Push gets that stage from the handset echoing the notification payload back; in-game mail has no handset, so this client report *is* the open signal. Ships `MailOpenedFunnelEvent`, shaped like what the iOS and Android push SDKs emit (the reserved `beam_opened` name, keyed on `outreachId`; `trackId` is included when the mail carries one) so the platform attributes it with no ingest change. Best-effort and fire-and-forget: a failed analytics call never makes a mail look unread.
 - `MessageRailContract.DeliveryModeKey` / `DeliveryDurable` — a federation can declare on `MessageRailSendResponse.params` that it delivers *durably* (an accepted message is already in the recipient's possession, e.g. in-game mail waiting in a mailbox), so no separate receipt will ever arrive and the platform emits `Delivered` alongside `Sent` instead of leaving that stage structurally zero. For a durable rail, Sent and Delivered track ~1:1 by design.
 - `IFederatedMessageRail<T>.CheckMessageRailConfig()` — a federation reports whether it is configured well enough to deliver, and the platform consults it *before* a campaign targeting that rail is published, so a realm missing its provider credentials fails at authoring time instead of silently erroring on every send. Ships `MessageRailConfigStatus`, which distinguishes MISSING (`missingKeys`, fully qualified so an operator provisions them in one pass) from INVALID (`invalidReason`) from UNKNOWN (`readable == false`). Unknown never blocks a publish: a credential store that cannot be read is an outage, not a misconfiguration.
+- `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
 
 ### Fixed
 
