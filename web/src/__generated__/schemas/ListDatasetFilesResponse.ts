@@ -4,7 +4,11 @@
  */
 
 import type { DatasetFile } from './DatasetFile';
+import type { FileStateCount } from './FileStateCount';
 
 export type ListDatasetFilesResponse = { 
   files?: DatasetFile[]; 
+  next?: string | null; 
+  states?: FileStateCount[] | null; 
+  total?: bigint | string; 
 };

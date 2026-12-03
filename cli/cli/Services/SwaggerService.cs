@@ -33,7 +33,7 @@ public class SwaggerService
 
 		// behold the list of Beamable scala Apis
 		BeamableApis.BasicService("content"),
-		BeamableApis.HardcodedBasicService("beamo", "beamo_basic_jan_23_2026.oapi.json"),
+		BeamableApis.HardcodedBasicService("beamo", "beamo_basic_dec_02_2026.oapi.json"),
 		BeamableApis.ObjectService("event-players"),
 		BeamableApis.BasicService("events"),
 		BeamableApis.ObjectService("events"),
