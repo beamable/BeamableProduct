@@ -2467,6 +2467,7 @@ declare global {
    * @cssproperty --wa-shadow-s - Drop shadow for the card variant.
    * @cssproperty --cell-padding-y - Vertical padding for header, body, and title-bar cells. Default is the "compact" density that every dashboard mockup in this codebase reaches for. Use the `density` attribute below for the named presets; this variable is for fine-grained overrides. [default: 0.5rem]
    * @cssproperty --cell-padding-x - Horizontal padding for header, body, and title-bar cells. [default: 1rem]
+   * @cssproperty --beam-table-min-width - Narrowest the table gets before it scrolls sideways. With fixed layout, columns without a width share what the fixed ones leave, and shrink to nothing on a narrow page; set this on tables with many fixed columns. [default: 0]
    */
   interface BeamTableElement extends HTMLElement {
     /** @default [] */
@@ -2615,7 +2616,7 @@ declare global {
     /** Total number of items across all pages. @default 0 */
     total?: number;
     /**
-     * Optional comma-separated list of page-size choices, e.g. "10,25,50,100". When set, a `<select>` dropdown is rendered to the left of the info text.
+     * Optional comma-separated list of page-size choices, e.g. "10,25,50,100". When set, a `<select>` dropdown is rendered to the left of the info text.
      * @default ''
      */
     pageSizeOptions?: string;
@@ -2794,12 +2795,12 @@ declare global {
     /** Delta indicator string, e.g. "+12%" or "-5.2%". Omit to hide. @default '' */
     change?: string;
     /**
-     * Coloring for the change text. `positive` → success green, `negative` → error red, `neutral` → muted gray. Defaults to `neutral`.
+     * Coloring for the change text. `positive` → success green, `negative` → error red, `neutral` → muted gray. Defaults to `neutral`.
      * @default 'neutral'
      */
     tone?: 'positive' | 'negative' | 'neutral';
     /**
-     * Shortcut for the `icon` slot — set this to a Font Awesome name (e.g. `"bolt"`, `"file-lines"`) and the card renders a softly-tinted `<beam-icon>` for you. Slotted content always wins.
+     * Shortcut for the `icon` slot — set this to a Font Awesome name (e.g. `"bolt"`, `"file-lines"`) and the card renders a softly-tinted `<beam-icon>` for you. Slotted content always wins.
      * @default ''
      */
     icon?: string;
@@ -2936,7 +2937,7 @@ declare global {
    */
   interface BeamDatePickerElement extends HTMLElement {
     /**
-     * The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is set. Empty string means nothing selected. Same format as a native `datetime-local` / `date` input, so this is a drop-in replacement for one.
+     * The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is set. Empty string means nothing selected. Same format as a native `datetime-local` / `date` input, so this is a drop-in replacement for one.
      * @default ''
      */
     value?: string;

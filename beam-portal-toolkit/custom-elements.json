@@ -29817,6 +29817,11 @@
               "description": "Horizontal padding for header, body, and title-bar cells.",
               "name": "--cell-padding-x",
               "default": "1rem"
+            },
+            {
+              "description": "Narrowest the table gets before it scrolls sideways. With fixed layout, columns without a width share what the fixed ones leave, and shrink to nothing on a narrow page; set this on tables with many fixed columns.",
+              "name": "--beam-table-min-width",
+              "default": "0"
             }
           ],
           "members": [
@@ -31619,7 +31624,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Optional comma-separated list of page-size choices, e.g. \"10,25,50,100\".\r\nWhen set, a `<select>` dropdown is rendered to the left of the info text.",
+              "description": "Optional comma-separated list of page-size choices, e.g. \"10,25,50,100\".\nWhen set, a `<select>` dropdown is rendered to the left of the info text.",
               "default": "''",
               "attribute": "page-size-options"
             },
@@ -31806,7 +31811,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Optional comma-separated list of page-size choices, e.g. \"10,25,50,100\".\r\nWhen set, a `<select>` dropdown is rendered to the left of the info text.",
+              "description": "Optional comma-separated list of page-size choices, e.g. \"10,25,50,100\".\nWhen set, a `<select>` dropdown is rendered to the left of the info text.",
               "default": "''",
               "fieldName": "pageSizeOptions"
             },
@@ -32056,7 +32061,7 @@
                   }
                 }
               ],
-              "description": "Dismiss the toast. If `reason` is omitted, defaults to `'manual'`.\r\nIdempotent — calling twice has no effect after the first."
+              "description": "Dismiss the toast. If `reason` is omitted, defaults to `'manual'`.\nIdempotent — calling twice has no effect after the first."
             },
             {
               "kind": "method",
@@ -33429,7 +33434,7 @@
               "type": {
                 "text": "'positive' | 'negative' | 'neutral'"
               },
-              "description": "Coloring for the change text. `positive` → success green,\n`negative` → error red, `neutral` → muted gray. Defaults to\n`neutral`.",
+              "description": "Coloring for the change text. `positive` → success green,\r\n`negative` → error red, `neutral` → muted gray. Defaults to\r\n`neutral`.",
               "default": "'neutral'",
               "attribute": "tone"
             },
@@ -33439,7 +33444,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\n`<beam-icon>` for you. Slotted content always wins.",
+              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\r\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\r\n`<beam-icon>` for you. Slotted content always wins.",
               "default": "''",
               "attribute": "icon"
             },
@@ -33497,7 +33502,7 @@
               "type": {
                 "text": "'positive' | 'negative' | 'neutral'"
               },
-              "description": "Coloring for the change text. `positive` → success green,\n`negative` → error red, `neutral` → muted gray. Defaults to\n`neutral`.",
+              "description": "Coloring for the change text. `positive` → success green,\r\n`negative` → error red, `neutral` → muted gray. Defaults to\r\n`neutral`.",
               "default": "'neutral'",
               "fieldName": "tone"
             },
@@ -33506,7 +33511,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\n`<beam-icon>` for you. Slotted content always wins.",
+              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\r\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\r\n`<beam-icon>` for you. Slotted content always wins.",
               "default": "''",
               "fieldName": "icon"
             },
@@ -33526,7 +33531,7 @@
           },
           "tagName": "beam-kpi-card",
           "customElement": true,
-          "summary": "Compact card showing a single key performance indicator — a\nbig value, a short label, an optional subtitle, an icon in the top-left,\nand a delta indicator in the top-right."
+          "summary": "Compact card showing a single key performance indicator — a\r\nbig value, a short label, an optional subtitle, an icon in the top-left,\r\nand a delta indicator in the top-right."
         }
       ],
       "exports": [
@@ -34531,7 +34536,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\nset. Empty string means nothing selected. Same format as a native\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
+              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\r\nset. Empty string means nothing selected. Same format as a native\r\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
               "default": "''",
               "attribute": "value"
             },
@@ -34696,7 +34701,7 @@
               "kind": "field",
               "name": "_handleDocumentPointerDown",
               "privacy": "private",
-              "description": "Close on a click outside. `composedPath` rather than `contains`, because the\npanel lives in this element's shadow root — `contains` on the host would be\ntrue for a shadow descendant but the check needs to survive the extension's\nown shadow boundary above us too."
+              "description": "Close on a click outside. `composedPath` rather than `contains`, because the\r\npanel lives in this element's shadow root — `contains` on the host would be\r\ntrue for a shadow descendant but the check needs to survive the extension's\r\nown shadow boundary above us too."
             },
             {
               "kind": "field",
@@ -34838,7 +34843,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\nset. Empty string means nothing selected. Same format as a native\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
+              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\r\nset. Empty string means nothing selected. Same format as a native\r\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
               "default": "''",
               "fieldName": "value"
             },
