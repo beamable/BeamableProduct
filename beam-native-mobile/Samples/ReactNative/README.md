@@ -279,20 +279,19 @@ plugin writes into `android/app/src/main/java/<pkg>/` after `expo prebuild`.
 
 ---
 
-## The `CampaignService` microservice
+## Device registration and the push rail
 
-The app registers each device's push token with the **`CampaignService`** microservice
-via three player-facing (`[ClientCallable]`) endpoints; delivery is driven from the
-Portal Journeys builder:
+The app registers each device's push token with the backend **`push` message rail**
+through the Web SDK's `beam.messageRail` service (`optIn('push', …)` /
+`optOut('push')`); the gateway forwards it to the **`PushMessageRailService`**
+microservice, which stores it against the player. Delivery is driven from the Portal
+Journeys builder.
 
-| Endpoint | Purpose |
-|---|---|
-| `RegisterDeviceToken(token, environment, platform)` | store the caller's APNs/FCM token (de-duplicated) |
-| `UnregisterDeviceToken(token)` | remove a token |
-| `ListMyDevices()` | list the caller's devices (masked) |
-
-The typed client (`src/beam/beamable/clients/CampaignServiceClient.ts`) is registered
-via `beam.use(CampaignServiceClient)` and reached with `getPushService()`. See
+The message-rail API has no read, so listing the player's devices is the one direct call
+to the microservice: its player-facing (`[ClientCallable]`) `ListMyDevices()` returns the
+caller's devices with masked tokens. The typed client
+(`src/beam/beamable/clients/PushMessageRailServiceClient.ts`) is registered via
+`beam.use(PushMessageRailServiceClient)` and reached with `getPushService()`. See
 [`INTEGRATION.md`](./INTEGRATION.md) for how it's generated and wired.
 
 ---
@@ -361,7 +360,7 @@ The service must be reachable in the realm this sample connects to
   binding is registered behind a **per-machine routing key**, and the platform routes to it *only*
   for callers presenting that key. Every call otherwise fails with
   `BindingNotFoundException: No binding found for … micro_playerstatsservice`, which reads like
-  the service doesn't exist. This applies to **every** microservice, `CampaignService` included —
+  the service doesn't exist. This applies to **every** microservice, `PushMessageRailService` included —
   it is not specific to stats.
 
   ```bash
@@ -372,7 +371,7 @@ The service must be reachable in the realm this sample connects to
 
   `app.config.js` passes it through `extra`, `src/beam/config.ts` exposes it as
   `LOCAL_ROUTING_KEY`, and `beamClient.ts` expands it to
-  `X-BEAM-SERVICE-ROUTING-KEY: micro_CampaignService:<key>,micro_PlayerStatsService:<key>,micro_DebugWalletService:<key>`.
+  `X-BEAM-SERVICE-ROUTING-KEY: micro_PushMessageRailService:<key>,micro_PlayerStatsService:<key>,micro_DebugWalletService:<key>`.
 
   Two safeguards there are deliberate, and worth preserving if you touch that code:
 
@@ -470,9 +469,9 @@ src/
   beam/
     config.ts        # cid / pid / environment (EDIT THIS)
     beamClient.ts    # Beam.init() singleton + getPushService()
-    beamable/clients/# generated microservice clients (CampaignService, PlayerStatsService,
+    beamable/clients/# generated microservice clients (PushMessageRailService, PlayerStatsService,
                      #   DebugWalletService)
-    pushNotifications.ts # binds device register/list to CampaignServiceClient
+    pushNotifications.ts # device register/unregister via beam.messageRail, list via PushMessageRailServiceClient
     segments.ts      # namespace model + rule JSON, beam.stats and PlayerStatsService writes, segment reads
     offers.ts        # offer bindings over beam.offers (list + claim), gate progress, badge stat read-back
     inventory.ts     # currency balances, the DebugWalletService grant, and the diff that

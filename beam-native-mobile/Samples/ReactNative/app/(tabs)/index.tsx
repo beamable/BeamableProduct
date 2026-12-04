@@ -51,7 +51,7 @@ export default function PushTab() {
   const registerRemote = async () => {
     try {
       const { token } = await push.registerForRemote();
-      return `Token received: ${token.slice(0, 12)}… (auto-registering with CampaignService)`;
+      return `Token received: ${token.slice(0, 12)}… (auto-registering with the push rail)`;
     } catch (e) {
       throw new Error(
         `${errText(e)} — needs a physical device + ${remoteProvider} credentials on your realm.`,

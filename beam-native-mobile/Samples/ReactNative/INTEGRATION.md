@@ -3,8 +3,8 @@
 This guide walks through everything needed to add Beamable push notifications to a
 new React Native / Expo app, split into the two halves you must implement:
 
-- **Part A — the Beamable side**: realm config, the Web SDK, and the `CampaignService`
-  microservice that stores device tokens and drives delivery.
+- **Part A — the Beamable side**: realm config, the Web SDK, and the `push` message rail
+  (the `PushMessageRailService` microservice) that stores device tokens and delivers.
 - **Part B — the notification side**: the native `@beamable/notifications-react-native`
   library, its Expo config plugin, and the runtime flow (permission → token →
   register → events → analytics).
@@ -21,13 +21,14 @@ The flows this covers, end to end:
 │                                                                         │
 │  @beamable/sdk (Web SDK)            @beamable/notifications-react-native │
 │  ├─ Beam.init() guest login         ├─ initialize() / requestPermission │
-│  ├─ CampaignServiceClient           ├─ registerForRemote() ─► token     │
-│  │   registerDeviceToken() ◄────────┤  (tokenReceived event)            │
-│  │   listMyDevices()                ├─ addListener(...) native events    │
+│  ├─ beam.messageRail                ├─ registerForRemote() ─► token     │
+│  │   optIn('push', token) ◄─────────┤  (tokenReceived event)            │
+│  ├─ PushMessageRailServiceClient    ├─ addListener(...) native events    │
+│  │   listMyDevices()                │                                    │
 │  └─ tokenStorage (AsyncStorage)     └─ trackOfferClicked()               │
 │                                                                         │
 └── Beamable realm ───────────────────────────────────────────────────────┘
-     CampaignService microservice · apns_push / fcm_push credentials ·
+     PushMessageRailService (push rail) · apns_push / fcm_push credentials ·
      Portal Journeys builder (delivery)
 ```
 
@@ -94,7 +95,7 @@ const beam = await Beam.init({
   gameEngine: 'react-native',   // defaults to the AsyncStorage token store
 });
 beam.use([AuthService, AccountService, /* … */]);
-beam.use(CampaignServiceClient);   // adds beam.campaignServiceClient
+beam.use(PushMessageRailServiceClient);   // adds beam.pushMessageRailServiceClient
 ```
 
 > The guest session persists across app launches automatically: tokens and the
@@ -111,45 +112,35 @@ beam.use(CampaignServiceClient);   // adds beam.campaignServiceClient
 > (`@beamable/notifications-react-native`) is about push, not the SDK — it only carries the
 > `withBeamableSdk` Metro helper, which is build tooling.
 
-## A3. The `CampaignService` microservice
+## A3. The `push` message rail
 
-Device registration and listing are player-facing (`[ClientCallable]`) endpoints on a
-Beamable microservice. This sample uses **`CampaignService`**, which consolidates
-device registration, delivery, and the analytics funnel. The app calls only the
-player-facing endpoints — **delivery** is driven from the **Portal Journeys builder**.
+Device registration goes through the backend **`push` message rail**, not through a
+microservice the app calls. The Web SDK's `beam.messageRail` service posts to
+`/api/message-rail/register` and `/unregister`; the gateway forwards each call to the
+**`PushMessageRailService`** federation microservice, which stores the token against the
+authenticated player. **Delivery** is driven from the **Portal Journeys builder**, through
+the journey runtime and the same rail.
 
-| Endpoint | Attr | Purpose |
+| Call | Goes to | Purpose |
 |---|---|---|
-| `RegisterDeviceToken(token, environment, platform)` | `[ClientCallable]` | store the caller's APNs/FCM token (de-duplicated) |
-| `UnregisterDeviceToken(token)` | `[ClientCallable]` | remove a token (e.g. on logout) |
-| `ListMyDevices()` | `[ClientCallable]` | list the caller's devices (tokens masked) |
+| `beam.messageRail.optIn('push', { token, platform, environment })` | gateway → push rail | store the caller's APNs/FCM token (upserted on the token) |
+| `beam.messageRail.optOut('push')` | gateway → push rail | remove the caller's devices (e.g. on logout) |
+| `beam.pushMessageRailServiceClient.listMyDevices()` | push rail microservice, `[ClientCallable]` | list the caller's devices (tokens masked) |
 
-The operator/admin side of the same service — what the Portal calls, not the app:
-
-| Endpoint | Purpose |
-|---|---|
-| `ListRegisteredPlayers()` | the registered-device roster: every player with a device, their device count, push platforms, game platform/device, and last-updated |
-| `SendCampaignPushToPlayer(playerId, request)` | fan a `PushCampaignRequest` (title / body / deep link, plus optional campaign coordinates, offers, and `campaignData`, the legacy service's own field names) out to one player's devices, returning a per-player result |
-
-> The app never calls these two. They exist for a Portal surface driving delivery directly; production
-> journey sends go through the journey runtime and the `push` message rail instead.
+The message-rail API has no read, which is why listing is a direct microservice call.
 
 **Generate & register the typed client.** A microservice client is generated from the
-service (the Beam CLI emits it) and registered with `beam.use(...)`. In this sample the
-generated client lives at `src/beam/beamable/clients/CampaignServiceClient.ts` and
-augments the SDK via `declare module '@beamable/sdk'`, giving a typed accessor:
+service with `dotnet beam project generate web-client` and registered with
+`beam.use(...)`. In this sample it lives at
+`src/beam/beamable/clients/PushMessageRailServiceClient.ts` and augments the SDK via
+`declare module '@beamable/sdk'`, giving a typed accessor:
 
 ```ts
-export class CampaignServiceClient extends BeamMicroServiceClient {
-  get serviceName() { return 'CampaignService'; }
-  registerDeviceToken(p) { return this.request({ endpoint: 'RegisterDeviceToken', payload: p, withAuth: true }); }
-  unregisterDeviceToken(p) { return this.request({ endpoint: 'UnregisterDeviceToken', payload: p, withAuth: true }); }
-  listMyDevices() { return this.request({ endpoint: 'ListMyDevices', withAuth: true }); }
-}
-// after beam.use(CampaignServiceClient): beam.campaignServiceClient.listMyDevices()
+beam.use(PushMessageRailServiceClient);
+const { devices } = await beam.pushMessageRailServiceClient.listMyDevices();
 ```
 
-Each call POSTs to `/basic/{cid}.{pid}.micro_CampaignService/{Endpoint}`. The thin
+The call POSTs to `/basic/{cid}.{pid}.micro_PushMessageRailService/ListMyDevices`. The thin
 binding in `src/beam/pushNotifications.ts` (`registerDevice` / `unregisterDevice` /
 `listDevices`) is what the UI actually calls.
 
@@ -239,16 +230,16 @@ const launch = BeamLaunchNotification();
 ### Token registration flow (the core loop)
 
 `registerForRemote()` resolves with the token **and** fires the `tokenReceived` event. The
-sample forwards the token to `CampaignService` from a `BeamNotificationEvent` handler so
+sample forwards the token to the `push` rail from a `BeamNotificationEvent` handler so
 it also covers tokens that arrive unsolicited (e.g. FCM refresh):
 
 ```tsx
 BeamNotificationEvent('tokenReceived', async ({ token }) => {
-  await registerDevice(token, BeamNotifications.devicePushPlatform()); // → campaignServiceClient.registerDeviceToken
+  await registerDevice(token, BeamNotifications.devicePushPlatform()); // → beam.messageRail.optIn('push', …)
 });
 ```
 
-List the player's devices any time with `listDevices()` (→ `listMyDevices()`).
+List the player's devices any time with `listDevices()` (→ `pushMessageRailServiceClient.listMyDevices()`).
 
 ### Native events → deep-link routing
 

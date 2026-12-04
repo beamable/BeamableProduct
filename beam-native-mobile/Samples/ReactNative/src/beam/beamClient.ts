@@ -17,15 +17,15 @@ import {
   OffersService,
 } from '@beamable/sdk';
 import { BEAM_CONFIG, LOCAL_ROUTING_KEY } from './config';
-import { CampaignServiceClient } from './beamable/clients/CampaignServiceClient';
 import { DebugWalletServiceClient } from './beamable/clients/DebugWalletServiceClient';
 import { PlayerStatsServiceClient } from './beamable/clients/PlayerStatsServiceClient';
+import { PushMessageRailServiceClient } from './beamable/clients/PushMessageRailServiceClient';
 
 /**
  * The microservices this app calls. Only used to build the routing-key header below, where the
  * platform names them `micro_<ServiceName>`.
  */
-const MICROSERVICES = ['CampaignService', 'PlayerStatsService', 'DebugWalletService'] as const;
+const MICROSERVICES = ['PushMessageRailService', 'PlayerStatsService', 'DebugWalletService'] as const;
 
 /**
  * A routing key identifies a developer's machine: letters, digits, `_`, `.`, `-`. Nothing else.
@@ -91,13 +91,13 @@ export function getBeam(): Beam | null {
 }
  
 /**
- * The typed client for the `CampaignService` microservice, or null until
- * `initBeam()` has resolved. Use it to register this device's APNs/FCM token and
- * to list the player's registered devices — e.g. `getPushService()?.listMyDevices()`.
+ * The typed client for the `PushMessageRailService` microservice, or null until
+ * `initBeam()` has resolved. The app uses it only to list the player's registered devices —
+ * `getPushService()?.listMyDevices()`; registration goes through `beam.messageRail`.
  * (Push delivery itself is driven server-side / from the Portal Journeys builder.)
  */
-export function getPushService(): CampaignServiceClient | null {
-  return beamInstance?.campaignServiceClient ?? null;
+export function getPushService(): PushMessageRailServiceClient | null {
+  return beamInstance?.pushMessageRailServiceClient ?? null;
 }
 
 /**
@@ -200,12 +200,12 @@ export async function initBeam(): Promise<Beam> {
       MailService,
       AnalyticsService,
     ]);
-    // CampaignService is the only microservice the client talks to directly, and only for
-    // reading the player's registered devices (`listMyDevices`). Device/email/in-game opt-in
-    // goes through the SDK's `beam.messageRail` service, which calls the backend
-    // `/api/message-rail/{register,unregister}` endpoints — the rail microservices
-    // (push/email/ingame/messagerail) are backend-only and are never referenced from the client.
-    beam.use(CampaignServiceClient);
+    // The push rail microservice is called directly for one thing: reading the player's
+    // registered devices (`listMyDevices`), which the message-rail API has no endpoint for.
+    // Device/email/in-game opt-in goes through the SDK's `beam.messageRail` service, which calls
+    // the backend `/api/message-rail/{register,unregister}` endpoints and reaches the rails from
+    // the server side.
+    beam.use(PushMessageRailServiceClient);
     // PlayerStatsService is the Segments tab's write path: segments are evaluated from
     // game-private player stats, which a client token cannot touch, so the service does it.
     beam.use(PlayerStatsServiceClient);
