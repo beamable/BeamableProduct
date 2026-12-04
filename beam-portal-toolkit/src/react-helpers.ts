@@ -192,9 +192,9 @@ export function useStoredState<T>(
  *                  (e.g. a `<BeamExtensionSite>` ref's `.current`).
  *
  * @example
- *   const candidates = useMountSiteCandidates(context, 'campaign-offer');
+ *   const candidates = useMountSiteCandidates(context, 'journey-offer');
  *   // render a <select> of candidates (beamId + mount.navLabel), then:
- *   <BeamExtensionSite site="campaign-offer" include={chosen ? [chosen] : []} />
+ *   <BeamExtensionSite site="journey-offer" include={chosen ? [chosen] : []} />
  */
 export function useMountSiteCandidates(
   context: ExtensionContext,
@@ -271,7 +271,7 @@ export function useSite<TStatic = unknown, TInput = unknown>(
  *
  * @example
  *   // host site: build a palette from static, then activate and call a function with nothing mounted
- *   const nodes = useSiteMounts(context, 'campaign-node');
+ *   const nodes = useSiteMounts(context, 'journey-node');
  *   await nodes[i].activate();
  *   const errors = await nodes[i].api.validate(config);
  */
@@ -324,7 +324,7 @@ export interface RegisterReactExtensionOptions {
    * @example
    *   registerReactExtension({
    *     beamId: 'send-push-node', App,
-   *     functions: { 'campaign-node': { validate: async (config) => checkConfig(config) } },
+   *     functions: { 'journey-node': { validate: async (config) => checkConfig(config) } },
    *   });
    */
   functions?: SiteFunctions;

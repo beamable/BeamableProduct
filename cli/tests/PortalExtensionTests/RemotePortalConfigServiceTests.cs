@@ -65,7 +65,7 @@ public class RemotePortalConfigServiceTests
 	{
 		var observer = new PortalExtensionObserver
 		{
-			ExtensionMetaData = new PortalExtensionDef { Name = "campaigns", AbsolutePath = _extensionDir, Properties = properties }
+			ExtensionMetaData = new PortalExtensionDef { Name = "journeys", AbsolutePath = _extensionDir, Properties = properties }
 		};
 		observer.CreateMetaDataFile();
 		return observer;
@@ -76,17 +76,17 @@ public class RemotePortalConfigServiceTests
 	{
 		var properties = Package(new List<PortalExtensionSiteDeclaration>
 		{
-			Decl("campaign-offer", "stack", "An offer a campaign lane sends with its message."),
+			Decl("journey-offer", "stack", "An offer a journey lane sends with its message."),
 			Decl("message-rail", "stack"),
 		}, new[] { "extension-page" });
-		properties.Mounts[0].Page = "campaigns";
+		properties.Mounts[0].Page = "journeys";
 		properties.Sites[0].Extra = new Dictionary<string, JToken> { ["static"] = new JObject { ["type"] = "object" } };
 
 		var root = JObject.Parse(File.ReadAllText(WriteMetadata(properties).MetadataPath));
 
-		Assert.That(root["ExtensionSites"].Select(t => (string)t), Is.EqualTo(new[] { "campaign-offer", "message-rail" }));
+		Assert.That(root["ExtensionSites"].Select(t => (string)t), Is.EqualTo(new[] { "journey-offer", "message-rail" }));
 		var sites = (JArray)root["Properties"]["sites"];
-		Assert.That((string)sites[0]["id"], Is.EqualTo("campaign-offer"));
+		Assert.That((string)sites[0]["id"], Is.EqualTo("journey-offer"));
 		Assert.That((string)sites[0]["presentation"], Is.EqualTo("stack"));
 		Assert.That((string)sites[0]["description"], Does.StartWith("An offer"));
 		Assert.That(sites[0]["static"]?["type"]?.ToString(), Is.EqualTo("object"), "Step 2 fields pass through");
@@ -101,7 +101,7 @@ public class RemotePortalConfigServiceTests
 	[Test]
 	public void CreateMetaDataFile_StackMount_WritesNoPageAndNoNulls()
 	{
-		var properties = Package(null, new[] { "campaign-offer" });
+		var properties = Package(null, new[] { "journey-offer" });
 		properties.Mounts[0].Id = new OptionalString { HasValue = true, Value = "reward" };
 
 		var root = JObject.Parse(File.ReadAllText(WriteMetadata(properties).MetadataPath));
@@ -131,7 +131,7 @@ public class RemotePortalConfigServiceTests
 		var properties = Package(new List<PortalExtensionSiteDeclaration>
 		{
 			Decl("player-profile-tabs", "route-tabs"), Decl("a", "tabs"), Decl("b", "stack"), Decl("journey-node", "host")
-		}, new[] { "extension-page" }, new[] { "campaign-offer", "campaign-offer-v2" });
+		}, new[] { "extension-page" }, new[] { "journey-offer", "journey-offer-v2" });
 
 		Assert.That(PortalExtensionSiteDeclarationChecks.GetErrors(properties), Is.Empty);
 		Assert.That(PortalExtensionSiteDeclarationChecks.GetErrorMessage("x", properties), Is.Null);
@@ -142,11 +142,11 @@ public class RemotePortalConfigServiceTests
 	{
 		var errors = PortalExtensionSiteDeclarationChecks.GetErrors(Package(new List<PortalExtensionSiteDeclaration>
 		{
-			Decl("campaign-offer"), Decl("campaign-offer", "tabs")
+			Decl("journey-offer"), Decl("journey-offer", "tabs")
 		}));
 
 		Assert.That(errors, Has.Count.EqualTo(1));
-		Assert.That(errors[0], Does.Contain("campaign-offer").And.Contain("more than once"));
+		Assert.That(errors[0], Does.Contain("journey-offer").And.Contain("more than once"));
 	}
 
 	[Test]
@@ -160,8 +160,8 @@ public class RemotePortalConfigServiceTests
 	}
 
 	[TestCase("#extension-page")]
-	[TestCase("campaign-offer@2")]
-	[TestCase("@campaigns/offer")]
+	[TestCase("journey-offer@2")]
+	[TestCase("@journeys/offer")]
 	public void DeclarationChecks_HashOrAtInSiteIds_IsAnError(string siteId)
 	{
 		var errors = PortalExtensionSiteDeclarationChecks.GetErrors(Package(null, new[] { "ok" }, new[] { siteId }));
@@ -183,10 +183,10 @@ public class RemotePortalConfigServiceTests
 	[Test]
 	public void DeclarationChecks_ErrorMessage_NamesTheExtensionAndEveryError()
 	{
-		var message = PortalExtensionSiteDeclarationChecks.GetErrorMessage("campaigns", Package(
+		var message = PortalExtensionSiteDeclarationChecks.GetErrorMessage("journeys", Package(
 			new List<PortalExtensionSiteDeclaration> { Decl("x"), Decl("x", "tabs") }, new[] { "#y" }));
 
-		Assert.That(message, Does.Contain("campaigns").And.Contain("'x'").And.Contain("#y"));
+		Assert.That(message, Does.Contain("journeys").And.Contain("'x'").And.Contain("#y"));
 	}
 
 	// --- deserialize -------------------------------------------------------------------------------
@@ -230,31 +230,31 @@ public class RemotePortalConfigServiceTests
 	public void DeserializeMetadata_ReadsSitesAndEachMountsIdSiteIdsArgsAndFilters()
 	{
 		var json = @"{
-			""Name"": ""campaigns"",
+			""Name"": ""journeys"",
 			""Properties"": {
 				""sites"": [
-					{ ""id"": ""campaign-offer"", ""presentation"": ""stack"", ""description"": ""An offer."", ""static"": {} },
+					{ ""id"": ""journey-offer"", ""presentation"": ""stack"", ""description"": ""An offer."", ""static"": {} },
 					{ ""id"": ""message-rail"", ""presentation"": ""stack"" }
 				],
 				""mounts"": [
-					{ ""id"": ""reward"", ""siteIds"": [ ""campaign-offer"", ""campaign-offer-v2"" ],
+					{ ""id"": ""reward"", ""siteIds"": [ ""journey-offer"", ""journey-offer-v2"" ],
 					  ""args"": { ""federationId"": ""beamable_reward"", ""offerContractVersion"": 2 },
 					  ""filters"": { ""account.role"": ""developer|admin"" } }
 				]
 			},
-			""ExtensionSites"": [ ""campaign-offer"", ""message-rail"" ]
+			""ExtensionSites"": [ ""journey-offer"", ""message-rail"" ]
 		}";
 
 		var md = RemotePortalConfigService.DeserializeMetadata(json);
 
-		Assert.That(md.Properties.Sites.Select(s => s.Id), Is.EqualTo(new[] { "campaign-offer", "message-rail" }));
+		Assert.That(md.Properties.Sites.Select(s => s.Id), Is.EqualTo(new[] { "journey-offer", "message-rail" }));
 		Assert.That(md.Properties.Sites[0].Presentation, Is.EqualTo("stack"));
 		Assert.That(md.Properties.Sites[0].Description, Is.EqualTo("An offer."));
 		Assert.That(md.Properties.Sites[1].Description, Is.Null);
 
 		var mount = md.Properties.Mounts.Single();
 		Assert.That(mount.Id.Value, Is.EqualTo("reward"));
-		Assert.That(mount.SiteIds, Is.EqualTo(new[] { "campaign-offer", "campaign-offer-v2" }));
+		Assert.That(mount.SiteIds, Is.EqualTo(new[] { "journey-offer", "journey-offer-v2" }));
 		Assert.That(mount.Page, Is.Null);
 		Assert.That((int)mount.Args["offerContractVersion"], Is.EqualTo(2), "args keep their JSON types");
 		Assert.That(mount.Filters["account.role"], Is.EqualTo("developer|admin"));
@@ -321,7 +321,7 @@ public class RemotePortalConfigServiceTests
 	{
 		var metadata = MakeMetadata("A", "ARoute", null, null, "top");
 		metadata.Properties.Mounts.Add(new PortalExtensionMountProperties { Page = "players" });
-		metadata.Properties.Mounts.Add(new PortalExtensionMountProperties { SiteIds = new List<string> { "campaign-offer" } });
+		metadata.Properties.Mounts.Add(new PortalExtensionMountProperties { SiteIds = new List<string> { "journey-offer" } });
 
 		var sites = RemotePortalConfigService.BuildMountSitesFromMetadata(metadata);
 
@@ -450,16 +450,16 @@ public class RemotePortalConfigServiceTests
 	{
 		var config = CatalogConfig();
 
-		RemotePortalConfigService.AddDeclaredSites(config.sites, Declaring("campaigns",
-			Decl("campaign-offer", "stack", "An offer."), Decl("message-rail")));
-		RemotePortalConfigService.AddDeclaredSites(config.sites, Declaring("campaigns-v2",
-			Decl("campaign-offer", "stack", "An offer.")));
+		RemotePortalConfigService.AddDeclaredSites(config.sites, Declaring("journeys",
+			Decl("journey-offer", "stack", "An offer."), Decl("message-rail")));
+		RemotePortalConfigService.AddDeclaredSites(config.sites, Declaring("journeys-v2",
+			Decl("journey-offer", "stack", "An offer.")));
 
 		Assert.That(config.sites.Select(s => s.id),
-			Is.EqualTo(new[] { "extension-page", "nav-left-low", "campaign-offer", "message-rail" }));
+			Is.EqualTo(new[] { "extension-page", "nav-left-low", "journey-offer", "message-rail" }));
 		Assert.That(config.sites[0].renderedBy, Is.EqualTo(new[] { RemotePortalConfigService.PortalSiteOwner }));
-		var offer = config.sites.Single(s => s.id == "campaign-offer");
-		Assert.That(offer.renderedBy, Is.EqualTo(new[] { "campaigns", "campaigns-v2" }));
+		var offer = config.sites.Single(s => s.id == "journey-offer");
+		Assert.That(offer.renderedBy, Is.EqualTo(new[] { "journeys", "journeys-v2" }));
 		Assert.That(offer.presentation, Is.EqualTo("stack"));
 		Assert.That(offer.description, Is.EqualTo("An offer."));
 	}

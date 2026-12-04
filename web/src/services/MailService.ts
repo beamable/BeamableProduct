@@ -37,7 +37,7 @@ export interface MailUpdateParams {
   acceptAttachments?: boolean;
 }
 
-/** Wire keys a campaign message rail stamps onto a mail's metadata. */
+/** Wire keys a journey message rail stamps onto a mail's metadata. */
 const OUTREACH_KEY = 'beam_outreach';
 const TRACK_ID_KEY = 'trackId';
 
@@ -47,8 +47,8 @@ const MAX_REMEMBERED = 256;
 /**
  * The player's in-game mailbox.
  *
- * Beyond wrapping the mail endpoints, this reports the campaign funnel's `beam_opened` stage
- * **automatically** when a mail sent by a campaign moves from Unread to Read. Games write no
+ * Beyond wrapping the mail endpoints, this reports the journey funnel's `beam_opened` stage
+ * **automatically** when a mail sent by a journey moves from Unread to Read. Games write no
  * analytics code: reading mail through this service is enough.
  *
  * Why it has to live here rather than in the game: for push, the native SDKs already report `Opened`
@@ -124,8 +124,8 @@ export class MailService extends ApiService {
   }
 
   /**
-   * Marks one or more messages as read, reporting the campaign funnel's `Opened` for any that came
-   * from a campaign.
+   * Marks one or more messages as read, reporting the journey funnel's `Opened` for any that came
+   * from a journey.
    * @throws {BeamError} If the request fails.
    */
   async markAsRead(id: MailUpdateParams['id']): Promise<void> {
@@ -134,7 +134,7 @@ export class MailService extends ApiService {
 
   /**
    * Moves one or more messages to a new state.
-   * @remarks Reports the campaign funnel's `Opened` on an Unread -> Read transition. Reported on the
+   * @remarks Reports the journey funnel's `Opened` on an Unread -> Read transition. Reported on the
    * state change rather than on display, so the client's count and the server's own transition agree.
    * @throws {BeamError} If the request fails.
    */
@@ -163,14 +163,14 @@ export class MailService extends ApiService {
     if (params.state === MailState.Read) this.reportOpened(ids);
   }
 
-  /** Records attribution for any campaign mail in this batch. Ordinary game mail carries none. */
+  /** Records attribution for any journey mail in this batch. Ordinary game mail carries none. */
   private remember(messages: Message[]): void {
     for (const message of messages) {
       const metadata = (message as Message & { metadata?: Record<string, string> }).metadata;
       const outreachId = metadata?.[OUTREACH_KEY];
       const trackId = metadata?.[TRACK_ID_KEY];
 
-      // outreachId is the only key the platform matches on. trackId is no longer read by the campaign
+      // outreachId is the only key the platform matches on. trackId is no longer read by the journey
       // path — the coordinates come off the row the outreachId matched — so it is carried for BI when
       // the rail stamped one, but its absence must not drop an open that would count.
       if (!outreachId) continue;
@@ -187,7 +187,7 @@ export class MailService extends ApiService {
   }
 
   /**
-   * Emits one `beam_opened` per campaign mail in the batch.
+   * Emits one `beam_opened` per journey mail in the batch.
    *
    * Deliberately not awaited and never throws: a failed metrics call must not make a mail look
    * unread. The platform also dedupes on (outreachId, stage), so a re-read cannot double count —

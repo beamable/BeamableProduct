@@ -8,9 +8,9 @@ import UIKit
 /// - **Received** — fired when a notification is presented in the foreground.
 /// - **Opened** — fired when the user taps the notification (or an action button).
 ///
-/// Events are only emitted when the notification carries a tracked campaign
-/// (`campaignId` + `nodeId`) plus the scope/gamerTag needed to authenticate;
-/// otherwise the notification isn't part of a tracked campaign and is ignored. The POST is
+/// Events are only emitted when the notification carries a tracked journey
+/// (`journeyId` + `nodeId`) plus the scope/gamerTag needed to authenticate;
+/// otherwise the notification isn't part of a tracked journey and is ignored. The POST is
 /// authenticated with the player bearer token persisted in the App Group via `SharedConfig`.
 ///
 /// Opt in by listing `AnalyticsPlugin` in the app's `BMNPlugins` Info.plist array, or by
@@ -45,7 +45,7 @@ public final class AnalyticsPlugin: NSObject, NotificationPlugin {
     }
 
     private func emit(_ type: FunnelType, note: NotificationData) {
-        let intent = note.campaignIntent
+        let intent = note.journeyIntent
         guard let event = BeamableAnalytics.makeEvent(type, intent: intent) else { return }
         // App is alive: fire-and-forget, but persist on failure so an app-path auth/transport
         // failure also queues for authenticated replay (mirrors the NSE fallback). The replay

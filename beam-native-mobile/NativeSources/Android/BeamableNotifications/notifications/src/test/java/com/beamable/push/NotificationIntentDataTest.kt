@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Covers the cross-platform [NotificationIntentData] schema: parsing a flat
- * string→string FCM data map, stringified nested objects (offers / campaignData),
+ * string→string FCM data map, stringified nested objects (offers / journeyData),
  * and the funnel gating predicates.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -20,19 +20,19 @@ class NotificationIntentDataTest {
     @Test
     fun fromDataMap_parsesScalarsAndKeepsNestedAsJsonStrings() {
         val data = mapOf(
-            "campaignId" to "camp-1",
+            "journeyId" to "camp-1",
             "nodeId" to "node-7",
             "gamerTag" to "12345",
             "accountId" to "acc-9",
             "cidPid" to "CID.PID",
             "deeplink" to "game://reward/42",
             "offers" to """[{"itemId":"sword","value":"100","customData":{"rarity":"gold"}}]""",
-            "campaignData" to """{"season":"spring"}"""
+            "journeyData" to """{"season":"spring"}"""
         )
 
         val intent = NotificationIntentData.fromDataMap(data)
 
-        assertEquals("camp-1", intent.campaignId)
+        assertEquals("camp-1", intent.journeyId)
         assertEquals("node-7", intent.nodeId)
         assertEquals("12345", intent.gamerTag)
         assertEquals("acc-9", intent.accountId)
@@ -45,28 +45,28 @@ class NotificationIntentDataTest {
         assertEquals("100", offers[0].rawValue)
         assertEquals("gold", JSONObject(offers[0].customDataJson!!).getString("rarity"))
 
-        assertEquals("spring", intent.campaignData()["season"])
+        assertEquals("spring", intent.journeyData()["season"])
     }
 
     @Test
     fun fromDataMap_treatsEmptyValuesAsNull() {
         val intent = NotificationIntentData.fromDataMap(
-            mapOf("campaignId" to "", "nodeId" to null)
+            mapOf("journeyId" to "", "nodeId" to null)
         )
-        assertNull(intent.campaignId)
+        assertNull(intent.journeyId)
         assertNull(intent.nodeId)
         assertTrue(intent.offers().isEmpty())
-        assertTrue(intent.campaignData().isEmpty())
+        assertTrue(intent.journeyData().isEmpty())
     }
 
     @Test
-    fun isTrackedCampaign_requiresBothCampaignAndNode() {
+    fun isTrackedJourney_requiresBothJourneyAndNode() {
         assertTrue(
-            NotificationIntentData(campaignId = "c", nodeId = "n").isTrackedCampaign()
+            NotificationIntentData(journeyId = "c", nodeId = "n").isTrackedJourney()
         )
-        assertFalse(NotificationIntentData(campaignId = "c").isTrackedCampaign())
-        assertFalse(NotificationIntentData(nodeId = "n").isTrackedCampaign())
-        assertFalse(NotificationIntentData().isTrackedCampaign())
+        assertFalse(NotificationIntentData(journeyId = "c").isTrackedJourney())
+        assertFalse(NotificationIntentData(nodeId = "n").isTrackedJourney())
+        assertFalse(NotificationIntentData().isTrackedJourney())
     }
 
     @Test
@@ -81,13 +81,13 @@ class NotificationIntentDataTest {
     @Test
     fun fromJson_roundTripsFromDataJsonString() {
         val json = """
-            {"campaignId":"c","nodeId":"n","gamerTag":"1","cidPid":"a.b",
+            {"journeyId":"c","nodeId":"n","gamerTag":"1","cidPid":"a.b",
              "offers":"[{\"itemId\":\"x\",\"value\":5}]","deeplink":"app://x"}
         """.trimIndent()
 
         val intent = NotificationIntentData.fromJson(json)
 
-        assertEquals("c", intent.campaignId)
+        assertEquals("c", intent.journeyId)
         assertEquals("n", intent.nodeId)
         assertEquals("app://x", intent.deeplink)
         // value arrived as a JSON number; surfaced as its string form.
@@ -105,15 +105,15 @@ class NotificationIntentDataTest {
         // The rail writes the join key as `beam_outreach` (PushMessageRailService.WriteIntentData).
         val intent = NotificationIntentData.fromDataMap(
             mapOf(
-                "campaignId" to "c",
+                "journeyId" to "c",
                 "nodeId" to "n",
                 "beam_outreach" to "outreach-1",
-                "trackId" to "campaign:c:1:send"
+                "trackId" to "journey:c:1:send"
             )
         )
 
         assertEquals("outreach-1", intent.outreachId)
-        assertEquals("campaign:c:1:send", intent.trackId)
+        assertEquals("journey:c:1:send", intent.trackId)
     }
 
     @Test
@@ -122,7 +122,7 @@ class NotificationIntentDataTest {
         // is the field name rather than the push's wire key. Both must resolve or the echoed funnel
         // silently loses its attribution.
         val intent = NotificationIntentData.fromDataMap(
-            mapOf("campaignId" to "c", "nodeId" to "n", "outreachId" to "outreach-2")
+            mapOf("journeyId" to "c", "nodeId" to "n", "outreachId" to "outreach-2")
         )
 
         assertEquals("outreach-2", intent.outreachId)
@@ -131,7 +131,7 @@ class NotificationIntentDataTest {
     @Test
     fun fromDataMap_leavesTheStampNullWhenThePushCarriesNone() {
         val intent = NotificationIntentData.fromDataMap(
-            mapOf("campaignId" to "c", "nodeId" to "n", "beam_outreach" to "")
+            mapOf("journeyId" to "c", "nodeId" to "n", "beam_outreach" to "")
         )
 
         assertNull(intent.outreachId)
@@ -141,10 +141,10 @@ class NotificationIntentDataTest {
     @Test
     fun fromJson_roundTripsTheAttributionStamp() {
         val intent = NotificationIntentData.fromJson(
-            """{"campaignId":"c","nodeId":"n","outreachId":"o-1","trackId":"campaign:c:1:send"}"""
+            """{"journeyId":"c","nodeId":"n","outreachId":"o-1","trackId":"journey:c:1:send"}"""
         )
 
         assertEquals("o-1", intent.outreachId)
-        assertEquals("campaign:c:1:send", intent.trackId)
+        assertEquals("journey:c:1:send", intent.trackId)
     }
 }

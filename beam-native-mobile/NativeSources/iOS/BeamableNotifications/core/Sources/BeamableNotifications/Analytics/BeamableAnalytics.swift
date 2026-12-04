@@ -5,8 +5,8 @@ import Foundation
 ///
 /// Two routes, primary then fallback (identical body — see `postAnalyticsEventsStatus`):
 ///  - `/api/analytics/events` — the gateway endpoint. Publishes onto `analytics.events`, the bus the
-///    campaign event consumer subscribes to, so this is the only route whose Opened/Clicked
-///    can be counted in a campaign's funnel.
+///    journey event consumer subscribes to, so this is the only route whose Opened/Clicked
+///    can be counted in a journey's funnel.
 ///  - `/report/custom_batch/{cid}/{pid}/{gamerTag}` — the canonical report route shared with
 ///    Unity/CLI/Android. Feeds the warehouse only; used when the gateway endpoint is unavailable
 ///    (an older backend) so the event is still recorded rather than dropped.
@@ -21,12 +21,12 @@ public enum BeamableAnalytics {
     // MARK: CoreEvent JSON
 
     /// Build the params bag (`p`) for a single funnel event. Matches the cross-platform
-    /// contract: campaignId, nodeId, gamerTag, accountId, cidPid, optional offerData,
+    /// contract: journeyId, nodeId, gamerTag, accountId, cidPid, optional offerData,
     /// deeplink, funnelType. `funnelType` is the human-readable stage label (`Opened`), not the
     /// `beam_*` event name — it is a display dimension the Portal renders as its "Step" column.
     public static func makeParams(for event: FunnelEvent) -> [String: JSONValue] {
         var p: [String: JSONValue] = [
-            "campaignId": .string(event.campaignId),
+            "journeyId": .string(event.journeyId),
             "nodeId": .string(event.nodeId),
             "funnelType": .string(event.funnelType)
         ]
@@ -37,9 +37,9 @@ public enum BeamableAnalytics {
         if let v = event.cidPid { p["cidPid"] = .string(v) }
         if let v = event.deeplink { p["deeplink"] = .string(v) }
         // The push's attribution stamp, echoed verbatim. outreachId is the one that decides: the
-        // platform matches it against the send it parked for this recipient, and the campaign and
+        // platform matches it against the send it parked for this recipient, and the journey and
         // node coordinates come off that row. trackId rides along for BI. Omitted when the funnel
-        // wasn't triggered by a campaign push; the event is still recorded, just unattributed.
+        // wasn't triggered by a journey push; the event is still recorded, just unattributed.
         if let v = event.outreachId, !v.isEmpty { p["outreachId"] = .string(v) }
         if let v = event.trackId, !v.isEmpty { p["trackId"] = .string(v) }
         // Offers as a SINGLE flat column holding a stringified JSON array of offer objects
@@ -57,10 +57,10 @@ public enum BeamableAnalytics {
             })
             p["offerData"] = .string(jsonString(arr))
         }
-        // Free-form campaign metadata, carried verbatim as a stringified JSON object (same flat-
+        // Free-form journey metadata, carried verbatim as a stringified JSON object (same flat-
         // column rule as offerData). Present on every stage when the push carried it.
-        if let cd = event.campaignData, !cd.isEmpty {
-            p["campaignData"] = .string(jsonString(.object(cd)))
+        if let cd = event.journeyData, !cd.isEmpty {
+            p["journeyData"] = .string(jsonString(.object(cd)))
         }
         return p
     }
@@ -68,7 +68,7 @@ public enum BeamableAnalytics {
     /// One Beamable `CoreEvent`: `{"op":"g.core","e":<beam_* stage>,"p":{...}}`.
     ///
     /// No `c` (category): the platform no longer reads it. What keeps a stage from being mistaken
-    /// for an authored game event is the reserved `beam_` name itself, which no campaign may author.
+    /// for an authored game event is the reserved `beam_` name itself, which no journey may author.
     public static func makeCoreEvent(for event: FunnelEvent) -> JSONValue {
         .object([
             "op": .string("g.core"),
@@ -90,20 +90,20 @@ public enum BeamableAnalytics {
         return s
     }
 
-    // MARK: Build a FunnelEvent from campaign intent + a chosen offer
+    // MARK: Build a FunnelEvent from journey intent + a chosen offer
 
-    /// Compose a `FunnelEvent` from the campaign intent data of a notification. When `offer` is
+    /// Compose a `FunnelEvent` from the journey intent data of a notification. When `offer` is
     /// explicitly passed (Clicked via `trackOfferClicked`) only that single offer is attached;
     /// stage events (Sent/Delivered/Opened) carry every offer the push held (`intent.offers`). The
-    /// free-form `campaignData` is carried on every stage. Returns nil if the intent isn't a
-    /// tracked campaign — caller can rely on that to gate emission.
+    /// free-form `journeyData` is carried on every stage. Returns nil if the intent isn't a
+    /// tracked journey — caller can rely on that to gate emission.
     public static func makeEvent(_ type: FunnelType,
-                                 intent: CampaignIntentData,
+                                 intent: JourneyIntentData,
                                  offer: NotificationOffer? = nil) -> FunnelEvent? {
-        guard intent.isTrackedCampaign,
-              let campaignId = intent.campaignId, let nodeId = intent.nodeId else { return nil }
+        guard intent.isTrackedJourney,
+              let journeyId = intent.journeyId, let nodeId = intent.nodeId else { return nil }
         return FunnelEvent(funnelType: type.label,
-                           campaignId: campaignId,
+                           journeyId: journeyId,
                            nodeId: nodeId,
                            gamerTag: intent.gamerTag,
                            accountId: intent.accountId,
@@ -112,7 +112,7 @@ public enum BeamableAnalytics {
                            outreachId: intent.outreachId,
                            trackId: intent.trackId,
                            offers: offer.map { [$0] } ?? intent.offers,
-                           campaignData: intent.campaignData)
+                           journeyData: intent.journeyData)
     }
 
     // MARK: Result reporting
@@ -179,7 +179,7 @@ public enum BeamableAnalytics {
 
         // The gateway route is missing/unroutable (e.g. an older backend): fall back to the canonical
         // report route rather than drop the event — it still reaches the warehouse, it just cannot
-        // reach a campaign. Auth failures are NOT retried here; the token was already proven above.
+        // reach a journey. Auth failures are NOT retried here; the token was already proven above.
         func doFallbackPost(token: String, primaryStatus: Int) {
             postFunnelStatus(events: [event], host: host, cidPid: cidPid, gamerTag: gamerTag,
                              accessToken: token, session: session) { status in
@@ -298,8 +298,8 @@ public enum BeamableAnalytics {
 
     /// Fire the funnel POST at the gateway's analytics endpoint — the PRIMARY route.
     ///
-    /// It publishes onto the `analytics.events` bus the campaign event consumer subscribes to, which
-    /// makes it the only device path that can reach a campaign: `/report/custom_batch` publishes to
+    /// It publishes onto the `analytics.events` bus the journey event consumer subscribes to, which
+    /// makes it the only device path that can reach a journey: `/report/custom_batch` publishes to
     /// `platform_metric_reports.general`, which feeds the warehouse loader and is never republished
     /// onto `analytics.events`. Mirrors Android's `BeamableAnalytics.primaryUrl`.
     ///
@@ -313,7 +313,7 @@ public enum BeamableAnalytics {
                                                  completion: @escaping (Int) -> Void) {
         // The player id comes from the token claim here, not the URL, so no gamerTag path segment.
         // The `/api` prefix is required: the bare `/analytics/events` 404s on the gateway, which
-        // drops the event into the warehouse-only fallback and out of every campaign funnel.
+        // drops the event into the warehouse-only fallback and out of every journey funnel.
         post(events: events, path: "/api/analytics/events", host: host, cidPid: cidPid,
              accessToken: accessToken, session: session, completion: completion)
     }

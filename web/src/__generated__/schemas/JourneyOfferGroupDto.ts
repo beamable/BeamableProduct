@@ -1,0 +1,13 @@
+/**
+ * ⚠️ THIS FILE IS AUTO-GENERATED. DO NOT EDIT MANUALLY.
+ * All manual edits will be lost when this file is regenerated.
+ */
+
+import type { JourneyOfferGroupMode } from './enums/JourneyOfferGroupMode';
+
+export type JourneyOfferGroupDto = { 
+  id?: string; 
+  label?: string | null; 
+  memberEntryIds?: string[]; 
+  mode?: JourneyOfferGroupMode; 
+};

@@ -33,7 +33,7 @@ namespace Beamable.Notifications
         private static bool _initialized;
 
         /// <summary>
-        /// When true (the default), <see cref="Initialize"/> auto-wires the closed-app campaign funnel
+        /// When true (the default), <see cref="Initialize"/> auto-wires the closed-app journey funnel
         /// auth to the default <see cref="BeamContext"/>: the player's token is pushed to the native
         /// layer on context-ready / login / token-refresh and cleared on logout, so game code never has
         /// to call <see cref="ConfigureAuthFromContext()"/> itself. Set to <c>false</c> before calling
@@ -173,10 +173,10 @@ namespace Beamable.Notifications
 #endif
         }
 
-        // MARK: Auth credentials (closed-app campaign funnel)
+        // MARK: Auth credentials (closed-app journey funnel)
 
         /// <summary>
-        /// Push the player's auth credentials to the native layer so the native push/campaign
+        /// Push the player's auth credentials to the native layer so the native push/journey
         /// pipeline can attribute conversions while the app is closed/backgrounded. Field names are
         /// sent as the canonical camelCase contract both natives expect (<c>accessToken</c>,
         /// <c>refreshToken</c>, <c>accessTokenExpiresAt</c>, <c>cid</c>, <c>pid</c>, <c>host</c>).
@@ -341,57 +341,57 @@ namespace Beamable.Notifications
         private const string OfferCategory = "notification";
 
         /// <summary>
-        /// Record that the player clicked an offer that came from a campaign notification.
+        /// Record that the player clicked an offer that came from a journey notification.
         /// Emits a <c>beam_clicked</c> funnel <see cref="CoreEvent"/> via the player's Beamable
-        /// analytics service. <paramref name="campaign"/> carries the context that arrived in the
-        /// notification's intent data (see <see cref="NotificationData.CampaignIntent"/>) so the
+        /// analytics service. <paramref name="journey"/> carries the context that arrived in the
+        /// notification's intent data (see <see cref="NotificationData.JourneyIntent"/>) so the
         /// click attributes back to the originating notification — the platform matches it on the
-        /// push's <c>OutreachId</c>. No-op when the campaign is not tracked (missing campaignId/nodeId).
+        /// push's <c>OutreachId</c>. No-op when the journey is not tracked (missing journeyId/nodeId).
         /// There is deliberately no conversion counterpart: the platform concludes a conversion when
-        /// the player meets a campaign objective, and ignores any a device reports.
+        /// the player meets a journey objective, and ignores any a device reports.
         /// </summary>
-        /// <param name="campaign">The campaign intent data the notification carried.</param>
+        /// <param name="journey">The journey intent data the notification carried.</param>
         /// <param name="offer">The single offer that was clicked (optional).</param>
-        public static void TrackOfferClicked(NotificationIntentData campaign, Offer offer = null) =>
-            TrackOfferFunnel(ClickedStage, ClickedLabel, campaign, offer);
+        public static void TrackOfferClicked(NotificationIntentData journey, Offer offer = null) =>
+            TrackOfferFunnel(ClickedStage, ClickedLabel, journey, offer);
 
         /// <summary>
-        /// Convenience overload taking the raw campaign/node ids plus the optional offer, for callers
+        /// Convenience overload taking the raw journey/node ids plus the optional offer, for callers
         /// that only kept the ids from the originating notification.
         /// </summary>
-        public static void TrackOfferClicked(string campaignId, string nodeId, Offer offer = null) =>
-            TrackOfferFunnel(ClickedStage, ClickedLabel, BuildIntent(campaignId, nodeId), offer);
+        public static void TrackOfferClicked(string journeyId, string nodeId, Offer offer = null) =>
+            TrackOfferFunnel(ClickedStage, ClickedLabel, BuildIntent(journeyId, nodeId), offer);
 
-        private static NotificationIntentData BuildIntent(string campaignId, string nodeId) =>
-            new NotificationIntentData { CampaignId = campaignId, NodeId = nodeId };
+        private static NotificationIntentData BuildIntent(string journeyId, string nodeId) =>
+            new NotificationIntentData { JourneyId = journeyId, NodeId = nodeId };
 
         // Builds the funnel CoreEvent and sends it through the player's analytics service.
         // `stage` is the event name the platform watches; `funnelType` is the readable label it carries.
-        private static void TrackOfferFunnel(string stage, string funnelType, NotificationIntentData campaign, Offer offer)
+        private static void TrackOfferFunnel(string stage, string funnelType, NotificationIntentData journey, Offer offer)
         {
-            if (campaign == null || !campaign.IsTrackedCampaign)
+            if (journey == null || !journey.IsTrackedJourney)
             {
                 Debug.LogWarning("[BeamableNotifications] TrackOffer" + funnelType +
-                                 " ignored: intent data is not a tracked campaign (campaignId + nodeId required).");
+                                 " ignored: intent data is not a tracked journey (journeyId + nodeId required).");
                 return;
             }
 
             // Single offer relevant to this event: the explicit one, else the first carried.
             Offer effectiveOffer = offer;
-            if (effectiveOffer == null && campaign.Offers != null && campaign.Offers.Count > 0)
-                effectiveOffer = campaign.Offers[0];
+            if (effectiveOffer == null && journey.Offers != null && journey.Offers.Count > 0)
+                effectiveOffer = journey.Offers[0];
 
             var p = new Dictionary<string, object>();
-            if (campaign.CampaignId != null) p["campaignId"] = campaign.CampaignId;
-            if (campaign.NodeId != null) p["nodeId"] = campaign.NodeId;
-            if (campaign.GamerTag != null) p["gamerTag"] = campaign.GamerTag;
-            if (campaign.AccountId != null) p["accountId"] = campaign.AccountId;
-            if (campaign.CidPid != null) p["cidPid"] = campaign.CidPid;
+            if (journey.JourneyId != null) p["journeyId"] = journey.JourneyId;
+            if (journey.NodeId != null) p["nodeId"] = journey.NodeId;
+            if (journey.GamerTag != null) p["gamerTag"] = journey.GamerTag;
+            if (journey.AccountId != null) p["accountId"] = journey.AccountId;
+            if (journey.CidPid != null) p["cidPid"] = journey.CidPid;
             if (effectiveOffer != null) p["offerData"] = JsonSerializable.Serialize(effectiveOffer);
-            if (campaign.Deeplink != null) p["deeplink"] = campaign.Deeplink;
+            if (journey.Deeplink != null) p["deeplink"] = journey.Deeplink;
             // Echo the message-rail per-recipient join key so the funnel attributes back to the exact
             // recipient the notification was delivered to (matches the backend funnel's outreachId key).
-            if (campaign.OutreachId != null) p["outreachId"] = campaign.OutreachId;
+            if (journey.OutreachId != null) p["outreachId"] = journey.OutreachId;
             p["funnelType"] = funnelType;
 
             try

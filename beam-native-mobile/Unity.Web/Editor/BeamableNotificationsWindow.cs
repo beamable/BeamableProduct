@@ -20,14 +20,14 @@ public class BeamableNotificationsWindow : EditorWindow
     // The canonical intent-data schema fields, shown read-only as a contract reference.
     private static readonly string[] IntentSchemaFields =
     {
-        "campaignId  (string)   — campaign identifier (enables funnel tracking with nodeId)",
-        "nodeId      (string)   — campaign node identifier",
+        "journeyId  (string)   — journey identifier (enables funnel tracking with nodeId)",
+        "nodeId      (string)   — journey node identifier",
         "gamerTag    (string)   — Beamable dbid",
         "accountId   (string)   — Beamable account id",
         "cidPid      (string)   — \"<cid>.<pid>\" realm scope",
         "deeplink    (string)   — raw deeplink (schema-less, passed through verbatim)",
         "offers[]    (array)    — { itemId, value, customData{} }  (stringified on the wire)",
-        "campaignData(object)   — free-form object (stringified on the wire)",
+        "journeyData(object)   — free-form object (stringified on the wire)",
     };
 
     private List<BeamableAndroidSetup.CheckResult> _results;
@@ -116,7 +116,7 @@ public class BeamableNotificationsWindow : EditorWindow
             EditorGUILayout.LabelField("Notification intent-data schema — shared contract",
                 EditorStyles.boldLabel);
             EditorGUILayout.LabelField(
-                "Carried in the FCM data / APNs userInfo payload; parsed into NotificationData.CampaignIntent.",
+                "Carried in the FCM data / APNs userInfo payload; parsed into NotificationData.JourneyIntent.",
                 EditorStyles.wordWrappedMiniLabel);
             foreach (var field in IntentSchemaFields)
                 EditorGUILayout.LabelField("• " + field, EditorStyles.miniLabel);

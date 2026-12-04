@@ -74,7 +74,7 @@ public class OfferFederationTests
 	{
 		var args = Bind("GrantOffers", @"{""grants"":[
 			{""grantId"":""g1"",""playerId"":""1"",""offerId"":""offer.a"",""expiresAtUnixSeconds"":1700000000,
-			 ""metadata"":{""beam_campaign"":""c1"",""offer_x"":""y""}},
+			 ""metadata"":{""beam_journey"":""c1"",""offer_x"":""y""}},
 			{""grantId"":""g2"",""playerId"":""2"",""offerId"":""offer.b"",""expiresAtUnixSeconds"":1700000001}
 		]}");
 
@@ -82,7 +82,7 @@ public class OfferFederationTests
 		Assert.That(grants.Select(g => g.grantId), Is.EqualTo(new[] { "g1", "g2" }));
 		Assert.That(grants.Select(g => g.playerId), Is.EqualTo(new[] { "1", "2" }));
 		Assert.That(grants[0].expiresAtUnixSeconds, Is.EqualTo(1700000000));
-		Assert.That(grants[0].metadata[OfferContract.MetadataCampaign], Is.EqualTo("c1"));
+		Assert.That(grants[0].metadata[OfferContract.MetadataJourney], Is.EqualTo("c1"));
 		Assert.That(grants[0].metadata["offer_x"], Is.EqualTo("y"));
 	}
 
