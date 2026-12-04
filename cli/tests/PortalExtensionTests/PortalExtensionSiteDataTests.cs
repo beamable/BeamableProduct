@@ -46,7 +46,7 @@ public class PortalExtensionSiteDataTests
 	[TestCase(null)]
 	public void DeclarationChecks_AnyPresentation_PassesThrough(string presentation)
 	{
-		var properties = Package(new PortalExtensionSiteDeclaration { Id = "campaign-node", Presentation = presentation });
+		var properties = Package(new PortalExtensionSiteDeclaration { Id = "journey-node", Presentation = presentation });
 
 		Assert.That(PortalExtensionSiteDeclarationChecks.GetErrors(properties), Is.Empty);
 	}
@@ -74,7 +74,7 @@ public class PortalExtensionSiteDataTests
 		File.WriteAllText(path, @"{ ""name"": ""node-editor"", ""beamable"": {
 			""portalExtension"": true,
 			""sites"": [ {
-				""id"": ""campaign-node"", ""presentation"": ""host"",
+				""id"": ""journey-node"", ""presentation"": ""host"",
 				""definitions"": { ""config"": { ""type"": ""object"" } },
 				""static"": { ""type"": ""object"", ""required"": [ ""title"" ], ""properties"": { ""title"": { ""type"": ""string"" } } },
 				""input"": { ""oneOf"": [ { ""$ref"": ""#/definitions/config"" } ] },

@@ -7,7 +7,7 @@ import org.json.JSONArray
  *
  * The console's `actions` style sends the buttons it authored in the push itself, as `buttons`: a JSON
  * array of `{id, title, role}` (a JSON *string* on the wire, since the FCM data map is string→string).
- * Rendering them here is what lets a campaign author's own labels ("Claim" / "No thanks") reach the
+ * Rendering them here is what lets a journey author's own labels ("Claim" / "No thanks") reach the
  * device, instead of whatever button set the app happened to register under a category id.
  *
  * Android needs none of iOS's category machinery for this: [NotificationBuilder] constructs the

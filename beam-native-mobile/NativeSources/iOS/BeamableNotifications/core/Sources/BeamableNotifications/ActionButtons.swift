@@ -40,7 +40,7 @@ public enum BeamActionButtons {
     /// The rail stringifies every non-scalar (`extra` is a `Dictionary<string,string>`, and FCM data
     /// values must be strings), so over the wire this is a JSON **string**. A locally-scheduled
     /// notification or a hand-written `simctl push` payload can carry a real array instead — accept
-    /// both, exactly like `JSONValue.bmnDecodeStringified` does for `offers` / `campaignData`.
+    /// both, exactly like `JSONValue.bmnDecodeStringified` does for `offers` / `journeyData`.
     /// Anything else, or malformed JSON, yields `[]` so the caller falls back rather than failing.
     public static func parse(_ raw: Any?) -> [BeamActionButton] {
         guard let raw = raw else { return [] }

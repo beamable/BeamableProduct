@@ -44,7 +44,7 @@ namespace Beamable.Notifications
     // UnityNotifications facade depend on them) and the shared intent-data contract.
 
     /// <summary>
-    /// Player auth credentials pushed to the native layers so the closed-app campaign funnel can
+    /// Player auth credentials pushed to the native layers so the closed-app journey funnel can
     /// attribute conversions. Field names are the canonical camelCase wire contract the iOS C ABI
     /// (<c>bmn_configureAuth</c>) and the Android <c>UnityNotifications.configureAuth</c> facade
     /// both expect. <c>AccessTokenExpiresAt</c> is an absolute epoch time in MILLISECONDS.
@@ -399,7 +399,7 @@ namespace Beamable.Notifications
     }
 
     /// <summary>
-    /// A single offer carried by a campaign notification (<c>offers[]</c>). <c>CustomData</c>
+    /// A single offer carried by a journey notification (<c>offers[]</c>). <c>CustomData</c>
     /// is free-form (the spec's generic <c>T</c>): it travels as an opaque JSON object and is only
     /// typed at the SDK layer. <c>Value</c> is <c>string|number</c> on the wire (matches Android
     /// <c>NotificationOffer.rawValue</c>), so it is held as an <c>object</c> (a boxed string,
@@ -436,15 +436,15 @@ namespace Beamable.Notifications
 
     /// <summary>
     /// The canonical notification intent-data schema, as parsed out of a notification's
-    /// <c>userInfo</c>. Scalar fields are plain strings; <c>Offers</c> and <c>CampaignData</c> arrive
+    /// <c>userInfo</c>. Scalar fields are plain strings; <c>Offers</c> and <c>JourneyData</c> arrive
     /// stringified on the wire (Decision Q3) and are parsed into typed objects here — this is the
     /// "typed at the engine/SDK layer" generic boundary. Field names match the shared iOS/Android
-    /// contract verbatim. A notification is only part of a tracked campaign when both
-    /// <c>CampaignId</c> and <c>NodeId</c> are present.
+    /// contract verbatim. A notification is only part of a tracked journey when both
+    /// <c>JourneyId</c> and <c>NodeId</c> are present.
     /// </summary>
     public class NotificationIntentData : JsonSerializable.ISerializable
     {
-        public string CampaignId;
+        public string JourneyId;
         public string NodeId;
         public string GamerTag;
         public string AccountId;
@@ -452,7 +452,7 @@ namespace Beamable.Notifications
         public string CidPid;
         public string Deeplink;
         public List<Offer> Offers;
-        public Dictionary<string, object> CampaignData;
+        public Dictionary<string, object> JourneyData;
         /// <summary>
         /// The per-recipient message-rail join key the federation embedded under the
         /// <c>beam_outreach</c> key (Beamable.Common <c>MessageRailContract.OutreachKey</c>). Echoed on
@@ -460,15 +460,15 @@ namespace Beamable.Notifications
         /// </summary>
         public string OutreachId;
 
-        /// <summary>True when this notification belongs to a tracked campaign.</summary>
-        public bool IsTrackedCampaign =>
-            !string.IsNullOrEmpty(CampaignId) && !string.IsNullOrEmpty(NodeId);
+        /// <summary>True when this notification belongs to a tracked journey.</summary>
+        public bool IsTrackedJourney =>
+            !string.IsNullOrEmpty(JourneyId) && !string.IsNullOrEmpty(NodeId);
 
         public void Serialize(JsonSerializable.IStreamSerializer s)
         {
             if (s.isSaving)
             {
-                if (CampaignId != null) s.Serialize("campaignId", ref CampaignId);
+                if (JourneyId != null) s.Serialize("journeyId", ref JourneyId);
                 if (NodeId != null) s.Serialize("nodeId", ref NodeId);
                 if (GamerTag != null) s.Serialize("gamerTag", ref GamerTag);
                 if (AccountId != null) s.Serialize("accountId", ref AccountId);
@@ -476,11 +476,11 @@ namespace Beamable.Notifications
                 if (Deeplink != null) s.Serialize("deeplink", ref Deeplink);
                 if (OutreachId != null) s.Serialize("beam_outreach", ref OutreachId);
                 if (Offers != null) s.SerializeList("offers", ref Offers);
-                if (CampaignData != null) LocalRequest.SerializeFreeFormDict(s, "campaignData", ref CampaignData);
+                if (JourneyData != null) LocalRequest.SerializeFreeFormDict(s, "journeyData", ref JourneyData);
             }
             else
             {
-                s.Serialize("campaignId", ref CampaignId);
+                s.Serialize("journeyId", ref JourneyId);
                 s.Serialize("nodeId", ref NodeId);
                 s.Serialize("gamerTag", ref GamerTag);
                 s.Serialize("accountId", ref AccountId);
@@ -488,13 +488,13 @@ namespace Beamable.Notifications
                 s.Serialize("deeplink", ref Deeplink);
                 s.Serialize("beam_outreach", ref OutreachId);
                 s.SerializeList("offers", ref Offers);
-                LocalRequest.SerializeFreeFormDict(s, "campaignData", ref CampaignData);
+                LocalRequest.SerializeFreeFormDict(s, "journeyData", ref JourneyData);
             }
         }
 
         /// <summary>
         /// Parse the intent-data schema out of a notification's free-form <c>userInfo</c>.
-        /// Scalars are read directly; <c>offers</c>/<c>campaignData</c> are accepted both as
+        /// Scalars are read directly; <c>offers</c>/<c>journeyData</c> are accepted both as
         /// JSON-encoded strings (the canonical wire form per Decision Q3) and — defensively — as
         /// already-decoded objects, since locally-scheduled notifications may carry real nested values.
         /// </summary>
@@ -503,7 +503,7 @@ namespace Beamable.Notifications
             var intent = new NotificationIntentData();
             if (userInfo == null) return intent;
 
-            intent.CampaignId = AsString(userInfo, "campaignId");
+            intent.JourneyId = AsString(userInfo, "journeyId");
             intent.NodeId = AsString(userInfo, "nodeId");
             intent.GamerTag = AsString(userInfo, "gamerTag");
             intent.AccountId = AsString(userInfo, "accountId");
@@ -515,8 +515,8 @@ namespace Beamable.Notifications
             if (userInfo.TryGetValue("offers", out var offersRaw) && offersRaw != null)
                 intent.Offers = ParseOffers(offersRaw);
 
-            if (userInfo.TryGetValue("campaignData", out var dataRaw) && dataRaw != null)
-                intent.CampaignData = ParseObject(dataRaw);
+            if (userInfo.TryGetValue("journeyData", out var dataRaw) && dataRaw != null)
+                intent.JourneyData = ParseObject(dataRaw);
 
             return intent;
         }
@@ -619,12 +619,12 @@ namespace Beamable.Notifications
         }
 
         /// <summary>
-        /// The campaign intent-data view of this notification, parsed from <see cref="UserInfo"/>
+        /// The journey intent-data view of this notification, parsed from <see cref="UserInfo"/>
         /// (additive — does not alter the existing wire shape). Use this to attribute in-app
-        /// offer clicks/conversions back to the originating campaign. Falls back to
+        /// offer clicks/conversions back to the originating journey. Falls back to
         /// <see cref="DeepLink"/> when <c>userInfo</c> carries no deeplink key.
         /// </summary>
-        public NotificationIntentData CampaignIntent
+        public NotificationIntentData JourneyIntent
         {
             get
             {

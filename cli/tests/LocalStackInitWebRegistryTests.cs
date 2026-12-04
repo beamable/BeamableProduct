@@ -117,14 +117,14 @@ public class LocalStackInitWebRegistryTests : CLITest
 	{
 		SetupAndLoad();
 
-		Run("local", "setup", "--quiet", "--add-step", "seed: campaigns", "--step-command", "node",
+		Run("local", "setup", "--quiet", "--add-step", "seed: journeys", "--step-command", "node",
 			"--step-args", "scripts/seed.mjs --org ${SeedOrg}", "--step-dir", "${PortalPath}", "--step-once",
 			"--step-env", "MODE=fast", "--step-tags", "portal", "--step-after", "portal frontend");
 
 		var names = LocalStackConfigIO.Load(SettingsPath).steps.Select(s => s.name).ToList();
-		Assert.That(names.IndexOf("seed: campaigns"), Is.EqualTo(names.IndexOf("portal frontend") + 1));
+		Assert.That(names.IndexOf("seed: journeys"), Is.EqualTo(names.IndexOf("portal frontend") + 1));
 
-		var step = Step("seed: campaigns");
+		var step = Step("seed: journeys");
 		Assert.That(step.custom, Is.True);
 		Assert.That(step.tags, Is.EqualTo(new[] { "custom", "portal" }));
 		Assert.That(step.command, Is.EqualTo("node"));

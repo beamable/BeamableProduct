@@ -29,7 +29,7 @@ public static class LocalStackProcess
 		"java.exe", "javaw.exe", "node.exe", "dotnet.exe",
 		// The six BeamableAPI .NET hosts the manifest launches as their own apphosts. Each is unambiguous
 		// on its own, unlike dotnet.exe/node.exe; omitting one hides it from `ps` and from the orphan sweep.
-		"BeamableGateway.exe", "BeamableMessageRailRuntime.exe", "BeamableCampaignRuntime.exe",
+		"BeamableGateway.exe", "BeamableMessageRailRuntime.exe", "BeamableJourneyRuntime.exe",
 		"BeamableSegmentationRuntime.exe", "BeamableAnalyticsLoader.exe", "BeamableBundleRuntime.exe"
 	};
 

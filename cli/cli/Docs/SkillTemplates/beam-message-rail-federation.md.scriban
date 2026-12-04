@@ -1,16 +1,16 @@
 ---
 name: beam-message-rail-federation
-description: Build a message rail — a microservice implementing IFederatedMessageRail that delivers a campaign's push, email, or in-game messages and reports a per-recipient funnel result.
+description: Build a message rail — a microservice implementing IFederatedMessageRail that delivers a journey's push, email, or in-game messages and reports a per-recipient funnel result.
 ---
 
 # Message Rail Federation
 
-> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Campaign side: `beam-campaign-api`.
+> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Journey side: `beam-journey-api`.
 
 ## High-Level Architecture
 
 ```
-Campaign Send node ──▶ Message Rail runtime: stage → coalesce → page by maxBatchSize
+Journey Send node ──▶ Message Rail runtime: stage → coalesce → page by maxBatchSize
                                        │
                                        ▼  SendMessageBatch(recipients, payload)
                          customer rail microservice ──▶ provider (APNs / ESP / mailbox)
@@ -19,10 +19,10 @@ Campaign Send node ──▶ Message Rail runtime: stage → coalesce → page b
                        Message Rail runtime: reconcile → retry retriable / stop terminal
                                        │
                                        ▼
-                       funnel stages (Sent, Delivered, Retry…) ──▶ campaign funnel
+                       funnel stages (Sent, Delivered, Retry…) ──▶ journey funnel
 Player opens/clicks ──(beam_outreach / openTrackingUrl)──▶ analytics ──▶ Opened / Clicked
 
-Campaign publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVALID / UNKNOWN
+Journey publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVALID / UNKNOWN
 ```
 
 ## Code Mapping
@@ -45,11 +45,11 @@ Campaign publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVAL
 
 ## Business Goals Constraints
 
-- A rail is the last mile of campaign outreach. Beamable ships no rail; every rail is a customer microservice, so studios choose their own provider and keep their own credentials.
+- A rail is the last mile of journey outreach. Beamable ships no rail; every rail is a customer microservice, so studios choose their own provider and keep their own credentials.
 - The rail owns only **provider I/O** and **truthful per-recipient reporting**. Batching, retries, back-off, dedup and funnel counting are the platform's, driven by that report.
 - The federation id names the **channel** (`push`, `email`, `sms`), not the vendor: producers target the id, so swapping providers must not change it.
-- Publish-time preflight exists so a campaign cannot launch onto a rail missing credentials.
-- Attribution (`outreachId`, `openTrackingUrl`) is how Opened/Clicked join back to a recipient and campaign node.
+- Publish-time preflight exists so a journey cannot launch onto a rail missing credentials.
+- Attribution (`outreachId`, `openTrackingUrl`) is how Opened/Clicked join back to a recipient and journey node.
 
 ## Performance Constraints
 

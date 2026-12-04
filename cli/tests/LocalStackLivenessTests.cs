@@ -166,7 +166,7 @@ public class LocalStackLivenessTests
 		var stackImages = new[]
 		{
 			"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
-			"BeamableGateway", "BeamableMessageRailRuntime", "BeamableCampaignRuntime",
+			"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
 			"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
 		};
 		if (stackImages.Contains(current, StringComparer.OrdinalIgnoreCase))

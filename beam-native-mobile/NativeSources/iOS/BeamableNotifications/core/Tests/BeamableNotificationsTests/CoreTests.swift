@@ -142,47 +142,47 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(config.loadAuthConfig()?.accessTokenExpiresAt, 9_000_000)
     }
 
-    // MARK: Campaign intent-data schema
+    // MARK: Journey intent-data schema
 
-    func testCampaignIntentParsesStringifiedOffersAndCampaignData() {
+    func testJourneyIntentParsesStringifiedOffersAndJourneyData() {
         let offersJSON = #"[{"itemId":"gold_pack","value":"5","customData":{"tier":"gold"}}]"#
         let info: [String: JSONValue] = [
-            "campaignId": .string("camp-1"),
+            "journeyId": .string("camp-1"),
             "nodeId": .string("node-1"),
             "gamerTag": .string("123"),
             "accountId": .string("acct-1"),
             "cidPid": .string("CID.PID"),
             "deeplink": .string("game://store"),
             "offers": .string(offersJSON),
-            "campaignData": .string(#"{"theme":"summer"}"#)
+            "journeyData": .string(#"{"theme":"summer"}"#)
         ]
-        let intent = info.bmnCampaignIntent
-        XCTAssertEqual(intent.campaignId, "camp-1")
+        let intent = info.bmnJourneyIntent
+        XCTAssertEqual(intent.journeyId, "camp-1")
         XCTAssertEqual(intent.nodeId, "node-1")
         XCTAssertEqual(intent.cidPid, "CID.PID")
         XCTAssertEqual(intent.deeplink, "game://store")
-        XCTAssertTrue(intent.isTrackedCampaign)
+        XCTAssertTrue(intent.isTrackedJourney)
         XCTAssertTrue(intent.canEmitFunnel)
         XCTAssertEqual(intent.offers?.count, 1)
         XCTAssertEqual(intent.offers?.first?.itemId, "gold_pack")
         XCTAssertEqual(intent.offers?.first?.value, .string("5"))
         XCTAssertEqual(intent.offers?.first?.customData?["tier"]?.stringValue, "gold")
-        XCTAssertEqual(intent.campaignData?["theme"]?.stringValue, "summer")
+        XCTAssertEqual(intent.journeyData?["theme"]?.stringValue, "summer")
         XCTAssertEqual(intent.cidAndPid?.cid, "CID")
         XCTAssertEqual(intent.cidAndPid?.pid, "PID")
     }
 
-    func testCampaignIntentNotTrackedWhenFieldsMissing() {
-        let info: [String: JSONValue] = ["campaignId": .string("c")] // no nodeId
-        XCTAssertFalse(info.bmnCampaignIntent.isTrackedCampaign)
-        XCTAssertFalse(info.bmnCampaignIntent.canEmitFunnel)
+    func testJourneyIntentNotTrackedWhenFieldsMissing() {
+        let info: [String: JSONValue] = ["journeyId": .string("c")] // no nodeId
+        XCTAssertFalse(info.bmnJourneyIntent.isTrackedJourney)
+        XCTAssertFalse(info.bmnJourneyIntent.canEmitFunnel)
     }
 
     func testNotificationDataCodableStaysAdditive() {
-        // A non-campaign notification must not gain campaign keys in its JSON.
+        // A non-journey notification must not gain journey keys in its JSON.
         let note = NotificationData(id: "n1", title: "T", userInfo: ["deepLink": .string("a://b")])
         let json = JSON.encode(note)
-        XCTAssertFalse(json.contains("campaignId"))
+        XCTAssertFalse(json.contains("journeyId"))
         XCTAssertFalse(json.contains("offers"))
         // And it round-trips.
         XCTAssertEqual(JSON.decode(NotificationData.self, from: json), note)
@@ -192,7 +192,7 @@ final class CoreTests: XCTestCase {
 
     func testCoreEventShapeMatchesContract() {
         let event = FunnelEvent(funnelType: FunnelType.delivered.label,
-                                campaignId: "camp-1", nodeId: "node-1",
+                                journeyId: "camp-1", nodeId: "node-1",
                                 gamerTag: "123", accountId: "acct-1", cidPid: "CID.PID",
                                 deeplink: "game://x",
                                 offers: [NotificationOffer(itemId: "gold", value: .number(5))],
@@ -205,7 +205,7 @@ final class CoreTests: XCTestCase {
         // No category: the platform stopped reading it, and the reserved name does its job.
         XCTAssertNil(core["c"])
         let p = core["p"]
-        XCTAssertEqual(p?["campaignId"]?.stringValue, "camp-1")
+        XCTAssertEqual(p?["journeyId"]?.stringValue, "camp-1")
         XCTAssertEqual(p?["nodeId"]?.stringValue, "node-1")
         XCTAssertEqual(p?["gamerTag"]?.stringValue, "123")
         XCTAssertEqual(p?["cidPid"]?.stringValue, "CID.PID")
@@ -223,7 +223,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testFunnelTypeWireNamesAreReserved() {
-        // Pinned against the platform's CampaignFunnelStages / RailFunnelStages. A drift here is
+        // Pinned against the platform's JourneyFunnelStages / RailFunnelStages. A drift here is
         // silent: the event is accepted and never counted.
         XCTAssertEqual(FunnelType.sent.rawValue, "beam_sent")
         XCTAssertEqual(FunnelType.delivered.rawValue, "beam_delivered")
@@ -243,21 +243,21 @@ final class CoreTests: XCTestCase {
     func testReplayedLegacyEventGoesOutUnderTheBeamName() {
         // An event persisted for replay by an older build stored only the label. It must still be
         // POSTed under the name the platform watches, not the label.
-        let legacy = FunnelEvent(funnelType: "Clicked", campaignId: "c", nodeId: "n", timestamp: 0)
+        let legacy = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n", timestamp: 0)
         let core = BeamableAnalytics.makeCoreEvent(for: legacy)
         XCTAssertEqual(core["e"]?.stringValue, "beam_clicked")
         XCTAssertEqual(core["p"]?["funnelType"]?.stringValue, "Clicked")
     }
 
-    func testMakeEventReturnsNilForUntrackedCampaign() {
-        let intent = CampaignIntentData(campaignId: "c") // missing nodeId
+    func testMakeEventReturnsNilForUntrackedJourney() {
+        let intent = JourneyIntentData(journeyId: "c") // missing nodeId
         XCTAssertNil(BeamableAnalytics.makeEvent(.delivered, intent: intent))
     }
 
     func testMakeEventCarriesOffersForStagesAndSingleOfferForActions() {
         // Stage events (Received/Opened) carry every offer the push held, so the funnel rows are
         // consistent with the rail's `beam_sent` event.
-        let intent = CampaignIntentData(campaignId: "c", nodeId: "n", gamerTag: "1",
+        let intent = JourneyIntentData(journeyId: "c", nodeId: "n", gamerTag: "1",
                                         cidPid: "CID.PID",
                                         offers: [NotificationOffer(itemId: "gold"),
                                                  NotificationOffer(itemId: "gem")])
@@ -273,13 +273,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(clicked?.offers?.first?.itemId, "silver", "Explicit offer wins over carried")
     }
 
-    func testMakeParamsEmitsOfferArrayAndCampaignData() {
-        let event = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+    func testMakeParamsEmitsOfferArrayAndJourneyData() {
+        let event = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                                 gamerTag: "g", cidPid: "CID.PID",
                                 offers: [NotificationOffer(itemId: "gold", value: .number(5),
                                                            customData: ["k": .string("v")]),
                                          NotificationOffer(itemId: "gem")],
-                                campaignData: ["season": .string("summer")],
+                                journeyData: ["season": .string("summer")],
                                 timestamp: 0)
         let p = BeamableAnalytics.makeParams(for: event)
         // offerData: single stringified JSON array. Decode generically because customData is itself
@@ -292,49 +292,49 @@ final class CoreTests: XCTestCase {
         // customData is a stringified JSON string — parse the inner string to read its fields.
         let cdInner = arr.first?["customData"]?.stringValue.flatMap { JSON.decode(JSONValue.self, from: $0) }
         XCTAssertEqual(cdInner?["k"]?.stringValue, "v")
-        // campaignData: single stringified JSON object.
-        let cd = p["campaignData"]?.stringValue.flatMap { JSON.decode(JSONValue.self, from: $0) }
+        // journeyData: single stringified JSON object.
+        let cd = p["journeyData"]?.stringValue.flatMap { JSON.decode(JSONValue.self, from: $0) }
         XCTAssertEqual(cd?["season"]?.stringValue, "summer")
     }
 
-    // MARK: Campaign attribution stamp (beam_outreach / trackId)
+    // MARK: Journey attribution stamp (beam_outreach / trackId)
 
-    func testCampaignIntentParsesTheAttributionStamp() {
+    func testJourneyIntentParsesTheAttributionStamp() {
         // The push spells the join key `beam_outreach`; engine code handing an intent object back
         // uses the field name. Both must resolve, or the echoed funnel loses its attribution.
         let fromPush: [String: JSONValue] = [
-            "campaignId": .string("c"), "nodeId": .string("n"),
-            "beam_outreach": .string("outreach-1"), "trackId": .string("campaign:c:1:send")
+            "journeyId": .string("c"), "nodeId": .string("n"),
+            "beam_outreach": .string("outreach-1"), "trackId": .string("journey:c:1:send")
         ]
-        XCTAssertEqual(fromPush.bmnCampaignIntent.outreachId, "outreach-1")
-        XCTAssertEqual(fromPush.bmnCampaignIntent.trackId, "campaign:c:1:send")
+        XCTAssertEqual(fromPush.bmnJourneyIntent.outreachId, "outreach-1")
+        XCTAssertEqual(fromPush.bmnJourneyIntent.trackId, "journey:c:1:send")
 
         let fromEngine: [String: JSONValue] = [
-            "campaignId": .string("c"), "nodeId": .string("n"),
+            "journeyId": .string("c"), "nodeId": .string("n"),
             "outreachId": .string("outreach-2")
         ]
-        XCTAssertEqual(fromEngine.bmnCampaignIntent.outreachId, "outreach-2")
+        XCTAssertEqual(fromEngine.bmnJourneyIntent.outreachId, "outreach-2")
     }
 
     func testMakeParamsEchoesTheAttributionStamp() {
         // The platform matches a stage on outreachId under exactly this param name; if it is missing
-        // or renamed the stage is silently not counted in the campaign funnel. trackId is no longer
+        // or renamed the stage is silently not counted in the journey funnel. trackId is no longer
         // read by that path, but it is still pinned here — it is what BI joins on.
-        let intent = CampaignIntentData(campaignId: "c", nodeId: "n", gamerTag: "1",
+        let intent = JourneyIntentData(journeyId: "c", nodeId: "n", gamerTag: "1",
                                         cidPid: "CID.PID",
-                                        outreachId: "outreach-1", trackId: "campaign:c:1:send")
+                                        outreachId: "outreach-1", trackId: "journey:c:1:send")
         guard let event = BeamableAnalytics.makeEvent(.clicked, intent: intent) else {
-            return XCTFail("clicked event should be built for a tracked campaign")
+            return XCTFail("clicked event should be built for a tracked journey")
         }
         let p = BeamableAnalytics.makeParams(for: event)
         XCTAssertEqual(p["outreachId"]?.stringValue, "outreach-1")
-        XCTAssertEqual(p["trackId"]?.stringValue, "campaign:c:1:send")
+        XCTAssertEqual(p["trackId"]?.stringValue, "journey:c:1:send")
     }
 
     func testMakeParamsOmitsTheStampWhenAbsent() {
         // A hand-built funnel (no originating push) must not emit empty attribution keys — an empty
-        // trackId would fail CampaignSendAttribution.TryParse anyway, but the columns stay clean.
-        let event = FunnelEvent(funnelType: "Clicked", campaignId: "c", nodeId: "n",
+        // trackId would fail JourneySendAttribution.TryParse anyway, but the columns stay clean.
+        let event = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n",
                                 gamerTag: "1", cidPid: "CID.PID",
                                 outreachId: "", trackId: nil, timestamp: 0)
         let p = BeamableAnalytics.makeParams(for: event)
@@ -344,33 +344,33 @@ final class CoreTests: XCTestCase {
 
     func testFunnelEventRoundTripsTheStampForReplay() {
         // The killed-app path persists the event and replays it on next open; dropping the stamp
-        // there would make every replayed Clicked invisible to the campaign funnel.
-        let event = FunnelEvent(funnelType: "Clicked", campaignId: "c", nodeId: "n",
-                                outreachId: "outreach-1", trackId: "campaign:c:1:send",
+        // there would make every replayed Clicked invisible to the journey funnel.
+        let event = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n",
+                                outreachId: "outreach-1", trackId: "journey:c:1:send",
                                 timestamp: 0)
         let decoded = JSON.decode(FunnelEvent.self, from: JSON.encode(event))
         XCTAssertEqual(decoded?.outreachId, "outreach-1")
-        XCTAssertEqual(decoded?.trackId, "campaign:c:1:send")
+        XCTAssertEqual(decoded?.trackId, "journey:c:1:send")
     }
 
     func testOfferTrackRequestCarriesTheStampIntoTheIntent() {
-        let request = OfferTrackRequest(campaignId: "c", nodeId: "n", gamerTag: "1",
+        let request = OfferTrackRequest(journeyId: "c", nodeId: "n", gamerTag: "1",
                                         cidPid: "CID.PID",
-                                        outreachId: "outreach-1", trackId: "campaign:c:1:send",
+                                        outreachId: "outreach-1", trackId: "journey:c:1:send",
                                         offer: NotificationOffer(itemId: "gold"))
         let intent = request.intent(fallbackAuth: nil)
         XCTAssertEqual(intent.outreachId, "outreach-1")
-        XCTAssertEqual(intent.trackId, "campaign:c:1:send")
+        XCTAssertEqual(intent.trackId, "journey:c:1:send")
     }
 
-    func testFunnelEventCodableRoundTripsOffersAndCampaignData() {
-        let event = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+    func testFunnelEventCodableRoundTripsOffersAndJourneyData() {
+        let event = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                                 offers: [NotificationOffer(itemId: "gold")],
-                                campaignData: ["season": .string("summer")],
+                                journeyData: ["season": .string("summer")],
                                 timestamp: 0)
         let decoded = JSON.decode(FunnelEvent.self, from: JSON.encode(event))
         XCTAssertEqual(decoded?.offers?.first?.itemId, "gold")
-        XCTAssertEqual(decoded?.campaignData?["season"]?.stringValue, "summer")
+        XCTAssertEqual(decoded?.journeyData?["season"]?.stringValue, "summer")
     }
 
     func testAccessTokenStaleness() {
@@ -398,26 +398,26 @@ final class CoreTests: XCTestCase {
     /// persist and emit's persist-on-failure) so the same Received stage isn't replayed twice,
     /// yet distinct stages / offers stay distinct.
     func testFunnelEventDedupKeyIsStable() {
-        let a = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+        let a = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                             gamerTag: "g", cidPid: "CID.PID", timestamp: 100)
-        let b = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+        let b = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                             gamerTag: "g", cidPid: "CID.PID", timestamp: 999) // different timestamp
         XCTAssertEqual(a.dedupKey, b.dedupKey, "timestamp must not affect the dedup key")
 
-        let opened = FunnelEvent(funnelType: "Opened", campaignId: "c", nodeId: "n", timestamp: 0)
+        let opened = FunnelEvent(funnelType: "Opened", journeyId: "c", nodeId: "n", timestamp: 0)
         XCTAssertNotEqual(a.dedupKey, opened.dedupKey, "different funnel stage must differ")
 
-        let clickGold = FunnelEvent(funnelType: "Clicked", campaignId: "c", nodeId: "n",
+        let clickGold = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n",
                                     offers: [NotificationOffer(itemId: "gold")], timestamp: 0)
-        let clickGem = FunnelEvent(funnelType: "Clicked", campaignId: "c", nodeId: "n",
+        let clickGem = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n",
                                    offers: [NotificationOffer(itemId: "gem")], timestamp: 0)
         XCTAssertNotEqual(clickGold.dedupKey, clickGem.dedupKey, "different offer must differ")
 
         // Two players' events on a shared device (offline account-switch) differ ONLY by
         // gamerTag — they must NOT collapse into one dedup key.
-        let playerA = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+        let playerA = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                                   gamerTag: "11111", timestamp: 0)
-        let playerB = FunnelEvent(funnelType: "Received", campaignId: "c", nodeId: "n",
+        let playerB = FunnelEvent(funnelType: "Received", journeyId: "c", nodeId: "n",
                                   gamerTag: "22222", timestamp: 0)
         XCTAssertNotEqual(playerA.dedupKey, playerB.dedupKey, "different gamerTag must differ")
     }
@@ -489,7 +489,7 @@ final class CoreTests: XCTestCase {
     }
 
     /// The id must be stable across processes and launches: the NSE and the app both compute it, and
-    /// repeated pushes of one campaign must reuse a single registration. A literal expectation here is
+    /// repeated pushes of one journey must reuse a single registration. A literal expectation here is
     /// deliberate — it fails loudly if the hash is ever refactored.
     func testCategoryIdIsDeterministic() {
         let buttons = [BeamActionButton(id: "claim", title: "Claim"),
