@@ -6,6 +6,8 @@ using Beamable.Serialization;
 using cli.Commands.Project;
 using cli.Deployment.Services;
 using cli.DeploymentCommands;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Formats.Tar;
@@ -13,6 +15,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace cli.Services.Bundles;
@@ -220,13 +224,18 @@ public static class BundleBuild
 	private static readonly string[] NeverPublished = { ".git", "bin", "obj", "node_modules", ".beamable/temp", ".beamable/local", ".wingman" };
 	public const string OVERRIDE_FILE_NAME = "beam.override.json";
 
+	/// <summary>A portal extension's build output, at its root: <c>beam-build</c> makes it again from the source.</summary>
+	private const string EXTENSION_BUILD_FOLDER = "assets/";
+
 	/// <summary>
 	/// Pack the project folder of every component whose source is available into a tar.gz, add it to the
 	/// release's files and set the component's <c>sourceArchive</c>. Entries are sorted, written in GNU format
 	/// (Pax names its extended headers after the process id), timestamped at the epoch and gzipped without a
 	/// timestamp, so unchanged source always hashes to the same key and a
-	/// republish of it makes no new version. Folders the server never publishes and any
-	/// <c>beam.override.json</c> are left out; the server's limits are checked before anything is uploaded.
+	/// republish of it makes no new version. Folders the server never publishes, a portal extension's build
+	/// output and any <c>beam.override.json</c> are left out; the server's limits are checked before anything
+	/// is uploaded. A portal extension also carries the <c>file:</c> libraries it builds with
+	/// (<see cref="PortalExtensionSource"/>), so its source builds wherever it is delivered.
 	/// </summary>
 	public static void PackSource(BeamoLocalManifest manifest, BundleConfigFile bundle, BundleBuildResult result, string outputDir)
 	{
@@ -235,11 +244,14 @@ public static class BundleBuild
 		{
 			var name = component.name.GetOrElse("");
 			var definition = manifest.ServiceDefinitions.First(d => d.BeamoId == name);
-			var root = definition.Protocol == BeamoProtocolType.PortalExtension
+			var extension = definition.Protocol == BeamoProtocolType.PortalExtension;
+			var root = extension
 				? definition.PortalExtensionDefinition.AbsolutePath
 				: definition.AbsoluteProjectDirectory;
 
-			var entries = SourceEntries(root).ToList();
+			var entries = extension
+				? PortalExtensionSource(root)
+				: SourceEntries(root, false).Select(e => new SourceFile(e.relative, e.path, null, e.length)).ToList();
 			var problems = new List<string>();
 			if (entries.Count > MaxSourceFiles)
 				problems.Add($"it has {entries.Count} files; the limit is {MaxSourceFiles}");
@@ -264,7 +276,7 @@ public static class BundleBuild
 						AccessTime = DateTimeOffset.UnixEpoch,
 						ChangeTime = DateTimeOffset.UnixEpoch,
 						Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead,
-						DataStream = File.OpenRead(entry.path),
+						DataStream = entry.content != null ? new MemoryStream(entry.content) : File.OpenRead(entry.path),
 					};
 					tar.WriteEntry(tarEntry);
 					tarEntry.DataStream.Dispose();
@@ -281,15 +293,159 @@ public static class BundleBuild
 		}
 	}
 
-	private static IEnumerable<(string path, string relative, long length)> SourceEntries(string root)
+	/// <summary>The files of a component's source, relative to its folder, in archive order.</summary>
+	public static IEnumerable<(string path, string relative, long length)> SourceEntries(string root, bool portalExtension)
 	{
 		return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
 			.Select(path => (path, relative: Path.GetRelativePath(root, path).Replace('\\', '/')))
 			.Where(e => e.relative != OVERRIDE_FILE_NAME)
+			.Where(e => !portalExtension || !e.relative.StartsWith(EXTENSION_BUILD_FOLDER, StringComparison.OrdinalIgnoreCase))
 			.Where(e => !NeverPublished.Any(skip => ("/" + e.relative).Contains("/" + skip + "/", StringComparison.OrdinalIgnoreCase)
 			                                        || e.relative.StartsWith(skip + "/", StringComparison.OrdinalIgnoreCase)))
 			.Select(e => (e.path, e.relative, new FileInfo(e.path).Length))
 			.OrderBy(e => e.relative, StringComparer.Ordinal);
+	}
+
+	/// <summary>One file of a source archive: read from <see cref="path"/>, or <see cref="content"/> when packing rewrote it.</summary>
+	public record SourceFile(string relative, string path, byte[] content, long length);
+
+	/// <summary>Where a portal extension's source carries the libraries it links from outside its folder.</summary>
+	public const string EXTENSION_LIBS_FOLDER = "beam-libs";
+
+	private static readonly string[] DependencyFields = { "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
+	private static readonly string[] PackageFiles = { "package.json", "package-lock.json" };
+
+	/// <summary>
+	/// A portal extension's source: its own files, plus every library it links with <c>file:</c> from outside its
+	/// folder, and the libraries those link in turn. Each library goes under <c>beam-libs/&lt;its folder name&gt;</c>, so
+	/// libraries that were siblings stay siblings, and the <c>package.json</c> and <c>package-lock.json</c> of the
+	/// extension and of each library point at where the libraries are now. Without them a delivered extension doesn't
+	/// install: its <c>file:</c> paths lead out of the folder it was delivered to.
+	/// </summary>
+	public static List<SourceFile> PortalExtensionSource(string root)
+	{
+		root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+		var places = new Dictionary<string, string>(PathComparer) { [root] = "" };
+		var pending = new Queue<string>();
+		pending.Enqueue(root);
+		while (pending.Count > 0)
+		{
+			var folder = pending.Dequeue();
+			foreach (var (library, specifier) in FileDependencies(folder))
+			{
+				if (places.ContainsKey(library))
+					continue;
+				if (!Directory.Exists(library))
+					throw new CliException($"The source of [{Path.GetFileName(root)}] needs the library [{specifier}] of [{Path.Combine(folder, "package.json")}], but [{library}] doesn't exist.");
+				places[library] = IsInside(root, library)
+					? Relative(root, library)
+					: UniqueLibraryPlace(Path.GetFileName(library), places.Values, root);
+				pending.Enqueue(library);
+			}
+		}
+
+		var files = new List<SourceFile>();
+		foreach (var (folder, place) in places)
+		{
+			// A library inside the extension's folder is already among its files.
+			if (folder != root && IsInside(root, folder))
+				continue;
+			foreach (var entry in SourceEntries(folder, portalExtension: folder == root))
+			{
+				var relative = place.Length == 0 ? entry.relative : $"{place}/{entry.relative}";
+				if (places.Count == 1 || !PackageFiles.Contains(entry.relative))
+				{
+					files.Add(new SourceFile(relative, entry.path, null, entry.length));
+					continue;
+				}
+				var text = File.ReadAllText(entry.path);
+				var moved = MoveLinks(text, folder, place, places, root);
+				var content = moved == text ? null : Encoding.UTF8.GetBytes(moved);
+				files.Add(new SourceFile(relative, entry.path, content, content?.Length ?? entry.length));
+			}
+		}
+		return files.OrderBy(f => f.relative, StringComparer.Ordinal).ToList();
+	}
+
+	/// <summary>The folders a package's <c>file:</c> dependencies point at, with how each was written.</summary>
+	private static IEnumerable<(string folder, string specifier)> FileDependencies(string packageFolder)
+	{
+		var packageJson = Path.Combine(packageFolder, "package.json");
+		if (!File.Exists(packageJson))
+			return Array.Empty<(string, string)>();
+		JObject package;
+		try
+		{
+			package = JObject.Parse(File.ReadAllText(packageJson));
+		}
+		catch (JsonException e)
+		{
+			throw new CliException($"[{packageJson}] isn't valid JSON: {e.Message}");
+		}
+		return DependencyFields
+			.Select(field => package[field] as JObject)
+			.Where(dependencies => dependencies != null)
+			.SelectMany(dependencies => dependencies.Properties())
+			.Select(p => p.Value.Type == JTokenType.String ? p.Value.ToString() : null)
+			.Where(value => value != null && value.StartsWith("file:"))
+			.Select(value => (Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(packageFolder, value.Substring("file:".Length)))), value))
+			.ToList();
+	}
+
+	/// <summary>
+	/// <paramref name="text"/>, a <c>package.json</c> or <c>package-lock.json</c> of <paramref name="folder"/>, with each
+	/// path to another packed folder changed to where that folder is in the archive. A folder is found by the relative
+	/// path npm writes in a lock (forward slashes on every OS) and by each <c>file:</c> path as the package declares it,
+	/// which may be absolute or use backslashes. The new paths are relative with forward slashes, which npm reads on
+	/// every OS. Only a JSON string that is such a path, or starts with it, changes, so the rest of the file keeps its
+	/// formatting.
+	/// </summary>
+	private static string MoveLinks(string text, string folder, string place, Dictionary<string, string> places, string root)
+	{
+		string MovedTo(string other) => Relative(Path.Combine(root, place), Path.Combine(root, places[other]));
+
+		var moves = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (var other in places.Keys.Where(other => !PathComparer.Equals(other, folder)))
+		{
+			var before = Relative(folder, other);
+			if (before.Split('/').Any(s => s is not ("." or "..")))
+				moves[JsonText(before)] = MovedTo(other);
+		}
+		foreach (var (library, specifier) in FileDependencies(folder))
+			moves[JsonText(specifier.Substring("file:".Length))] = MovedTo(library);
+		foreach (var unchanged in moves.Where(m => m.Key == JsonText(m.Value)).Select(m => m.Key).ToList())
+			moves.Remove(unchanged);
+		if (moves.Count == 0)
+			return text;
+
+		var paths = string.Join("|", moves.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape));
+		return Regex.Replace(text, $"\"(file:)?(?:\\./)?({paths})(?=[\"/\\\\])", m => "\"" + m.Groups[1].Value + JsonText(moves[m.Groups[2].Value]));
+	}
+
+	/// <summary>How <paramref name="value"/> is written inside a JSON string.</summary>
+	private static string JsonText(string value) => JsonConvert.ToString(value)[1..^1];
+
+	private static string UniqueLibraryPlace(string name, IEnumerable<string> taken, string root)
+	{
+		var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+		var place = $"{EXTENSION_LIBS_FOLDER}/{name}";
+		for (var n = 2; used.Contains(place) || Directory.Exists(Path.Combine(root, place)); n++)
+			place = $"{EXTENSION_LIBS_FOLDER}/{name}-{n}";
+		return place;
+	}
+
+	/// <summary>Paths compare as <see cref="Path.GetRelativePath"/> does: ignoring case on Windows and macOS.</summary>
+	private static StringComparer PathComparer => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+		? StringComparer.OrdinalIgnoreCase
+		: StringComparer.Ordinal;
+
+	/// <summary>The relative path with forward slashes. Only the OS's own separator changes: on macOS and Linux a backslash is part of a name.</summary>
+	private static string Relative(string from, string to) => Path.GetRelativePath(from, to).Replace(Path.DirectorySeparatorChar, '/');
+
+	private static bool IsInside(string root, string path)
+	{
+		var relative = Path.GetRelativePath(root, path);
+		return relative != "." && !relative.StartsWith("..") && !Path.IsPathRooted(relative);
 	}
 
 	/// <summary>The component groups as the catalog stores them.</summary>

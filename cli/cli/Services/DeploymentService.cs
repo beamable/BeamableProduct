@@ -26,6 +26,7 @@ using cli.BundleCommands;
 using cli.Commands.Project;
 using cli.DockerCommands;
 using cli.Dotnet;
+using cli.Portal;
 using cli.Services.Bundles;
 using cli.Services.PortalExtension;
 using cli.Utils;
@@ -1896,9 +1897,19 @@ public partial class DeployUtil
 			if (declarationError != null)
 				throw new CliException(declarationError);
 
+			// Same library prep as a local run: repair moved file: libraries, and link each library's own library
+			// deps into its node_modules, so a library importing another library resolves in the Vite build.
+			PortalExtensionAddLibraryCommand.ValidateAndRepairLibraryDependencies(peDef, args.ConfigService.BeamableWorkspace);
+			PortalExtensionAddLibraryCommand.LinkTransitiveLibraryDependencies(peDef, args.ConfigService.BeamableWorkspace);
+
 			var observer = new PortalExtensionObserver { ExtensionMetaData = peDef, RootActivity = beamActivity };
 			observer.InstallDeps();
 			observer.BuildExtension();
+
+			// A failed build leaves whatever assets an earlier build wrote; never ship those.
+			var buildError = observer.LatestBuildError;
+			if (buildError != null)
+				throw new CliException($"Portal extension [{peDef.Name}] failed to build:\n{buildError}");
 
 			var assetFileNames = new[] { "index.js", "style.css", "metadata.json" };
 			var assetContentTypes = new[] { "application/javascript", "text/css", "application/json" };

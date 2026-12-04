@@ -130,7 +130,7 @@ public class RemotePortalConfigServiceTests
 	{
 		var properties = Package(new List<PortalExtensionSiteDeclaration>
 		{
-			Decl("player-profile-tabs", "route-tabs"), Decl("a", "tabs"), Decl("b", "stack")
+			Decl("player-profile-tabs", "route-tabs"), Decl("a", "tabs"), Decl("b", "stack"), Decl("journey-node", "host")
 		}, new[] { "extension-page" }, new[] { "journey-offer", "journey-offer-v2" });
 
 		Assert.That(PortalExtensionSiteDeclarationChecks.GetErrors(properties), Is.Empty);
