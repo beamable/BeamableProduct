@@ -14,22 +14,22 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Covers the CoreEvent JSON builder: op/category/eventName shape, params, and the
- * single-column `offerData` JSON-array + `campaignData` emission rules.
+ * single-column `offerData` JSON-array + `journeyData` emission rules.
  */
 @RunWith(RobolectricTestRunner::class)
 class BeamableAnalyticsTest {
 
     private fun trackedIntent(
         offersJson: String? = null,
-        campaignDataJson: String? = null
+        journeyDataJson: String? = null
     ) = NotificationIntentData(
-        campaignId = "camp-1",
+        journeyId = "camp-1",
         nodeId = "node-7",
         gamerTag = "12345",
         accountId = "acc-9",
         cidPid = "CID.PID",
         offersJson = offersJson,
-        campaignDataJson = campaignDataJson,
+        journeyDataJson = journeyDataJson,
         deeplink = "game://x"
     )
 
@@ -45,7 +45,7 @@ class BeamableAnalyticsTest {
         assertFalse(event.has("c"))
 
         val p = event.getJSONObject("p")
-        assertEquals("camp-1", p.getString("campaignId"))
+        assertEquals("camp-1", p.getString("journeyId"))
         assertEquals("node-7", p.getString("nodeId"))
         assertEquals("12345", p.getString("gamerTag"))
         assertEquals("acc-9", p.getString("accountId"))
@@ -53,17 +53,17 @@ class BeamableAnalyticsTest {
         assertEquals("game://x", p.getString("deeplink"))
         // funnelType stays the human-readable label the Portal renders as the "Step" column.
         assertEquals("Received", p.getString("funnelType"))
-        // No offers/campaignData on the intent → both omitted.
+        // No offers/journeyData on the intent → both omitted.
         assertFalse(p.has("offerData"))
-        assertFalse(p.has("campaignData"))
+        assertFalse(p.has("journeyData"))
     }
 
     @Test
-    fun buildCoreEvent_emitsOfferDataArrayAndCampaignData() {
+    fun buildCoreEvent_emitsOfferDataArrayAndJourneyData() {
         val offers = """[{"itemId":"sword","value":"1"},{"itemId":"shield","value":2}]"""
-        val campaignData = """{"season":"summer"}"""
+        val journeyData = """{"season":"summer"}"""
         val event = BeamableAnalytics.buildCoreEvent(
-            trackedIntent(offersJson = offers, campaignDataJson = campaignData),
+            trackedIntent(offersJson = offers, journeyDataJson = journeyData),
             BeamableAnalytics.FunnelType.Delivered
         )
         val p = event.getJSONObject("p")
@@ -72,13 +72,13 @@ class BeamableAnalyticsTest {
         val arr = JSONArray(p.getString("offerData"))
         assertEquals(2, arr.length())
         assertEquals("sword", arr.getJSONObject(0).getString("itemId"))
-        assertEquals(campaignData, p.getString("campaignData"))
+        assertEquals(journeyData, p.getString("journeyData"))
     }
 
     @Test
     fun analyticsUrl_isTheGatewayRoute() {
         // The PRIMARY route must stay `/api/analytics/events`. That endpoint publishes onto the
-        // `analytics.events` bus the campaign event consumer subscribes to; `/report/custom_batch`
+        // `analytics.events` bus the journey event consumer subscribes to; `/report/custom_batch`
         // publishes to `platform_metric_reports.general`, which only feeds the warehouse loader and
         // is never republished. Posting to the wrong one still returns 2xx, so nothing else in the
         // stack notices — a shipped build that did exactly that is what this test exists to catch.
@@ -115,15 +115,15 @@ class BeamableAnalyticsTest {
     @Test
     fun buildCoreEvent_echoesTheAttributionStamp() {
         // The platform matches a stage on outreachId under exactly this param name; if it is missing
-        // or renamed the stage is silently not counted in the campaign funnel. trackId is no longer
+        // or renamed the stage is silently not counted in the journey funnel. trackId is no longer
         // read by that path, but it is still pinned here — it is what BI joins on.
         val p = BeamableAnalytics.buildCoreEvent(
-            trackedIntent().copy(outreachId = "outreach-1", trackId = "campaign:camp-1:1:node-7"),
+            trackedIntent().copy(outreachId = "outreach-1", trackId = "journey:camp-1:1:node-7"),
             BeamableAnalytics.FunnelType.Clicked
         ).getJSONObject("p")
 
         assertEquals("outreach-1", p.getString("outreachId"))
-        assertEquals("campaign:camp-1:1:node-7", p.getString("trackId"))
+        assertEquals("journey:camp-1:1:node-7", p.getString("trackId"))
     }
 
     @Test
@@ -143,14 +143,14 @@ class BeamableAnalyticsTest {
         // All platforms emit the funnel params in alphabetical key order (iOS via .sortedKeys,
         // microservice via SortedDictionary) so the funnel JSON matches across the board.
         val p = BeamableAnalytics.buildCoreEvent(
-            trackedIntent(offersJson = """[{"itemId":"x"}]""", campaignDataJson = """{"k":"v"}"""),
+            trackedIntent(offersJson = """[{"itemId":"x"}]""", journeyDataJson = """{"k":"v"}"""),
             BeamableAnalytics.FunnelType.Delivered
         ).getJSONObject("p")
         val keys = p.keys().asSequence().toList()
         assertEquals(keys.sorted(), keys)
         // Sanity: the expected sorted set is present.
         assertEquals(
-            listOf("accountId", "campaignData", "campaignId", "cidPid", "deeplink", "funnelType", "gamerTag", "nodeId", "offerData"),
+            listOf("accountId", "cidPid", "deeplink", "funnelType", "gamerTag", "journeyData", "journeyId", "nodeId", "offerData"),
             keys,
         )
     }
@@ -177,7 +177,7 @@ class BeamableAnalyticsTest {
     @Test
     fun clickedEvent_carriesSingleConcernedOfferAsOneElementArray() {
         val offer = NotificationOffer(itemId = "gem", rawValue = "5", customDataJson = """{"k":"v"}""")
-        // Clicked passes an explicit single offer; even if the campaign carried others, only the
+        // Clicked passes an explicit single offer; even if the journey carried others, only the
         // concerned one is attached (as a one-element array).
         val e = BeamableAnalytics.PendingFunnel.from(
             trackedIntent(offersJson = """[{"itemId":"sword","value":"1"}]"""),
@@ -216,7 +216,7 @@ class BeamableAnalyticsTest {
     @Test
     fun drain_replaysLegacyReceivedAsDelivered() {
         val legacy = org.json.JSONObject()
-            .put("funnelType", "Received").put("campaignId", "camp-1").put("nodeId", "node-7")
+            .put("funnelType", "Received").put("journeyId", "camp-1").put("nodeId", "node-7")
         val e = BeamableAnalytics.PendingFunnel.fromJson(legacy)
         assertEquals(BeamableAnalytics.FunnelType.Delivered, e.funnelType)
         assertEquals("beam_delivered", BeamableAnalytics.buildCoreEvent(e.toIntentData(), e.funnelType).getString("e"))
@@ -244,50 +244,50 @@ class BeamableAnalyticsTest {
         type: BeamableAnalytics.FunnelType = BeamableAnalytics.FunnelType.Delivered,
         offer: NotificationOffer? = null,
         offersJson: String? = null,
-        campaignDataJson: String? = null
+        journeyDataJson: String? = null
     ) = BeamableAnalytics.PendingFunnel.from(
-        trackedIntent(offersJson = offersJson, campaignDataJson = campaignDataJson), type, offer
+        trackedIntent(offersJson = offersJson, journeyDataJson = journeyDataJson), type, offer
     )
 
     @Test
     fun appendThenDrain_roundTripsFields() {
         val offers = """[{"itemId":"sword","value":"1"}]"""
-        val campaignData = """{"season":"summer"}"""
+        val journeyData = """{"season":"summer"}"""
         BeamableAnalytics.appendPendingFunnel(
-            context, pending(offersJson = offers, campaignDataJson = campaignData)
+            context, pending(offersJson = offers, journeyDataJson = journeyData)
         )
         val drained = BeamableAnalytics.drainPendingFunnel(context)
 
         assertEquals(1, drained.size)
         val e = drained.first()
         assertEquals(BeamableAnalytics.FunnelType.Delivered, e.funnelType)
-        assertEquals("camp-1", e.campaignId)
+        assertEquals("camp-1", e.journeyId)
         assertEquals("node-7", e.nodeId)
         assertEquals("12345", e.gamerTag)
         assertEquals("acc-9", e.accountId)
         assertEquals("CID.PID", e.cidPid)
         assertEquals("game://x", e.deeplink)
-        // offers + campaignData survive the persist→replay round-trip (offers re-serialized
+        // offers + journeyData survive the persist→replay round-trip (offers re-serialized
         // through toAnalyticsArray, so compare structurally rather than by exact string).
         assertEquals("sword", JSONArray(e.offersJson).getJSONObject(0).getString("itemId"))
-        assertEquals(campaignData, e.campaignDataJson)
+        assertEquals(journeyData, e.journeyDataJson)
         // The persisted event rebuilds a usable CoreEvent body that carries both.
         val core = BeamableAnalytics.buildCoreEvent(e.toIntentData(), e.funnelType)
         assertEquals("beam_delivered", core.getString("e"))
         val p = core.getJSONObject("p")
-        assertEquals("camp-1", p.getString("campaignId"))
+        assertEquals("camp-1", p.getString("journeyId"))
         assertEquals("sword", JSONArray(p.getString("offerData")).getJSONObject(0).getString("itemId"))
-        assertEquals(campaignData, p.getString("campaignData"))
+        assertEquals(journeyData, p.getString("journeyData"))
     }
 
     @Test
     fun appendThenDrain_roundTripsTheAttributionStamp() {
         // The killed-app path persists the event and replays it on next open; dropping the stamp
-        // there would make every replayed Clicked invisible to the campaign funnel.
+        // there would make every replayed Clicked invisible to the journey funnel.
         BeamableAnalytics.appendPendingFunnel(
             context,
             BeamableAnalytics.PendingFunnel.from(
-                trackedIntent().copy(outreachId = "outreach-1", trackId = "campaign:camp-1:1:node-7"),
+                trackedIntent().copy(outreachId = "outreach-1", trackId = "journey:camp-1:1:node-7"),
                 BeamableAnalytics.FunnelType.Clicked,
                 null
             )
@@ -295,11 +295,11 @@ class BeamableAnalyticsTest {
         val e = BeamableAnalytics.drainPendingFunnel(context).single()
 
         assertEquals("outreach-1", e.outreachId)
-        assertEquals("campaign:camp-1:1:node-7", e.trackId)
+        assertEquals("journey:camp-1:1:node-7", e.trackId)
         // And the rebuilt CoreEvent still carries it, which is what actually reaches the backend.
         val p = BeamableAnalytics.buildCoreEvent(e.toIntentData(), e.funnelType).getJSONObject("p")
         assertEquals("outreach-1", p.getString("outreachId"))
-        assertEquals("campaign:camp-1:1:node-7", p.getString("trackId"))
+        assertEquals("journey:camp-1:1:node-7", p.getString("trackId"))
     }
 
     @Test
@@ -312,7 +312,7 @@ class BeamableAnalyticsTest {
 
     @Test
     fun append_dedupsByKey() {
-        // Same funnelType|campaignId|nodeId|gamerTag|offersJson → second append is ignored.
+        // Same funnelType|journeyId|nodeId|gamerTag|offersJson → second append is ignored.
         BeamableAnalytics.appendPendingFunnel(context, pending())
         BeamableAnalytics.appendPendingFunnel(context, pending())
         assertEquals(1, BeamableAnalytics.loadPendingFunnel(context).size)

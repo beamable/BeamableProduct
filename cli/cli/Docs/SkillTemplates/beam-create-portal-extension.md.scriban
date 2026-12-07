@@ -28,13 +28,13 @@ A site is a typed kind of place, declared by the extension that renders it in it
 
 ```jsonc
 "beamable": {
-  "sites":  [{ "id": "campaign-offer", "presentation": "stack", "description": "An offer a campaign lane sends with its message." }],
-  "mounts": [{ "siteIds": ["extension-page"], "page": "campaigns", "navLabel": "Campaigns" }]
+  "sites":  [{ "id": "journey-offer", "presentation": "stack", "description": "An offer a journey lane sends with its message." }],
+  "mounts": [{ "siteIds": ["extension-page"], "page": "journeys", "navLabel": "Journeys" }]
 }
 ```
 
 ```tsx
-<BeamExtensionSite site="campaign-offer" />
+<BeamExtensionSite site="journey-offer" />
 ```
 
 - A mount lists the bare site ids it fills in `siteIds` — no `#`, no `@`. There is no `selector`.

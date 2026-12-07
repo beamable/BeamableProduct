@@ -279,7 +279,7 @@ public class PlacementsCommand : AtomicCommand<PlacementsCommandArgs, Placements
 	{
 		AddOption(new Option<List<string>>("--page", "A portal page, e.g. players/list (repeatable)") { AllowMultipleArgumentsPerToken = true },
 			(args, i) => args.pages = i ?? new List<string>());
-		AddOption(new Option<List<string>>("--site", "A site id that portal extensions fill, e.g. campaign-offer (repeatable)") { AllowMultipleArgumentsPerToken = true },
+		AddOption(new Option<List<string>>("--site", "A site id that portal extensions fill, e.g. journey-offer (repeatable)") { AllowMultipleArgumentsPerToken = true },
 			(args, i) => args.sites = i ?? new List<string>());
 	}
 

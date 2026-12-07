@@ -111,7 +111,7 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(rv)
             .setCustomBigContentView(rv)
-            // Carries the campaign payload onto the tap intent — see [templateFor].
+            // Carries the journey payload onto the tap intent — see [templateFor].
             .setContentIntent(
                 NotificationBuilder.buildContentIntent(
                     context,
@@ -187,7 +187,7 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
             // Ongoing so the ticking offer isn't swiped away before it expires; the expired swap
             // (same id, autoCancel) replaces it.
             .setOngoing(true)
-            // Carries the campaign payload onto the tap intent — see [templateFor].
+            // Carries the journey payload onto the tap intent — see [templateFor].
             .setContentIntent(
                 NotificationBuilder.buildContentIntent(
                     context,
@@ -225,7 +225,7 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
         // Use an EXACT alarm so it fires right at 0 (no lingering negative countdown); the app
         // declares USE_EXACT_ALARM/SCHEDULE_EXACT_ALARM (see withSampleNotificationStyles.js).
         // Carries the same payload/deeplink as the ticking notification it replaces, so tapping the
-        // expired variant still attributes to the campaign instead of opening with empty coords.
+        // expired variant still attributes to the journey instead of opening with empty coords.
         val expired = templateFor(
             event,
             data,
@@ -245,9 +245,9 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
     /**
      * The FCM data map as a flat String→String payload.
      *
-     * This is what carries `campaignId` / `nodeId` onto the tap intent. Without it the shared
+     * This is what carries `journeyId` / `nodeId` onto the tap intent. Without it the shared
      * library's `beamable_payload_json` extra is never stamped, `IntentDataReader` bails on the
-     * missing marker, and the app opens with no campaign coords at all.
+     * missing marker, and the app opens with no journey coords at all.
      */
     private fun payloadOf(data: JSONObject): Map<String, String> {
         val out = LinkedHashMap<String, String>()
@@ -264,7 +264,7 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
      * can build the tap intent the shared library would have built itself.
      *
      * A renderer that returns true short-circuits the library's own `displayDataMessage`, so every
-     * renderer is responsible for its own content intent — omitting it is what left campaign
+     * renderer is responsible for its own content intent — omitting it is what left journey
      * attribution empty for the `animated` and `countdown` styles.
      */
     private fun templateFor(

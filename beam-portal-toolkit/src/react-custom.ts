@@ -97,7 +97,7 @@ export interface BeamExtensionSiteProps {
    * `tabs` or `route-tabs`), so there is no layout prop.
    *
    * Pass several ids to render two sites in one socket while mounts move to a
-   * successor (`['campaign-offer', 'campaign-offer-v2']`); the first id's
+   * successor (`['journey-offer', 'journey-offer-v2']`); the first id's
    * declaration sets the presentation.
    *
    * For `route-tabs`, each mount's `page` is relative to this extension's own

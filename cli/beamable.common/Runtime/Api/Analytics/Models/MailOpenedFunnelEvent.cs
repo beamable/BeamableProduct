@@ -3,10 +3,10 @@ using System.Collections.Generic;
 namespace Beamable.Api.Analytics
 {
 	/// <summary>
-	/// The engagement signal for an in-game mail sent by a campaign message rail: the player moved it
+	/// The engagement signal for an in-game mail sent by a journey message rail: the player moved it
 	/// from Unread to Read.
 	/// <para>Same shape as what the native push SDKs emit — the reserved <c>beam_opened</c> name and
-	/// an <c>outreachId</c> param — so the platform's campaign consumer attributes it with no ingest
+	/// an <c>outreachId</c> param — so the platform's journey consumer attributes it with no ingest
 	/// change at all. Push gets this stage from the handset echoing the notification payload; in-game
 	/// mail has no handset, so this client report IS the open signal. An unprefixed name here is never
 	/// watched and silently counts nothing.</para>
@@ -34,8 +34,8 @@ namespace Beamable.Api.Analytics
 
 		private static Dictionary<string, object> BuildParams(string outreachId, string trackId, long mailId)
 		{
-			// outreachId is the only key the platform matches on; the campaign and node come off the row
-			// it matched. trackId is no longer read by the campaign path, so it rides along for BI only.
+			// outreachId is the only key the platform matches on; the journey and node come off the row
+			// it matched. trackId is no longer read by the journey path, so it rides along for BI only.
 			var p = new Dictionary<string, object>
 			{
 				{ "outreachId", outreachId },

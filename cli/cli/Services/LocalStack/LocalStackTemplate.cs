@@ -7,7 +7,7 @@ namespace cli.Services.LocalStack;
 /// Builds a reference <see cref="LocalStackConfig"/> manifest that mirrors the proven
 /// <c>scripts/run-local-stack.sh</c> bring-up order:
 ///   1. C# Gateway + Caddy proxy, plus the backend workers the gateway hands work off to — the
-///      message-rail runtime and the campaign runtime (all BeamableAPI)
+///      message-rail runtime and the journey runtime (all BeamableAPI)
 ///   2. Scala backing services (BeamableBackend tools/*)
 ///   3. Portal frontend (Vite)                   4. Microservices     5. Portal extensions
 ///
@@ -78,20 +78,20 @@ public static class LocalStackTemplate
 		// The message-rail runtime binds its own port (distinct from the gateway's 5000) — it is run as a
 		// binary, so ASPNETCORE_URLS is set explicitly rather than via launchSettings.
 		public string messageRailUrl = "http://localhost:5030";
-		// Likewise the campaign runtime, on its own port again so the three .NET hosts can coexist. Picking one
+		// Likewise the journey runtime, on its own port again so the three .NET hosts can coexist. Picking one
 		// took two tries: NOT 5040, because on Windows the Connected Devices Platform service (svchost) holds
 		// 0.0.0.0:5040 with an exclusive bind, so whichever starts first wins and the runtime intermittently fails
-		// to bind (presenting as a campaign that publishes and never advances); and NOT 5050 or 5031, which
+		// to bind (presenting as a journey that publishes and never advances); and NOT 5050 or 5031, which
 		// BeamableAPI's own launchSettings already claim (BeamableScheduler.Loader/.Dispatcher default to 5050).
 		// 5045 is unused across BeamableAPI and this CLI.
-		public string campaignRuntimeUrl = "http://localhost:5045";
+		public string journeyRuntimeUrl = "http://localhost:5045";
 		// The analytics loader. 5020 is not an arbitrary pick like the two above: it is the port the project's
 		// OWN launchSettings.json already declares, so it is reserved for this process across BeamableAPI and
-		// cannot collide with the gateway (5000), the message rail (5030) or the campaign runtime (5045).
+		// cannot collide with the gateway (5000), the message rail (5030) or the journey runtime (5045).
 		public string analyticsLoaderUrl = "http://localhost:5020";
 		// The segmentation runtime. NOT 5050, which is what its own launchSettings.json declares: the two
 		// BeamableScheduler function profiles (Loader, Dispatcher) already default to --port 5050, the same
-		// collision that sent the campaign runtime to 5045. 5055 is unused across BeamableAPI and this CLI.
+		// collision that sent the journey runtime to 5045. 5055 is unused across BeamableAPI and this CLI.
 		public string segmentationRuntimeUrl = "http://localhost:5055";
 		// The bundle runtime, on the port its own launchSettings.json declares.
 		public string bundleRuntimeUrl = "http://localhost:5060";
@@ -478,7 +478,7 @@ public static class LocalStackTemplate
 
 	/// <summary>
 	/// Adds the build+run pair for one of the BeamableAPI .NET hosts (gateway / message-rail runtime /
-	/// campaign runtime): <c>dotnet build &lt;project&gt; -c Debug</c>, then the produced binary run from its
+	/// journey runtime): <c>dotnet build &lt;project&gt; -c Debug</c>, then the produced binary run from its
 	/// own output directory (so the <c>appsettings*.json</c> copied there are found).
 	///
 	/// Both steps come from one place on purpose: the build step declares the binary as its
@@ -637,17 +637,17 @@ public static class LocalStackTemplate
 		AddDotnetHost(config, apiDir, "c# message rail runtime", "BeamableMessageRailRuntime",
 			o.messageRailUrl, o.messageRailUrl, ScalaGatewayStep);
 
-		// The campaign runtime — the worker that actually *runs* campaigns. The gateway only authors them
+		// The journey runtime — the worker that actually *runs* journeys. The gateway only authors them
 		// (validate, store the graph, write the directory row); enrolling the entry segment, walking each
 		// lane, and handing sends to the message rail all happen here, as does the Launching -> Active
-		// transition. Without it a campaign publishes successfully and then does nothing at all, which
-		// looks identical to a broken campaign — so it belongs in the default stack rather than being a
+		// transition. Without it a journey publishes successfully and then does nothing at all, which
+		// looks identical to a broken journey — so it belongs in the default stack rather than being a
 		// thing you have to know to start. Same shape as the message-rail runtime: joins the actor cluster
 		// as a Member (so it needs Mongo + ActiveMQ from the docker step above), run as a binary with its
 		// own ASPNETCORE_URLS, ready on /health.
 		// Grants offers through the Scala gateway, and hands its sends to the message rail runtime.
-		AddDotnetHost(config, apiDir, "c# campaign runtime", "BeamableCampaignRuntime",
-			o.campaignRuntimeUrl, o.campaignRuntimeUrl, ScalaGatewayStep, "c# message rail runtime");
+		AddDotnetHost(config, apiDir, "c# journey runtime", "BeamableJourneyRuntime",
+			o.journeyRuntimeUrl, o.journeyRuntimeUrl, ScalaGatewayStep, "c# message rail runtime");
 
 		// The segmentation runtime — the sole owner of the two reconciliation cadences: the hourly expiry pass
 		// and the nightly full sweep (SegmentSweepHost). The gateway only evaluates segments in reaction to a
@@ -666,7 +666,7 @@ public static class LocalStackTemplate
 		// The analytics loader — the competing consumer that drains the analytics event stream and lands it as
 		// Parquet in S3, which the gateway's commit timer then folds into the Iceberg tables Athena reads.
 		// Without it, events reach ActiveMQ and stop there: `POST /analytics/query` returns nothing and anything
-		// built on the warehouse (the Campaign builder's analytics-event picker, Campaign Analytics) is empty
+		// built on the warehouse (the Journey builder's analytics-event picker, Journey Analytics) is empty
 		// locally for no visible reason.
 		//
 		// This is the ONE step in the stack that talks to real AWS. There is no local emulator for S3 Tables or

@@ -62,7 +62,7 @@ public class MessageRailFederationTests
 	{
 		var args = Bind("SendMessageBatch", @"{
 			""recipients"":[{""gamerTag"":7,""outreachId"":""o-7"",""data"":{""beam_offer_grants"":""g1"",""title"":""Yours""}}],
-			""payload"":{""trackId"":""group-1"",""analyticsTrackRef"":""campaign:c:1:n"",
+			""payload"":{""trackId"":""group-1"",""analyticsTrackRef"":""journey:c:1:n"",
 			  ""content"":{""title"":""Hi"",""params"":{""name"":""Ada""}}}
 		}");
 

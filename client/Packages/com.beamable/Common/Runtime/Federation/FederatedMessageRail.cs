@@ -33,7 +33,7 @@ namespace Beamable.Common
 
 		/// <summary>
 		/// Whether this federation is configured well enough to deliver at all, for the platform to
-		/// consult BEFORE a campaign that targets this rail is published. Report only what is knowable
+		/// consult BEFORE a journey that targets this rail is published. Report only what is knowable
 		/// cheaply: no provider round-trips, because a publish waits on this.
 		/// <para>Set <see cref="MessageRailConfigStatus.readable"/> false when the answer is genuinely
 		/// UNKNOWN (the credential store could not be read). The platform treats unknown as "allow" -
@@ -77,7 +77,7 @@ namespace Beamable.Common
 
 		/// <summary>
 		/// Values for THIS recipient only; they override the payload's <see cref="MessageRailPayload.content"/>
-		/// keys of the same name (<see cref="MessageRailPayload.ContentFor"/> applies them). A campaign's
+		/// keys of the same name (<see cref="MessageRailPayload.ContentFor"/> applies them). A journey's
 		/// offer grant ids arrive here as <c>beam_offer_grants</c>, comma-separated.
 		/// </summary>
 		public Dictionary<string, string> data = new Dictionary<string, string>();
@@ -89,12 +89,12 @@ namespace Beamable.Common
 		/// <summary>The id of the group the page belongs to. Every recipient in it shares <see cref="content"/>.</summary>
 		public string trackId;
 
-		/// <summary>The analytics reference of the send (a campaign's <c>campaign:{id}:{version}:{node}</c>), or empty.</summary>
+		/// <summary>The analytics reference of the send (a journey's <c>journey:{id}:{version}:{node}</c>), or empty.</summary>
 		public string analyticsTrackRef;
 
 		/// <summary>
-		/// What to deliver, shared by the whole page: a JSON object. From a campaign it holds
-		/// <c>campaign</c>, <c>version</c>, <c>node</c>, <c>message</c> and the send node's own properties.
+		/// What to deliver, shared by the whole page: a JSON object. From a journey it holds
+		/// <c>journey</c>, <c>version</c>, <c>node</c>, <c>message</c> and the send node's own properties.
 		/// In a microservice, nested objects and arrays arrive as Newtonsoft <c>JObject</c>/<c>JArray</c>.
 		/// </summary>
 		public Dictionary<string, object> content = new Dictionary<string, object>();

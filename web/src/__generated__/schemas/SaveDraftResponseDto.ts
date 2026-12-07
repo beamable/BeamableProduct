@@ -3,10 +3,10 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignChangeErrorDto } from './CampaignChangeErrorDto';
+import type { JourneyChangeErrorDto } from './JourneyChangeErrorDto';
 
 export type SaveDraftResponseDto = { 
-  errors?: CampaignChangeErrorDto[]; 
+  errors?: JourneyChangeErrorDto[]; 
   ok?: boolean; 
-  warnings?: CampaignChangeErrorDto[] | null; 
+  warnings?: JourneyChangeErrorDto[] | null; 
 };

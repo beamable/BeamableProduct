@@ -1,16 +1,16 @@
 ---
 name: beam-message-rail-federation
-description: Build a message rail — a microservice implementing IFederatedMessageRail that delivers a campaign's push, email, or in-game messages and reports one result per outreach id.
+description: Build a message rail — a microservice implementing IFederatedMessageRail that delivers a journey's push, email, or in-game messages and reports one result per outreach id.
 ---
 
 # Message Rail Federation
 
-> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Campaign side: `beam-campaign-api`.
+> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Journey side: `beam-journey-api`.
 
 ## High-Level Architecture
 
 ```
-Campaign Send node ──▶ Message Rail runtime: stage → coalesce → page by maxBatchSize
+Journey Send node ──▶ Message Rail runtime: stage → coalesce → page by maxBatchSize
                                        │
                                        ▼  SendMessageBatch(recipients, payload)
                          customer rail microservice ──▶ provider (APNs / ESP / mailbox)
@@ -19,10 +19,10 @@ Campaign Send node ──▶ Message Rail runtime: stage → coalesce → page b
                        Message Rail runtime: reconcile → retry network / wait overCapacity / stop the rest
                                        │
                                        ▼
-                       funnel stages (Sent, Delivered, Retry…) ──▶ campaign funnel
+                       funnel stages (Sent, Delivered, Retry…) ──▶ journey funnel
 Player opens/clicks ──(beam_outreach / openTrackingUrl)──▶ analytics ──▶ Opened / Clicked
 
-Campaign publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVALID / UNKNOWN
+Journey publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVALID / UNKNOWN
 ```
 
 ## Code Mapping
@@ -45,12 +45,12 @@ Campaign publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVAL
 
 ## Business Goals Constraints
 
-- A rail is the last mile of campaign outreach. Beamable ships no rail; every rail is a customer microservice, so studios choose their own provider and keep their own credentials.
+- A rail is the last mile of journey outreach. Beamable ships no rail; every rail is a customer microservice, so studios choose their own provider and keep their own credentials.
 - The rail owns only **provider I/O** and **truthful per-recipient reporting**. Batching, retries, back-off and funnel counting are the platform's, driven by that report.
 - Delivery is **at least once**: a page whose call times out is sent again, possibly after the provider already delivered it. The `outreachId` is the idempotency key: pass it to a provider that takes one (the in-game rail uses it as the mail id).
 - The federation id names the **channel** (`push`, `email`, `sms`), not the vendor: producers target the id, so swapping providers must not change it.
-- Publish-time preflight exists so a campaign cannot launch onto a rail missing credentials.
-- Attribution (`outreachId`, `openTrackingUrl`) is how Opened/Clicked join back to a recipient and campaign node.
+- Publish-time preflight exists so a journey cannot launch onto a rail missing credentials.
+- Attribution (`outreachId`, `openTrackingUrl`) is how Opened/Clicked join back to a recipient and journey node.
 
 ## Performance Constraints
 
@@ -123,15 +123,15 @@ public class SmsMessageRailService : Microservice, IFederatedMessageRail<SmsRail
 
 ### 4. The page and the answer
 
-`payload.trackId` is the id of the send group; `payload.analyticsTrackRef` its analytics reference. `payload.content` is a JSON object shared by the whole page (nested objects arrive as `JObject`/`JArray`). From a campaign it holds:
+`payload.trackId` is the id of the send group; `payload.analyticsTrackRef` its analytics reference. `payload.content` is a JSON object shared by the whole page (nested objects arrive as `JObject`/`JArray`). From a journey it holds:
 
 | Key | Value |
 |---|---|
-| `campaign`, `version`, `node` | the campaign send node that sent it |
+| `journey`, `version`, `node` | the journey send node that sent it |
 | `message` | the send node's message |
 | anything else | the send node's own properties for this channel: push `title`, `body`, `style`; email the template and its values |
 
-`recipient.data` holds values for one player and overrides `content` keys of the same name; a campaign's offer grant ids arrive there as `beam_offer_grants` (comma-separated). `payload.ContentFor(recipient)` gives the content with the data applied.
+`recipient.data` holds values for one player and overrides `content` keys of the same name; a journey's offer grant ids arrive there as `beam_offer_grants` (comma-separated). `payload.ContentFor(recipient)` gives the content with the data applied.
 
 Answer each recipient's `outreachId` exactly once (the same player can appear twice in a page, under two outreach ids). `MessageRailResults` keeps that rule for you: the first answer per recipient wins.
 

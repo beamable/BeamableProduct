@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   undeclared hub no longer invents one: a hub exists only as a `hub: true` mount, and such pages are
   skipped with a dev warning.
 - **`ExtensionMountPoint.selector`.** A mount lists the site ids it fills in `siteIds`
-  (`["extension-page"]`, `["campaign-offer"]`): bare ids, no `#`, and no parent's Name in `page`.
+  (`["extension-page"]`, `["journey-offer"]`): bare ids, no `#`, and no parent's Name in `page`.
   A mount shows in every instance of its sites. `page` is now optional: a URL pattern for
   `extension-page`, relative to the owner's route for a `route-tabs` site (`"stats"`), unused
   otherwise.

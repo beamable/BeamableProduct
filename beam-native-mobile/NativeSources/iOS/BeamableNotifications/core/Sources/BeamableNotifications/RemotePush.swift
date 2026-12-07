@@ -70,13 +70,13 @@ public final class RemotePush: NSObject {
         let id = obj["bmnId"]?.stringValue
             ?? obj["aps"]?["thread-id"]?.stringValue
             ?? UUID().uuidString
-        // Lift the campaign intent-data so a silent push that's part of a tracked
-        // campaign still surfaces the full schema (and can fire the Received funnel event).
-        let intent = obj.bmnCampaignIntent
+        // Lift the journey intent-data so a silent push that's part of a tracked
+        // journey still surfaces the full schema (and can fire the Received funnel event).
+        let intent = obj.bmnJourneyIntent
         let data = NotificationData(
             id: id,
             deepLink: obj.bmnDeepLink,
-            campaignId: intent.campaignId,
+            journeyId: intent.journeyId,
             nodeId: intent.nodeId,
             gamerTag: intent.gamerTag,
             accountId: intent.accountId,
@@ -84,7 +84,7 @@ public final class RemotePush: NSObject {
             outreachId: intent.outreachId,
             trackId: intent.trackId,
             offers: intent.offers,
-            campaignData: intent.campaignData,
+            journeyData: intent.journeyData,
             userInfo: obj
         )
         PluginRegistry.shared.dispatchNotificationReceived(data)

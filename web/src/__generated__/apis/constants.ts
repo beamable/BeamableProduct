@@ -21,10 +21,6 @@ export const viewIdPlaceholder = "{viewId}";
 
 export const pullRequestIdPlaceholder = "{pullRequestId}";
 
-export const campaignIdPlaceholder = "{campaignId}";
-
-export const versionPlaceholder = "{version}";
-
 export const customerIdPlaceholder = "{customerId}";
 
 export const realmIdPlaceholder = "{realmId}";
@@ -46,6 +42,10 @@ export const partNumberPlaceholder = "{partNumber}";
 export const importIdPlaceholder = "{importId}";
 
 export const namePlaceholder = "{name}";
+
+export const journeyIdPlaceholder = "{journeyId}";
+
+export const versionPlaceholder = "{version}";
 
 export const idPlaceholder = "{id}";
 

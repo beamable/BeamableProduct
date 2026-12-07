@@ -117,7 +117,7 @@ public static class LocalStackLiveness
 	private static readonly string[] StackImages =
 	{
 		"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
-		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableCampaignRuntime",
+		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
 		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
 	};
 

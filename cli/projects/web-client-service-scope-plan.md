@@ -36,9 +36,9 @@ realm service from a zone is `zoneBeam.assumeRealm(pid)`, which returns a `BeamS
   `lib/rosterClient.ts`).
 
 Affected today: 8 zone extensions in agentic-portal depend on realm services (the three message
-rails, `PlayerEngagementCampaignOfferCatalogService`, `PlayerStatsService`). The reverse mistake
+rails, `PlayerEngagementJourneyOfferCatalogService`, `PlayerStatsService`). The reverse mistake
 also shows up there, which suggests stale generation:
-`campaigns/beamable/clients/CampaignServiceZoneClient.ts` is typed `BeamBase`.
+`journeys/beamable/clients/CampaignServiceZoneClient.ts` is typed `BeamBase`.
 
 The generic `GenerateWebClientCommand` (`:58`) always uses the default `BeamBase`, so a zone
 service's client comes out as `BeamBase` there too.

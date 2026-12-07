@@ -3,15 +3,15 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignLifecycle } from './enums/CampaignLifecycle';
+import type { JourneyLifecycle } from './enums/JourneyLifecycle';
 
 export type QueueConflictDto = { 
   blocking?: boolean; 
-  campaignId?: string; 
   experiment?: boolean; 
   from?: Date; 
+  journeyId?: string; 
   name?: string; 
-  phase?: CampaignLifecycle; 
+  phase?: JourneyLifecycle; 
   to?: Date; 
   version?: number; 
 };

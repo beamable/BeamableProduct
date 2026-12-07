@@ -173,7 +173,7 @@ export default function EmailTab() {
       <Section title="Email rail">
         <Hint>
           Email delivery is opt-in. Attach an email above first — opting in without one is
-          rejected — then opt in so the backend routes campaigns to the `email` rail (POST
+          rejected — then opt in so the backend routes journeys to the `email` rail (POST
           /api/message-rail/register), which resolves your address server-side at send time.
         </Hint>
         <AsyncButton label="Opt in to email" run={() => setRailOptIn('email', true)} />

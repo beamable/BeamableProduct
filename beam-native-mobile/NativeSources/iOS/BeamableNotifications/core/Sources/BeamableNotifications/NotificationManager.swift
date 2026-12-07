@@ -254,8 +254,8 @@ public final class NotificationManager: NSObject {
     }
 
     /// Emit a **`beam_clicked`** funnel event for an in-app offer click, attributed to the
-    /// originating campaign. There is deliberately no conversion counterpart: the platform
-    /// concludes a conversion when the player meets a campaign objective, and ignores any a
+    /// originating journey. There is deliberately no conversion counterpart: the platform
+    /// concludes a conversion when the player meets a journey objective, and ignores any a
     /// device reports.
     public func trackOfferClicked(_ request: OfferTrackRequest) {
         emitOfferFunnel(.clicked, request: request)
@@ -265,13 +265,13 @@ public final class NotificationManager: NSObject {
         let auth = SharedConfig.shared.loadAuthConfig()
         let intent = request.intent(fallbackAuth: auth)
         guard let event = BeamableAnalytics.makeEvent(type, intent: intent, offer: request.offer) else {
-            NSLog("[BeamableNotifications] trackOffer %@ skipped: missing campaign/scope", type.label)
+            NSLog("[BeamableNotifications] trackOffer %@ skipped: missing journey/scope", type.label)
             // Still report: this call never reaches `BeamableAnalytics.emit`, so without it a
             // caller awaiting `onFunnelResult` would just time out with no reason.
             // The label, not the wire name: every other `FunnelResult` reports `event.funnelType`,
             // which is the label, and a caller matching on it must see one spelling.
             let result = FunnelResult(funnelType: type.label, ok: false, statusCode: 0,
-                                      message: "skipped: missing campaignId/nodeId")
+                                      message: "skipped: missing journeyId/nodeId")
             dispatch { self.onFunnelResult?(result) }
             return
         }
@@ -430,16 +430,16 @@ extension NotificationData {
         var info: [String: JSONValue] = [:]
         for (k, v) in content.userInfo { info["\(k)"] = JSONValue(any: v) }
         let deepLink = info.bmnDeepLink
-        // Lift the campaign intent-data schema so engines get the full context, not
+        // Lift the journey intent-data schema so engines get the full context, not
         // just the deep link. Parsing here means cold-start launch payloads carry it too.
-        let intent = info.bmnCampaignIntent
+        let intent = info.bmnJourneyIntent
         self.init(
             id: id,
             title: content.title.isEmpty ? nil : content.title,
             body: content.body.isEmpty ? nil : content.body,
             subtitle: content.subtitle.isEmpty ? nil : content.subtitle,
             deepLink: deepLink,
-            campaignId: intent.campaignId,
+            journeyId: intent.journeyId,
             nodeId: intent.nodeId,
             gamerTag: intent.gamerTag,
             accountId: intent.accountId,
@@ -447,7 +447,7 @@ extension NotificationData {
             outreachId: intent.outreachId,
             trackId: intent.trackId,
             offers: intent.offers,
-            campaignData: intent.campaignData,
+            journeyData: intent.journeyData,
             userInfo: info
         )
     }

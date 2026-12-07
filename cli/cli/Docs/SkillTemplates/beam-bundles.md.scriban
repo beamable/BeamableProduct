@@ -126,7 +126,7 @@ description: Author, publish and govern marketplace bundles of services, storage
 | `bundles releases` page size (walks every page unless `--limit`) | 200 | `BundleReleasesCommand.PageSize` |
 | `bundles history` / `bundles source list` / `bundles search` default `--limit` | 50 / 20 / 50 | Command options |
 
-Never in a source archive: `.git`, `bin`, `obj`, `node_modules`, `.beamable/temp`, `.beamable/local`, `.wingman`. Archives are deterministic (fixed timestamps), so unchanged source keeps its hash and isn't uploaded again.
+Never in a source archive: `.git`, `bin`, `obj`, `node_modules`, `.beamable/temp`, `.beamable/local`, `.wingman`, a portal extension's `assets/` build output. A portal extension's archive also carries every `file:` library it links from outside its folder (and the ones those link), under `beam-libs/<folder name>`, with its `package.json` and `package-lock.json` pointed there, so the delivered source installs and builds as-is. Archives are deterministic (fixed timestamps), so unchanged source keeps its hash and isn't uploaded again.
 
 ## Usage Guide
 
