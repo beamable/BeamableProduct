@@ -30,5 +30,11 @@ then
     echo "Not running due to dry run."
     exit $?
 else
-    dotnet nuget push $BUILD_OUTPUT/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${NUGET_TOOLS_KEY} --skip-duplicate --timeout 3600
+    # NUGET_API_KEY is the short-lived key from the NuGet/login (Trusted Publishing) workflow step.
+    if [ -z "$NUGET_API_KEY" ]
+    then
+        echo "NUGET_API_KEY is empty. Check the 'NuGet login (Trusted Publishing)' step and the nuget.org trusted publishing policy."
+        exit 1
+    fi
+    dotnet nuget push $BUILD_OUTPUT/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${NUGET_API_KEY} --skip-duplicate --timeout 3600
 fi

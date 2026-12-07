@@ -47,6 +47,11 @@ jobs:
   nuget:
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    # nuget.org Trusted Publishing: the policy for this workflow is restricted to the `nuget` environment.
+    environment: nuget
+    permissions:
+      contents: write # gh release create
+      id-token: write # OIDC token exchanged for a short-lived NuGet API key
     concurrency:
       group: release-nuget
       cancel-in-progress: true
@@ -190,15 +195,23 @@ jobs:
         run: AWS_ACCESS_KEY_ID=${{secrets.AWS_KEY_ID}} AWS_SECRET_ACCESS_KEY=${{secrets.AWS_SECRET_ACCESS_KEY}} AWS_REGION=us-west-2 aws cloudfront create-invalidation --cli-input-json file://cloudfront-invalidation.json
 
 
+      # The key it returns is valid for one hour, so this runs right before the push.
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        if: ${{ inputs.dryRun == false }}
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Publish Nuget Packages
-        if: ${{ inputs.dryRun == false }} 
+        if: ${{ inputs.dryRun == false }}
         run: sh ./build/bin/release-nuget.sh
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
           VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
           VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
           DRY_RUN: ${{ inputs.dryRun }}
-          NUGET_TOOLS_KEY: ${{ secrets.NUGET_TOOLS_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
 
       - name: Publish Changelog
         continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
