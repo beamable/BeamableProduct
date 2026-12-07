@@ -4,5 +4,7 @@
  */
 
 export type SendMessagesResponse = { 
-  trackId: string; 
+  sendId: string; 
+  recipients?: number; 
+  repeats?: number; 
 };

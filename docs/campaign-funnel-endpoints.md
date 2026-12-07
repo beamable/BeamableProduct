@@ -43,9 +43,7 @@ with two words, and are one word now. There is **no fallback** for the old spell
 table that mapped several names onto one stage was deleted. A build emitting `Opened` counts nothing
 from the moment the server deploys, so the rename is lockstep with the server.
 
-The same names apply to the rail's out-of-band endpoint, `POST /message-rail/funnel` (`Stage` must be
-`beam_delivered`, `beam_opened` or `beam_clicked`, otherwise `400 InvalidFunnelStage`), and to the
-email tracking link, whose click URL is `…?s=beam_clicked`. An email link minted with `?s=Clicked` now
+The same names apply to the email tracking link, whose click URL is `…?s=beam_clicked`. An email link minted with `?s=Clicked` now
 just returns the pixel and records nothing.
 
 There is deliberately no wire name for a conversion. A conversion is something the runtime concludes

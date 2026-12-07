@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `IFederatedMessageRail<T>` follows the new Message Rail federation contract: no `SendMessage`, one `MessageRailResult` per outreach id with a status from `MessageRailContract`, `MessageRailPayload.content` instead of `extraDataFed`, and `registrationData` on `UnregisterUserWithMessageRail`. See the CLI changelog.
 - Local Mode is saved per developer and project instead of in the shared configuration asset. It is off until you turn it on; a value in the shared configuration asset is ignored.
 - Leaving Local Mode requires reviewing incoming changes and conflicts before auto-sync resumes. The watcher subscribes before the final check and keeps Local Mode on if a new realm revision needs review. After activation, later publications sync normally. Unrelated local edits stay local.
 - Local Mode pauses auto-sync while History tracks realm publications. Publishing requires resolving validation errors, conflicts, and incoming changes.
