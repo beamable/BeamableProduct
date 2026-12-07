@@ -8,13 +8,13 @@ import { GET } from '@/constants';
 import { makeApiRequest } from '@/utils/makeApiRequest';
 import { POST } from '@/constants';
 import { pullRequestIdPlaceholder } from '@/__generated__/apis/constants';
-import type { BeamoPullRequestActorManifestChecksum } from '@/__generated__/schemas/BeamoPullRequestActorManifestChecksum';
 import type { CommentPullRequestRequest } from '@/__generated__/schemas/CommentPullRequestRequest';
 import type { EmptyMessage } from '@/__generated__/schemas/EmptyMessage';
 import type { GetPullRequestResponse } from '@/__generated__/schemas/GetPullRequestResponse';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
 import type { ListPullRequestsResponse } from '@/__generated__/schemas/ListPullRequestsResponse';
+import type { ManifestChecksum } from '@/__generated__/schemas/ManifestChecksum';
 import type { PullRequestStatus } from '@/__generated__/schemas/enums/PullRequestStatus';
 import type { SubmitPullRequestRequest } from '@/__generated__/schemas/SubmitPullRequestRequest';
 import type { SubmitPullRequestResponse } from '@/__generated__/schemas/SubmitPullRequestResponse';
@@ -106,11 +106,11 @@ export async function beamoGetPrsByPullRequestId(requester: HttpRequester, pullR
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function beamoPostPrsApproveByPullRequestId(requester: HttpRequester, pullRequestId: string, gamertag?: string): Promise<HttpResponse<BeamoPullRequestActorManifestChecksum>> {
+export async function beamoPostPrsApproveByPullRequestId(requester: HttpRequester, pullRequestId: string, gamertag?: string): Promise<HttpResponse<ManifestChecksum>> {
   let endpoint = "/api/beamo/prs/{pullRequestId}/approve".replace(pullRequestIdPlaceholder, endpointEncoder(pullRequestId));
   
   // Make the API request
-  return makeApiRequest<BeamoPullRequestActorManifestChecksum>({
+  return makeApiRequest<ManifestChecksum>({
     r: requester,
     e: endpoint,
     m: POST,

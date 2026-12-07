@@ -51,7 +51,7 @@ public enum BeamableAnalytics {
   public static func makeBody(for events: [BeamableNotifications.FunnelEvent]) -> Foundation.Data?
   #endif
   #if compiler(>=5.3) && $NonescapableTypes
-  public static func makeEvent(_ type: BeamableNotifications.FunnelType, intent: BeamableNotifications.CampaignIntentData, offer: BeamableNotifications.NotificationOffer? = nil) -> BeamableNotifications.FunnelEvent?
+  public static func makeEvent(_ type: BeamableNotifications.FunnelType, intent: BeamableNotifications.JourneyIntentData, offer: BeamableNotifications.NotificationOffer? = nil) -> BeamableNotifications.FunnelEvent?
   #endif
   public static var onResult: ((BeamableNotifications.FunnelResult) -> Swift.Void)?
   #if compiler(>=5.3) && $NonescapableTypes
@@ -381,8 +381,8 @@ public struct NotificationOffer : Swift.Codable, Swift.Equatable {
   public func encode(to encoder: any Swift.Encoder) throws
   public init(from decoder: any Swift.Decoder) throws
 }
-public struct CampaignIntentData : Swift.Codable, Swift.Equatable {
-  public var campaignId: Swift.String?
+public struct JourneyIntentData : Swift.Codable, Swift.Equatable {
+  public var journeyId: Swift.String?
   public var nodeId: Swift.String?
   public var gamerTag: Swift.String?
   public var accountId: Swift.String?
@@ -391,11 +391,11 @@ public struct CampaignIntentData : Swift.Codable, Swift.Equatable {
   public var outreachId: Swift.String?
   public var trackId: Swift.String?
   public var offers: [BeamableNotifications.NotificationOffer]?
-  public var campaignData: [Swift.String : BeamableNotifications.JSONValue]?
+  public var journeyData: [Swift.String : BeamableNotifications.JSONValue]?
   #if compiler(>=5.3) && $NonescapableTypes
-  public init(campaignId: Swift.String? = nil, nodeId: Swift.String? = nil, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, campaignData: [Swift.String : BeamableNotifications.JSONValue]? = nil)
+  public init(journeyId: Swift.String? = nil, nodeId: Swift.String? = nil, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, journeyData: [Swift.String : BeamableNotifications.JSONValue]? = nil)
   #endif
-  public var isTrackedCampaign: Swift.Bool {
+  public var isTrackedJourney: Swift.Bool {
     get
   }
   public var canEmitFunnel: Swift.Bool {
@@ -406,12 +406,12 @@ public struct CampaignIntentData : Swift.Codable, Swift.Equatable {
     get
   }
   #endif
-  public static func == (a: BeamableNotifications.CampaignIntentData, b: BeamableNotifications.CampaignIntentData) -> Swift.Bool
+  public static func == (a: BeamableNotifications.JourneyIntentData, b: BeamableNotifications.JourneyIntentData) -> Swift.Bool
   public func encode(to encoder: any Swift.Encoder) throws
   public init(from decoder: any Swift.Decoder) throws
 }
 extension Swift.Dictionary where Key == Swift.String, Value == BeamableNotifications.JSONValue {
-  public var bmnCampaignIntent: BeamableNotifications.CampaignIntentData {
+  public var bmnJourneyIntent: BeamableNotifications.JourneyIntentData {
     get
   }
 }
@@ -423,7 +423,7 @@ public struct NotificationData : Swift.Codable, Swift.Equatable {
   public var deepLink: Swift.String?
   public var actionId: Swift.String?
   public var wasLaunch: Swift.Bool?
-  public var campaignId: Swift.String?
+  public var journeyId: Swift.String?
   public var nodeId: Swift.String?
   public var gamerTag: Swift.String?
   public var accountId: Swift.String?
@@ -431,12 +431,12 @@ public struct NotificationData : Swift.Codable, Swift.Equatable {
   public var outreachId: Swift.String?
   public var trackId: Swift.String?
   public var offers: [BeamableNotifications.NotificationOffer]?
-  public var campaignData: [Swift.String : BeamableNotifications.JSONValue]?
+  public var journeyData: [Swift.String : BeamableNotifications.JSONValue]?
   public var userInfo: [Swift.String : BeamableNotifications.JSONValue]
   #if compiler(>=5.3) && $NonescapableTypes
-  public init(id: Swift.String, title: Swift.String? = nil, body: Swift.String? = nil, subtitle: Swift.String? = nil, deepLink: Swift.String? = nil, actionId: Swift.String? = nil, wasLaunch: Swift.Bool? = nil, campaignId: Swift.String? = nil, nodeId: Swift.String? = nil, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, campaignData: [Swift.String : BeamableNotifications.JSONValue]? = nil, userInfo: [Swift.String : BeamableNotifications.JSONValue] = [:])
+  public init(id: Swift.String, title: Swift.String? = nil, body: Swift.String? = nil, subtitle: Swift.String? = nil, deepLink: Swift.String? = nil, actionId: Swift.String? = nil, wasLaunch: Swift.Bool? = nil, journeyId: Swift.String? = nil, nodeId: Swift.String? = nil, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, journeyData: [Swift.String : BeamableNotifications.JSONValue]? = nil, userInfo: [Swift.String : BeamableNotifications.JSONValue] = [:])
   #endif
-  public var campaignIntent: BeamableNotifications.CampaignIntentData {
+  public var journeyIntent: BeamableNotifications.JourneyIntentData {
     get
   }
   public static func == (a: BeamableNotifications.NotificationData, b: BeamableNotifications.NotificationData) -> Swift.Bool
@@ -579,7 +579,7 @@ public struct AuthConfig : Swift.Codable, Swift.Equatable {
 }
 public struct FunnelEvent : Swift.Codable, Swift.Equatable {
   public var funnelType: Swift.String
-  public var campaignId: Swift.String
+  public var journeyId: Swift.String
   public var nodeId: Swift.String
   public var gamerTag: Swift.String?
   public var accountId: Swift.String?
@@ -588,10 +588,10 @@ public struct FunnelEvent : Swift.Codable, Swift.Equatable {
   public var outreachId: Swift.String?
   public var trackId: Swift.String?
   public var offers: [BeamableNotifications.NotificationOffer]?
-  public var campaignData: [Swift.String : BeamableNotifications.JSONValue]?
+  public var journeyData: [Swift.String : BeamableNotifications.JSONValue]?
   public var timestamp: Swift.Double
   #if compiler(>=5.3) && $NonescapableTypes
-  public init(funnelType: Swift.String, campaignId: Swift.String, nodeId: Swift.String, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, campaignData: [Swift.String : BeamableNotifications.JSONValue]? = nil, timestamp: Swift.Double = Date().timeIntervalSince1970)
+  public init(funnelType: Swift.String, journeyId: Swift.String, nodeId: Swift.String, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offers: [BeamableNotifications.NotificationOffer]? = nil, journeyData: [Swift.String : BeamableNotifications.JSONValue]? = nil, timestamp: Swift.Double = Date().timeIntervalSince1970)
   #endif
   public var eventName: Swift.String {
     get
@@ -637,7 +637,7 @@ public enum FunnelType : Swift.String, Swift.CaseIterable {
   }
 }
 public struct OfferTrackRequest : Swift.Codable, Swift.Equatable {
-  public var campaignId: Swift.String
+  public var journeyId: Swift.String
   public var nodeId: Swift.String
   public var gamerTag: Swift.String?
   public var accountId: Swift.String?
@@ -647,10 +647,10 @@ public struct OfferTrackRequest : Swift.Codable, Swift.Equatable {
   public var trackId: Swift.String?
   public var offer: BeamableNotifications.NotificationOffer?
   #if compiler(>=5.3) && $NonescapableTypes
-  public init(campaignId: Swift.String, nodeId: Swift.String, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offer: BeamableNotifications.NotificationOffer? = nil)
+  public init(journeyId: Swift.String, nodeId: Swift.String, gamerTag: Swift.String? = nil, accountId: Swift.String? = nil, cidPid: Swift.String? = nil, deeplink: Swift.String? = nil, outreachId: Swift.String? = nil, trackId: Swift.String? = nil, offer: BeamableNotifications.NotificationOffer? = nil)
   #endif
   #if compiler(>=5.3) && $NonescapableTypes
-  public func intent(fallbackAuth: BeamableNotifications.AuthConfig?) -> BeamableNotifications.CampaignIntentData
+  public func intent(fallbackAuth: BeamableNotifications.AuthConfig?) -> BeamableNotifications.JourneyIntentData
   #endif
   public static func == (a: BeamableNotifications.OfferTrackRequest, b: BeamableNotifications.OfferTrackRequest) -> Swift.Bool
   public func encode(to encoder: any Swift.Encoder) throws

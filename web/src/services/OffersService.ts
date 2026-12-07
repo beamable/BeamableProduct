@@ -32,7 +32,7 @@ export interface GetOffersOptions {
 }
 
 /**
- * The offers the current player was granted — by a campaign or by an operator — and redeeming them.
+ * The offers the current player was granted — by a journey or by an operator — and redeeming them.
  *
  * @remarks
  * These are the only offer routes a player token can reach; granting and revoking are operator or
@@ -62,11 +62,11 @@ export class OffersService extends ApiService {
    * - `offer.rewards` is disclosure, not a receipt: an empty list means "this provider cannot
    *   enumerate its payout", never "this offer gives nothing".
    * - `available` is **distinct from `state`**: a `Granted` offer can be unavailable because a
-   *   provider rule (stock, schedule) or the campaign's own gate is unmet. A gated offer unlocks on a
+   *   provider rule (stock, schedule) or the journey's own gate is unmet. A gated offer unlocks on a
    *   later read, with no new send — so **never cache this list across a session**, which is also
    *   true because expiry is folded in on read.
    * - `unavailableReasons` says why a `Granted` offer is unavailable; it is empty in every other
-   *   state, where `state` itself is the reason. Prefer rendering from `properties` over `message`: a campaign gate was authored for an operator, and its structured
+   *   state, where `state` itself is the reason. Prefer rendering from `properties` over `message`: a journey gate was authored for an operator, and its structured
    *   facts are what let you show "Level 7 / 10" or hide the row entirely.
    * - `Claiming` means a redeem of it is still being resolved; it cannot be redeemed again until it is.
    * - `publicProperties` is this grant's own data from its provider (it can differ per player and per
@@ -108,7 +108,7 @@ export class OffersService extends ApiService {
    * differently. Either way, never treat a successful redeem as proof the inventory changed: read the
    * inventory back if you need to know.
    *
-   * The campaign's gate is checked before the provider is asked, so a locked offer cannot be redeemed
+   * The journey's gate is checked before the provider is asked, so a locked offer cannot be redeemed
    * early.
    *
    * **This resolves for a refused redeem too.** The body is `success: false` with a `status` and a

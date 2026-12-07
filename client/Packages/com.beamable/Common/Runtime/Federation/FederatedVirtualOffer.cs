@@ -60,7 +60,7 @@ namespace Beamable.Common
 		/// <para>
 		/// Each item stands alone: one failing must not fail the rest — report it on its response
 		/// (<see cref="OfferGrantResponse.success"/>, <see cref="OfferGrantResponse.retriable"/>). A grant is
-		/// unconditional: a campaign condition is a gate the gateway re-evaluates on read, never seen here.
+		/// unconditional: a journey condition is a gate the gateway re-evaluates on read, never seen here.
 		/// </para>
 		///
 		/// <para>
@@ -100,7 +100,7 @@ namespace Beamable.Common
 
 		/// <summary>
 		/// Deliver a grant the player is redeeming. The registry already claimed it for this redeem and checked
-		/// the campaign's gate, so enforce only your own rules (cost, stock).
+		/// the journey's gate, so enforce only your own rules (cost, stock).
 		///
 		/// <para>
 		/// Idempotent by grant id: a redeem asked again — after an <see cref="OfferRedeemOutcome.Ambiguous"/>
@@ -193,7 +193,7 @@ namespace Beamable.Common
 	public class OfferItem
 	{
 		/// <summary>
-		/// The provider's own reference for this offer, and the value written to an offer entry on a campaign
+		/// The provider's own reference for this offer, and the value written to an offer entry on a journey
 		/// send node. Opaque — do not parse it or key anything durable on its shape. A provider may encode its
 		/// own routing into it.
 		/// </summary>
@@ -240,7 +240,7 @@ namespace Beamable.Common
 	// ─── Availability ──────────────────────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// Whether a player can act on a grant right now by the provider's own rules. The campaign's gate is not
+	/// Whether a player can act on a grant right now by the provider's own rules. The journey's gate is not
 	/// answered here: the gateway folds it in.
 	/// </summary>
 	[Serializable]
@@ -323,8 +323,8 @@ namespace Beamable.Common
 		public long expiresAtUnixSeconds;
 
 		/// <summary>
-		/// The caller's opaque data for this grant: what it is attributed to (a campaign adds
-		/// <see cref="OfferContract.MetadataCampaign"/> and its siblings) and the offer's own authored fields.
+		/// The caller's opaque data for this grant: what it is attributed to (a journey adds
+		/// <see cref="OfferContract.MetadataJourney"/> and its siblings) and the offer's own authored fields.
 		/// For a provider that mints an offer per hand-out rather than serving a catalog, this is the offer.
 		/// </summary>
 		public Dictionary<string, string> metadata = new Dictionary<string, string>();
@@ -344,7 +344,7 @@ namespace Beamable.Common
 		public string message;
 
 		/// <summary>
-		/// Whether the caller should try again. A campaign holds its send and retries when true, and sends the
+		/// Whether the caller should try again. A journey holds its send and retries when true, and sends the
 		/// message without the offer when false — so marking a permanent failure retriable stalls the
 		/// outreach instead of degrading it.
 		/// </summary>
@@ -496,12 +496,12 @@ namespace Beamable.Common
 		/// <summary>The conventional prefix for a provider's own authored keys in a grant's metadata.</summary>
 		public const string KeyPrefix = "offer_";
 
-		// --- Metadata a campaign adds to every grant -------------------------
+		// --- Metadata a journey adds to every grant -------------------------
 		//
 		// Reserved: an authored field of the same name is overwritten.
 
-		public const string MetadataCampaign = "beam_campaign";
-		public const string MetadataCampaignVersion = "beam_campaign_version";
+		public const string MetadataJourney = "beam_journey";
+		public const string MetadataJourneyVersion = "beam_journey_version";
 		public const string MetadataNode = "beam_node";
 		public const string MetadataOutreach = "beam_outreach";
 
@@ -544,7 +544,7 @@ namespace Beamable.Common
 		//
 		// Suggested vocabulary a provider may return in an availability's unavailableReasons, so clients can
 		// branch on and render the same reasons the same way. The platform itself reads none of them except
-		// ReasonConditionUnmet, which it returns for the campaign's gate.
+		// ReasonConditionUnmet, which it returns for the journey's gate.
 
 		public const string ReasonStatRequirement = "stat-requirement";
 		public const string ReasonAlreadyPurchased = "already-purchased";
@@ -554,7 +554,7 @@ namespace Beamable.Common
 		public const string ReasonNotActive = "not-active";
 
 		/// <summary>
-		/// The campaign gate is not satisfied yet. The player keeps the grant and it unlocks when they
+		/// The journey gate is not satisfied yet. The player keeps the grant and it unlocks when they
 		/// qualify, so a client should say "not yet" rather than "not for you".
 		/// </summary>
 		public const string ReasonConditionUnmet = "condition-unmet";

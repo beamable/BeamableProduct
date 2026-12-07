@@ -41,7 +41,7 @@ import { colors, mono, radius, space } from '../../src/ui/theme';
 /**
  * Offers tab: the player half of the **virtual offer federation**.
  *
- * A campaign lane attaches an offer to the message it sends and the campaign runtime grants it to
+ * A journey lane attaches an offer to the message it sends and the journey runtime grants it to
  * each recipient as the send goes out, or an operator grants one directly; this screen is where the
  * player acts on it. Which provider
  * answers is a federation — an extension point, not a Beamable feature. Beamable keeps every grant,
@@ -443,7 +443,7 @@ export default function OffersTab() {
               ? 'Type a federation id above to list its offers.'
               : error
                 ? 'Offers not loaded.'
-                : `Nothing granted by ${store ? `"${store}"` : 'any provider'} yet. Publish a campaign lane with an offer and enrol this player, or grant one with POST /api/offers/grants.`}
+                : `Nothing granted by ${store ? `"${store}"` : 'any provider'} yet. Publish a journey lane with an offer and enrol this player, or grant one with POST /api/offers/grants.`}
           </Hint>
         ) : (
           <>
@@ -464,7 +464,7 @@ export default function OffersTab() {
 
       <Section title="From the last push">
         <Hint>
-          A campaign that attaches offers writes their grant ids, comma-separated, into the send's
+          A journey that attaches offers writes their grant ids, comma-separated, into the send's
           per-recipient data under the reserved `{OFFER_GRANTS_KEY}` key, so the message can
           deep-link straight to what you were given. This reads them off the received notification —
           no offer list needed.
@@ -493,7 +493,7 @@ export default function OffersTab() {
         ) : (
           <Hint>
             No push received this session carried `{OFFER_GRANTS_KEY}`. Most pushes do not — only a
-            campaign send whose lane has an offer does. Note the in-game rail cannot carry it at
+            journey send whose lane has an offer does. Note the in-game rail cannot carry it at
             all: Beamable mail has no field for it, so an in-game recipient claims from the list
             above.
           </Hint>
@@ -532,7 +532,7 @@ export default function OffersTab() {
             is refused by the provider rather than shown.
           </Hint>
           <Hint>
-            An offer can arrive locked. A campaign can gate one on a requirement, and that gate is
+            An offer can arrive locked. A journey can gate one on a requirement, and that gate is
             re-checked every time this list loads — so an offer you cannot claim today unlocks on
             its own once you qualify, with no new message.
           </Hint>

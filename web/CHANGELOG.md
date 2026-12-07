@@ -2,7 +2,11 @@
 
 ### Breaking
 
-- **Offers are Beamable's, not a provider's.** `CampaignOfferService` (`beam.campaignOffer`) becomes
+- `journeysGet` takes `segment` between `realm` and `skip`: a caller passing `skip`, `sort`, `tag` or
+  `gamertag` by position must pass `undefined` for `segment` first, or its value is read as the segment.
+- `account.confirmPasswordUpdate` requires `email`, the address the reset code was sent to
+  (`ConfirmPasswordUpdateParams`). The backend will soon reject password reset confirmations without it.
+- **Offers are Beamable's, not a provider's.** `JourneyOfferService` (`beam.journeyOffer`) becomes
   `OffersService` (`beam.offers`), over the `/api/offers/grants` routes (a grant is named by its id in
   the path):
   - `getOffers({ states?, federationId?, cursor? })` lists every provider's offers in one call, newest
@@ -12,43 +16,51 @@
     is the same delivery, never a second one. Retry on `status: 'pending'` (it replaces
     `purchase-pending`). `RedeemOfferOptions` is removed with its `transactionId`; `params` is the
     second positional argument.
-  - `CampaignOfferFederationId` becomes `OfferFederationId`.
-  - `CampaignOffer*` schemas become `PlayerOffer`, `PlayerOffersPage`, `RedeemOfferResult`,
-    `OfferItem`, `OfferAmount`, `OfferReason` and `OfferText`; `CampaignOfferState` becomes the
-    `OfferGrantState` enum; `RedeemCampaignOfferRequest` becomes `RedeemOfferRequest`, without
+  - `JourneyOfferFederationId` becomes `OfferFederationId`.
+  - `JourneyOffer*` schemas become `PlayerOffer`, `PlayerOffersPage`, `RedeemOfferResult`,
+    `OfferItem`, `OfferAmount`, `OfferReason` and `OfferText`; `JourneyOfferState` becomes the
+    `OfferGrantState` enum; `RedeemJourneyOfferRequest` becomes `RedeemOfferRequest`, without
     `grantId` (it is in the route).
-  - The federation type is `IFederatedVirtualOffer` (was `IFederatedCampaignVirtualOffer`). Its
+  - The federation type is `IFederatedVirtualOffer` (was `IFederatedJourneyVirtualOffer`). Its
     methods are `GrantOffers`, `RevokeGrants`, `RedeemGrant` and `GetGrantAvailability`.
   - `PlayerOffer` gains `publicProperties` (the grant's own data from its provider, which can change
     per read), `publicPropertiesTruncated` and `providerStatus` (why the provider gave no answer on
     this read).
 
-- **The campaign `Conditional` node is gone, and `AnalyticsGate` replaces it.** `NodeKind.Conditional`,
+- **The journey `Conditional` node is gone, and `AnalyticsGate` replaces it.** `NodeKind.Conditional`,
   `ConditionalBodyDto`, `ConditionDto` and `ConditionKind` are removed, and `NodeBodyDto.conditional`
   becomes `NodeBodyDto.analyticsGate` (`AnalyticsGateBodyDto { filter, observePid, maxWaitMs? }`).
 
-- **The campaign-offer contract was reshaped.** `getEntitlements` becomes
-  `getCampaignOffers(federationId, states?)`, and the route it calls becomes
-  `GET /api/campaign-offer/campaign-offers`. `states` filters by lifecycle — omit it for everything,
+- **The journey-offer contract was reshaped.** `getEntitlements` becomes
+  `getJourneyOffers(federationId, states?)`, and the route it calls becomes
+  `GET /api/journey-offer/journey-offers`. `states` filters by lifecycle — omit it for everything,
   pass `['Granted']` for what a store screen wants. "Unredeemed" was never a state: it would also
   include revoked and expired.
-- `CampaignOfferEntitlement` → `CampaignOffer`; `CampaignOfferEntitlementsResponse` →
-  `CampaignOffersResponse`. `state` is now a closed union (`'Granted' | 'Redeemed' | 'Revoked' |
+- `JourneyOfferEntitlement` → `JourneyOffer`; `JourneyOfferEntitlementsResponse` →
+  `JourneyOffersResponse`. `state` is now a closed union (`'Granted' | 'Redeemed' | 'Revoked' |
   'Expired'`) rather than an open string, and it is **capitalised** — the platform owns this state
   machine, so a store cannot invent a fifth value.
-- **`CampaignOfferListingRef` and `CampaignOfferPrice` are gone**, and `CampaignOfferReward` is now
-  `CampaignOfferAmount`. An offer carries `cost` and `rewards` as two lists of the same shape, at the
+- **`JourneyOfferListingRef` and `JourneyOfferPrice` are gone**, and `JourneyOfferReward` is now
+  `JourneyOfferAmount`. An offer carries `cost` and `rewards` as two lists of the same shape, at the
   same level — the two halves of one trade. The price used to hang off a storefront-listing wrapper,
   which meant a provider without a storefront had nowhere to say what its offer cost at all.
   Read `offer.cost[0].symbol` / `.amount` where you read `offer.listings[0].price` before.
 - `amount` is now always a real quantity. A loot roll is `1` roll, not `0` of a prize; a store that
   cannot enumerate its payout leaves `rewards` empty instead.
 
+### Added
+
+- Zone segment property types: `customersGetZonesSegmentsPropertyTypes` lists a zone's custom types
+  (`PropertyType`: name, storage, spreadsheet-style `format`), and `customersPostZonesSegmentsPropertyTypes`
+  sets and removes them in one batch, with a result per item. `ZoneStat.typeId` names the type a catalog
+  stat reads through; `ZoneStatPreset` names its built-in preset.
+- `journeysGet` takes `segment`: only the submitted journey versions that read that segment.
+
 ### Changed
 
 - **Claiming IS the purchase.** The provider spends on the player's behalf, so `redeem` is one call —
   not a commerce purchase followed by a settle. A client that buys first now charges the player twice.
-- **`available` is re-evaluated on every read.** A campaign can gate an offer, and the gate is checked
+- **`available` is re-evaluated on every read.** A journey can gate an offer, and the gate is checked
   when the list is read — so an offer the player could not claim yesterday unlocks by itself, with no
   new message. Never cache the list across a session.
 - `unavailableReasons[].properties` carries structured facts (`attribute`, `target`, `current`) so a
@@ -68,60 +80,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The offer federation is now explicitly the *virtual* offer federation.**
-  `IFederatedCampaignOffer` is renamed `IFederatedCampaignVirtualOffer` and the default provider's
+  `IFederatedJourneyOffer` is renamed `IFederatedJourneyVirtualOffer` and the default provider's
   id `beamable_store` becomes `beamable_virtual_store`. Real-money offers become a separate
   federation with its own contract, because they need platform product ids, a native purchase flow,
   receipt verification and an external settlement callback — none of which a soft-currency offer
   has any use for, and all of which every virtual provider was inheriting as fields it could not
   fill.
 
-  Consequently `CampaignOfferPrice` drops `realPriceCents`, `currencyCode` and `productIds`: a
-  price is now a currency `symbol` and `amount`. The gateway route, the reserved campaign payload
-  keys and the `CampaignOffer*` type names are unchanged — those are shared dispatch vocabulary
+  Consequently `JourneyOfferPrice` drops `realPriceCents`, `currencyCode` and `productIds`: a
+  price is now a currency `symbol` and `amount`. The gateway route, the reserved journey payload
+  keys and the `JourneyOffer*` type names are unchanged — those are shared dispatch vocabulary
   across offer federations, in the same way one message-rail route serves push, email and ingame.
 
-- **A campaign condition has one evaluator: the platform.** `VerifyConditions` is removed from
-  `IFederatedCampaignVirtualOffer` (four methods now), along with `CampaignConditionCheck` /
-  `CampaignConditionVerdict` and the Portal's `offer-condition` extension site. A condition could name
+- **A journey condition has one evaluator: the platform.** `VerifyConditions` is removed from
+  `IFederatedJourneyVirtualOffer` (four methods now), along with `JourneyConditionCheck` /
+  `JourneyConditionVerdict` and the Portal's `offer-condition` extension site. A condition could name
   a federation of its own, which the gateway asked over HTTP; it bought a yes/no verdict about an
   opaque payload — no progress, no message of its own — and cost a method every provider had to
   implement, which Beamable's own store could only stub out as an empty verdict. **A store that wants a
-  gate of its own reports it on `available` / `unavailableReasons`**, in `GetCampaignOffers` and
+  gate of its own reports it on `available` / `unavailableReasons`**, in `GetJourneyOffers` and
   `RedeemOffer`, where it can also say *why*.
 
   None of this is client-reachable: `VerifyConditions` was gateway→service only and was never a
-  generated route, so `beam.campaignOffer` is unaffected. `conditionToken` still round-trips through a
+  generated route, so `beam.journeyOffer` is unaffected. `conditionToken` still round-trips through a
   store opaquely, and an unmet gate's reason now carries `attribute`, `target` and `current`, so a
   client can render "Level 3 / 10" instead of only an operator's sentence — `current` travels only from
   a public stats namespace.
 
 ### Added
 
-- `CampaignOfferService` (`beam.campaignOffer`) — the player half of the **virtual offer
-  federation** (`IFederatedCampaignVirtualOffer`): `getEntitlements(federationId)` and
-  `redeem(federationId, grantId)`, the only two campaign-offer routes a player token can reach. The
+- `JourneyOfferService` (`beam.journeyOffer`) — the player half of the **virtual offer
+  federation** (`IFederatedJourneyVirtualOffer`): `getEntitlements(federationId)` and
+  `redeem(federationId, grantId)`, the only two journey-offer routes a player token can reach. The
   federation id is always a parameter; `'beamable_virtual_store'` is the default provider Beamable
   ships, not a special case. `redeem` resolves for a refused claim — check `success` on the body.
   Claiming does not pay out: a virtual offer is bought with soft currency through
   `POST /object/commerce/{playerId}/purchase`, and the claim settles the grant afterwards.
-- `CampaignOfferEntitlement` now carries the offer inline: `offer`, `listings`, `available` and
+- `JourneyOfferEntitlement` now carries the offer inline: `offer`, `listings`, `available` and
   `unavailableReasons`. One `getEntitlements` call is enough to render a store screen, instead of
   a `GetOffer` fan-out per row. All optional — a provider may omit `offer` and the client falls
   back to the opaque `offerId`.
-- `CampaignOfferReward` and `CampaignOfferItem.rewards` — what an offer actually gives the player,
+- `JourneyOfferReward` and `JourneyOfferItem.rewards` — what an offer actually gives the player,
   itemised, so a bundle can disclose its contents instead of reaching the player as a title and a
   price. `type` is an **open string** (`currency`, `item`, `entitlement`, `lootRoll`,
   or a store's own), so never switch on it exhaustively; render what you know and fall back to
   `title`/`symbol`. It is disclosure, not a receipt — never reconcile it against what landed, and
   an empty list means "this store cannot enumerate its payout", not "gives nothing".
-- `CampaignOfferCatalogResponse.properties` — a catalog-level escape hatch, with two well-known keys
+- `JourneyOfferCatalogResponse.properties` — a catalog-level escape hatch, with two well-known keys
   (`withheldCount`, `withheldReason`). An empty `offers` list cannot distinguish "nothing authored yet"
   from "this store has listings but none it can offer here", and only the provider knows which; these
   let it say so in a sentence a surface renders verbatim. Absence means nothing was withheld.
-- New campaign-offer schemas: `CampaignOfferItem`, `CampaignOfferListingRef`, `CampaignOfferPrice`
-  (a soft-currency `symbol` and `amount`, plus a display `label`), `CampaignOfferReason`,
-  `CampaignOfferReward`, `CampaignOfferText`. Each of
-  `CampaignOfferListingRef`, `CampaignOfferPrice`, `CampaignOfferReason` and `CampaignOfferReward`
+- New journey-offer schemas: `JourneyOfferItem`, `JourneyOfferListingRef`, `JourneyOfferPrice`
+  (a soft-currency `symbol` and `amount`, plus a display `label`), `JourneyOfferReason`,
+  `JourneyOfferReward`, `JourneyOfferText`. Each of
+  `JourneyOfferListingRef`, `JourneyOfferPrice`, `JourneyOfferReason` and `JourneyOfferReward`
   carries a `properties` escape hatch, so a third-party store can extend the contract without a
   version bump.
 - `beam.on('segments.transition', handler)` — subscribe to segment membership changes. The handler
@@ -158,28 +170,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `optIn(federationId, registrationData?)` and `optOut(federationId)` for player opt-in and
   opt-out on a message rail (`push`, `email`, `ingame`, or any deployed `IMessageRailFederation`
   id), plus the `MessageRailFederationId` type. Re-calling `optIn` refreshes a rotated push token.
-- Generated API surface for campaigns, data bindings, and the message rail: `CampaignApi`
+- Generated API surface for journeys, data bindings, and the message rail: `JourneyApi`
   (draft, publish, status, funnel, deactivate, archive, reactivate), `DataBindingApi`,
   `MessageRailApi` (`register`, `unregister`, `messages`, `staging`), and segment property
   recompute on `SegmentsApi`.
 - `beam.analytics` / `beamServer.analytics(playerId)` — an `AnalyticsService` with `track(event)`,
   `trackBatch(events)` and the never-throwing `trackSafely(event)`, plus the `AnalyticsEvent` type
   and the `FunnelStage` constant (`beam_delivered` / `beam_opened` / `beam_clicked` — the reserved
-  names the campaign funnel watches). The SDK could previously only *query* analytics
+  names the journey funnel watches). The SDK could previously only *query* analytics
   (`analyticsPostQuery`) and had no way to emit at all, so a web or React Native game could not
-  report campaign funnel stages the way Unity and the native push SDKs do.
+  report journey funnel stages the way Unity and the native push SDKs do.
 - `beam.mail` / `beamServer.mail(playerId)` — a `MailService` with `list(params)`, `get(id)`,
   `markAsRead(id)` and `update(params)`, plus the `MailState` constant object and the
   `MailStateValue`, `MailListParams` and `MailUpdateParams` types.
-- Campaign funnel `beam_opened` is now reported **automatically** when mail sent by a campaign moves
+- Journey funnel `beam_opened` is now reported **automatically** when mail sent by a journey moves
   from `Unread` to `Read` through `MailService`, so a game writes no tracking code of its own.
   Push gets that stage from the handset echoing the notification payload back; in-game mail has no
   handset, so this is the equivalent interception point. Reporting is fire-and-forget and never
   fails the read — including when `AnalyticsService` was not registered, where reading
   `beam.analytics` throws rather than returning undefined. Register `MailService` and
-  `AnalyticsService` together, or in-game campaigns silently report zero engagement.
+  `AnalyticsService` together, or in-game journeys silently report zero engagement.
 - `metadata` on the generated `Message`, `SendMailRequest` and `SendMailObjectRequest` schemas —
-  the opaque per-message map a campaign message rail stamps its `beam_outreach` / `trackId`
+  the opaque per-message map a journey message rail stamps its `beam_outreach` / `trackId`
   attribution onto.
 
 ### Changed

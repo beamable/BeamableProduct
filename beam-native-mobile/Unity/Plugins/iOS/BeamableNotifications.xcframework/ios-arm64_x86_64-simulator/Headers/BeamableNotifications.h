@@ -40,13 +40,13 @@ void bmn_getDeliveryReceipts(void);                    // -> onDeliveryReceipts
 //                         "cid":"","pid":"","host":"https://..."} — persisted to App Group.
 void bmn_configureAuth(const char *configJson);        // call on login/refresh
 void bmn_clearAuth(void);                              // call on logout
-// requestJson: OfferTrackRequest {"campaignId":"","nodeId":"","gamerTag":"","accountId":"",
+// requestJson: OfferTrackRequest {"journeyId":"","nodeId":"","gamerTag":"","accountId":"",
 //                                 "cidPid":"","deeplink":"","offer":{...}}
 void bmn_trackOfferClicked(const char *requestJson);   // emits a "beam_clicked" funnel event
 
 // Templates (feature 4) & action-button categories (feature 7).
 // Note: a remote `actions`-style push no longer needs a pre-registered category — the NSE synthesizes
-// one from the payload's `buttons` array so the campaign author's own labels render. Use
+// one from the payload's `buttons` array so the journey author's own labels render. Use
 // bmn_registerCategory for app-defined button sets, or to override that per-payload behavior.
 void bmn_registerTemplate(const char *templateJson);
 void bmn_registerCategory(const char *categoryJson);

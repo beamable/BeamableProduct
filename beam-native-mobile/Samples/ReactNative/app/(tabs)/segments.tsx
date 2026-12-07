@@ -346,7 +346,7 @@ export default function SegmentsTab() {
         <Hint>
           A segment is a rule over player STATS, authored in the Portal (Segments) — e.g.
           `CLIENT_LEVEL {'>'}= 3`. The backend watches the stat keys a rule mentions; when one
-          changes for a player it re-evaluates the rule and moves the player in or out. Campaigns,
+          changes for a player it re-evaluates the rule and moves the player in or out. Journeys,
           announcements and listings then target the segment, never a player list.
           {'\n\n'}
           A player's stats are not one bucket. They are split by NAMESPACE —

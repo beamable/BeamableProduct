@@ -4,10 +4,8 @@
  */
 
 import type { BeamoPullRequestActorPostManifestRequest } from './BeamoPullRequestActorPostManifestRequest';
-import type { PullRequestAclWidening } from './PullRequestAclWidening';
 
 export type SubmitPullRequestRequest = { 
-  aclWidenings?: PullRequestAclWidening[]; 
   comment?: string | null; 
   proposed?: BeamoPullRequestActorPostManifestRequest; 
   sourceScopeId?: string | null; 

@@ -630,7 +630,7 @@ object PushManager {
 
     internal fun dispatchNotificationOpened(json: String) {
         // Funnel: a notification tap is a `beam_opened` event. Fired natively, gated on a
-        // tracked campaign + scope/gamerTag inside trackFunnel.
+        // tracked journey + scope/gamerTag inside trackFunnel.
         appContext?.let { ctx ->
             try {
                 BeamableAnalytics.trackFunnel(
@@ -644,13 +644,13 @@ object PushManager {
     // ---- Offer click funnel helper ----------------------------------
 
     /**
-     * Emits a **Clicked** funnel event for an in-app offer click, attributed to the campaign that
+     * Emits a **Clicked** funnel event for an in-app offer click, attributed to the journey that
      * arrived in the originating notification. [intentDataJson] is the notification's
      * intent-data JSON (as delivered to the engine); [offerJson] is the single clicked offer.
-     * No-op unless campaignId + nodeId + scope + gamerTag are present.
+     * No-op unless journeyId + nodeId + scope + gamerTag are present.
      *
      * There is deliberately no conversion counterpart: the platform concludes a conversion when
-     * the player meets a campaign objective, and ignores any a device reports.
+     * the player meets a journey objective, and ignores any a device reports.
      */
     fun trackOfferClicked(intentDataJson: String, offerJson: String?) {
         trackOffer(intentDataJson, offerJson, BeamableAnalytics.FunnelType.Clicked)

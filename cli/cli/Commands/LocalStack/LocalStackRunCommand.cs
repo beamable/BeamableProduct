@@ -3343,7 +3343,7 @@ public class LocalStackRunCommand
 	/// <summary>Single-quotes a value for <c>/bin/sh</c>.</summary>
 	private static string Sq(string s) => "'" + (s ?? string.Empty).Replace("'", "'\\''") + "'";
 
-	private static string WinQuote(string s) =>
+	internal static string WinQuote(string s) =>
 		string.IsNullOrEmpty(s) ? "\"\"" : (s.Contains(' ') || s.Contains('"') ? "\"" + s.Replace("\"", "\\\"") + "\"" : s);
 
 	private static string ResolveExecutable(string command, string workDir)
@@ -3365,12 +3365,51 @@ public class LocalStackRunCommand
 		return command;
 	}
 
-	private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
+	/// <summary>
+	/// A step's arguments as the separate arguments they name. Whitespace separates them, except inside double quotes,
+	/// which group and are dropped (<c>build "C:\My Projects\a.slnx" -c Debug</c> is three arguments); <c>\"</c> is a
+	/// literal quote, and any other backslash stays as it is, so Windows paths survive. Splitting on whitespace alone
+	/// cut a quoted path with a space in two, and <see cref="WinQuote"/> then escaped the stray quotes.
+	/// </summary>
+	internal static IEnumerable<string> SplitArgs(string value)
+	{
+		var parts = new List<string>();
+		if (string.IsNullOrWhiteSpace(value)) return parts;
 
-	private static IEnumerable<string> SplitArgs(string value) =>
-		string.IsNullOrWhiteSpace(value)
-			? Array.Empty<string>()
-			: Whitespace.Split(value.Trim());
+		var current = new StringBuilder();
+		var inToken = false;
+		var quoted = false;
+		for (var i = 0; i < value.Length; i++)
+		{
+			var c = value[i];
+			if (c == '\\' && i + 1 < value.Length && value[i + 1] == '"')
+			{
+				current.Append('"');
+				inToken = true;
+				i++;
+			}
+			else if (c == '"')
+			{
+				quoted = !quoted;
+				inToken = true;
+			}
+			else if (!quoted && char.IsWhiteSpace(c))
+			{
+				if (!inToken) continue;
+				parts.Add(current.ToString());
+				current.Clear();
+				inToken = false;
+			}
+			else
+			{
+				current.Append(c);
+				inToken = true;
+			}
+		}
+
+		if (inToken) parts.Add(current.ToString());
+		return parts;
+	}
 
 	// ----------------------------------------------------------------------------------
 	// Readiness / completion

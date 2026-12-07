@@ -3,6 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
+import type { CreateKitRequest } from './CreateKitRequest';
 import type { DatasetCsvOptions } from './DatasetCsvOptions';
 import type { SetDatasetIdentityRequest } from './SetDatasetIdentityRequest';
 import type { DatasetFormat } from './enums/DatasetFormat';
@@ -13,4 +14,5 @@ export type CreateDatasetRequest = {
   csvOptions?: DatasetCsvOptions; 
   description?: string | null; 
   identity?: SetDatasetIdentityRequest; 
+  kit?: CreateKitRequest; 
 };

@@ -102,10 +102,10 @@ public class LocalStackPortGuardTests
 		var listener = ListenOnFreePort(out var port);
 		try
 		{
-			var message = LocalStackPortGuard.DescribeConflict("c# campaign runtime", port);
+			var message = LocalStackPortGuard.DescribeConflict("c# journey runtime", port);
 
 			Assert.That(message, Is.Not.Null, "a held port must produce a conflict message");
-			Assert.That(message, Does.Contain("c# campaign runtime"));
+			Assert.That(message, Does.Contain("c# journey runtime"));
 			Assert.That(message, Does.Contain(port.ToString()));
 			Assert.That(message, Does.Contain("beam local stop"), "the message must say how to clear it");
 		}
@@ -132,7 +132,7 @@ public class LocalStackPortGuardTests
 			"the Scala services and the portal run under shared runtimes");
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32881 (node)"), Is.True);
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32833 (BeamableGateway)"), Is.True);
-		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32852 (BeamableCampaignRuntime)"), Is.True);
+		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32852 (BeamableJourneyRuntime)"), Is.True);
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32844 (BeamableMessageRailRuntime)"), Is.True);
 
 		// Unrelated applications keep the generic remedy.
@@ -206,9 +206,10 @@ public class LocalStackPortGuardTests
 		Assert.That(Step("c# message rail runtime").port, Is.EqualTo(5030));
 		// 5045: 5040 is held exclusively by Windows' Connected Devices Platform service, and 5050/5031 are
 		// already claimed by BeamableAPI's own launchSettings (BeamableScheduler.Loader/.Dispatcher use 5050).
-		Assert.That(Step("c# campaign runtime").port, Is.EqualTo(5045));
+		Assert.That(Step("c# journey runtime").port, Is.EqualTo(5045));
 		// 5055 rather than the 5050 its own launchSettings declares, for that same BeamableScheduler clash.
 		Assert.That(Step("c# segmentation runtime").port, Is.EqualTo(5055));
+		Assert.That(Step("c# bundle runtime").port, Is.EqualTo(5060));
 		Assert.That(Step("portal frontend").port, Is.EqualTo(4950));
 		Assert.That(Step("scala: gateway").port, Is.EqualTo(9002),
 			"the scala gateway binds 9002 even though its readiness gate is the Caddy host");

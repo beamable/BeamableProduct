@@ -6,9 +6,9 @@
 import type { FileSchema } from './FileSchema';
 
 export type RegisterDatasetFileRequest = { 
-  checksum: string; 
   fileName: string; 
   sizeBytes: bigint | string; 
+  checksum?: string | null; 
   declaredSchema?: FileSchema; 
   label?: string | null; 
   partSizeBytes?: bigint | string; 

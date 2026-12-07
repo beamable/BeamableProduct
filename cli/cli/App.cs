@@ -31,6 +31,7 @@ using cli.Options;
 using cli.PlayerCommands;
 using cli.Portal;
 using cli.Services;
+using cli.Services.CliInvocation;
 using cli.Services.HttpServer;
  using cli.Services.Web;
 using cli.TempCommands;
@@ -90,6 +91,10 @@ public class App
 	};
 
 	public static MeterProvider MeterProvider;
+
+	// One for the process: its ActivitySource and Meter register process-wide and are never released, so one per
+	// app would pile up in `beam server serve`. Tracer providers find the source by name.
+	private static readonly DefaultActivityProvider CliActivityProvider = DefaultActivityProvider.CreateCliServiceProvider();
 
 	public IDependencyBuilder Commands { get; set; }
 	public IDependencyProviderScope CommandProvider { get; set; }
@@ -268,7 +273,7 @@ public class App
 		services.AddSingleton<ProcessFileLocker>();
 		services.AddSingleton<IRemotePortalConfigService, RemotePortalConfigService>();
 
-		services.AddSingleton<DefaultActivityProvider>(DefaultActivityProvider.CreateCliServiceProvider());
+		services.AddSingleton<DefaultActivityProvider>(CliActivityProvider);
 		services.AddSingleton<ResourceBuilder>(p =>
 		{
 			var activityProvider = p.GetService<DefaultActivityProvider>();
@@ -384,6 +389,52 @@ public class App
 		_meterProvider?.Shutdown();
 	}
 
+	/// <summary>
+	/// Ends one command run inside a long-lived process (`beam server serve`), which never reaches
+	/// <see cref="Flush"/>: exports and releases what this app created for the command, leaving the process's own
+	/// logger alone.
+	/// </summary>
+	public virtual void EndInvocation()
+	{
+		if (CommandProvider?.CanBuildService<RootCommand>() == true)
+		{
+			CommandTreeDetacher.Detach(CommandProvider.GetService<RootCommand>());
+		}
+		_activity?.Stop();
+		_activity?.Dispose();
+		_activity = null;
+		_invocationLoggerFactory?.Dispose();
+		_invocationLoggerFactory = null;
+		// Each app builds its own tracer provider (and with it a process-wide HttpClient listener), so it must go
+		// with the command. The meter provider is the process's (see MeterProvider) and is flushed at exit.
+		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BEAM_SKIP_CLI_FLUSH")))
+		{
+			_traceProvider?.ForceFlush();
+		}
+		_traceProvider?.Dispose();
+		_traceProvider = null;
+		_meterProvider = null;
+	}
+
+	// The logger factory of a command run by a long-lived process; see EndInvocation.
+	private ILoggerFactory _invocationLoggerFactory;
+
+	// False for an app that runs one command inside a long-lived process (`beam server serve`).
+	private bool _overwriteLogger = true;
+
+	/// <summary>
+	/// Makes this the logger of the app's own async context. Only an app that owns the process also makes it the
+	/// process-wide logger: a command run inside a long-lived process must leave that one to its host.
+	/// </summary>
+	private void UseLogger(ILogger logger)
+	{
+		BeamableZLoggerProvider.LogContext.Value = logger;
+		if (_overwriteLogger)
+		{
+			BeamableZLoggerProvider.GlobalLogger = logger;
+		}
+	}
+
 	public virtual void Configure(
 		Action<IDependencyBuilder> serviceConfigurator = null,
 		Action<IDependencyBuilder> commandConfigurator = null,
@@ -394,6 +445,8 @@ public class App
 		if (IsBuilt)
 			throw new InvalidOperationException("The app has already been built, and cannot be configured anymore");
 		
+		_overwriteLogger = overwriteLogger;
+
 		// The LoggingLevelSwitch _could_ be controlled at runtime, if we ever wanted to do that.
 		LogSwitch = new BeamLogSwitch { Level = LogLevel.Information };
 
@@ -434,7 +487,7 @@ public class App
 					_queuedLogger.Flush(logger);
 				}
 				
-				BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+				UseLogger(logger);
 			};
 		}
 		else
@@ -444,7 +497,7 @@ public class App
 				var appCtx = provider.GetService<IAppContext>();
 				if (appCtx.ShouldEmitLogs)
 				{
-					var factory = GlobalLoggerFactory = LoggerFactory.Create(builder =>
+					var factory = _invocationLoggerFactory = LoggerFactory.Create(builder =>
 					{
 						builder.SetMinimumLevel(LogLevel.Trace);
 						builder.AddZLoggerLogProcessor(new ReporterSink(provider));
@@ -454,14 +507,14 @@ public class App
 					{
 						_queuedLogger.Flush(logger);
 					}
-					BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+					UseLogger(logger);
 				}
 			};
 		}
 
 		if (BeamableZLoggerProvider.LogContext.Value == null)
 		{
-			BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = _queuedLogger = new QueuedLogger();
+			UseLogger(_queuedLogger = new QueuedLogger());
 		}
 
 		Commands.AddSingleton(new ArgValidator<ServiceName>(arg => new ServiceName(arg)));
@@ -809,18 +862,34 @@ public class App
 		// `bundles` is its own top-level command group: `beam bundles <cmd>`
 		Commands.AddRootCommand<BundlesCommand>();
 		Commands.AddSubCommandWithHandler<NewBundleCommand, NewBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<CreateBundleCommand, CreateBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<UpdateBundleCommand, UpdateBundleCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<ListBundlesCommand, ListBundlesCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<GetBundleCommand, GetBundleCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<BundleReleasesCommand, BundleReleasesCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<BundleTagsCommand, BundleTagsCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<PromoteBundleTagCommand, PromoteBundleTagCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<YankBundleCommand, YankBundleCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<BundleAclCommand, BundleAclCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<InstallBundleCommand, InstallBundleCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<UninstallBundleCommand, UninstallBundleCommandArgs, BundlesCommand>();
-		Commands.AddSubCommandWithHandler<PruneYankedCommand, PruneYankedCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<PublishBundleCommand, PublishBundleCommandArgs, BundlesCommand>();
 		Commands.AddSubCommandWithHandler<BundlePlanCommand, BundlePlanCommandArgs, BundlesCommand>();
+		Commands.AddSubCommand<BundleNoticeCommand, CommandGroupArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<CreateBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<UpdateBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<WithdrawBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<SearchMarketplaceCommand, SearchMarketplaceCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<BundleInfoCommand, BundleInfoCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<PlacementsCommand, PlacementsCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<AcquireBundleCommand, LibraryBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<RemoveBundleCommand, LibraryBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<LibraryCommand, LibraryCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallBundleCommand, InstallBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<UninstallBundleCommand, UninstallBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<ListInstallationsCommand, ListInstallationsCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationHistoryCommand, InstallationHistoryCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationDependenciesCommand, InstallationDependenciesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationNoticesCommand, InstallationNoticesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<EndOverrideCommand, EndOverrideCommandArgs, BundlesCommand>();
+		Commands.AddSubCommand<BundleSourceCommand, CommandGroupArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<RequestSourceCommand, RequestSourceCommandArgs, BundleSourceCommand>();
+		Commands.AddSubCommandWithHandler<ListSourceDeliveriesCommand, ListSourceDeliveriesCommandArgs, BundleSourceCommand>();
 
 		Commands.AddRootCommand<ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentBakeCommand, ContentBakeCommandArgs, ContentCommand>();
@@ -894,26 +963,34 @@ public class App
 		CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 		CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
 
-		BeamableLogProvider.Provider = new BeamableZLoggerProvider();
+		// The provider has no state of its own, so the process keeps one however many apps it builds.
+		if (BeamableLogProvider.Provider is not BeamableZLoggerProvider)
+		{
+			BeamableLogProvider.Provider = new BeamableZLoggerProvider();
+		}
 		var logBuffer = new ZLoggerBufferedProcessor();
 		{ // construct some fake log setup so that we can log before the actual logs are initilaized. 
 			var factory = LoggerFactory.Create(builder => { builder.AddZLoggerLogProcessor(logBuffer); });
 			var logger = factory.CreateLogger<App>();
-			BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+			UseLogger(logger);
 		}
 		Commands.AddSingleton(logBuffer);
 		
 		CommandProvider = Commands.Build();
 
-		var sw = new Stopwatch();
-		sw.Start();
-		var _ = InstantiateAllCommands();
-		sw.Stop();
-		Log.Verbose("BUILD ALL COMMANDS TOOK : " + sw.ElapsedMilliseconds);
+		// Creating the commands attaches the shared static options to them; see CommandTreeDetacher.
+		lock (CommandTreeDetacher.TreeLock)
+		{
+			var sw = new Stopwatch();
+			sw.Start();
+			var _ = InstantiateAllCommands();
+			sw.Stop();
+			Log.Verbose("BUILD ALL COMMANDS TOOK : " + sw.ElapsedMilliseconds);
 
-		// sort the commands
-		var root = CommandProvider.GetService<RootCommand>();
-		SortCommands(root);
+			// sort the commands
+			var root = CommandProvider.GetService<RootCommand>();
+			SortCommands(root);
+		}
 	}
 
 	void SortCommands(Command root)
@@ -1278,7 +1355,7 @@ public class App
 				
 				if (Directory.Exists(otelDirectory))
 				{
-					var dirResult = DirectoryUtils.CalculateDirectorySize(otelDirectory);
+					var dirResult = DirectoryUtils.CalculateDirectorySizeCached(otelDirectory, TimeSpan.FromMinutes(1));
 
 					var maxSize = configService.LoadOtelConfigFromFile().BeamCliTelemetryMaxSize;
 
@@ -1405,7 +1482,12 @@ public class App
 			switch (ex)
 			{
 				case RequesterException requesterException:
-					Console.Error.WriteLine($"[[{requesterException.Uri}]]request error with response code: {requesterException.Status} and message: {requesterException.RequestError.message}");
+					Environment.ExitCode = context.ExitCode = 1;
+					Console.Error.WriteLine(DescribeRequestError(requesterException));
+					break;
+				case Exception when IsUnansweredPrompt(ex):
+					Environment.ExitCode = context.ExitCode = 1;
+					Console.Error.WriteLine("This command asks for confirmation, but there is no console to answer it (input or output is redirected). Run it again with --quiet (-q) to answer yes.");
 					break;
 				case CliException cliException:
 					if (cliException.ReportOnStdOut)
@@ -1466,8 +1548,7 @@ public class App
 
 			// console-only: a CliException's message can end up above a long stack trace (e.g. when wrapped in an
 			// AggregateException during manifest init), so repeat it last, in red, where it's seen without scrolling.
-			var cliError = ex as CliException ??
-			               (ex as AggregateException)?.Flatten().InnerExceptions.OfType<CliException>().FirstOrDefault();
+			var cliError = (ex as AggregateException)?.Flatten().InnerExceptions.OfType<CliException>().FirstOrDefault();
 			if (cliError != null && !appContext.UsePipeOutput && !appContext.ShowRawOutput)
 			{
 				AnsiConsole.MarkupLine($"\n[red]{Markup.Escape(cliError.Message)}[/]");
@@ -1476,6 +1557,35 @@ public class App
 		
 		
 		return commandLineBuilder.Build();
+	}
+
+	/// <summary>A failed request as one line: the route, the status, and the server's error code and description when it sent them.</summary>
+	public static string DescribeRequestError(RequesterException e)
+	{
+		var details = "";
+		if (!string.IsNullOrWhiteSpace(e.Payload))
+		{
+			try
+			{
+				var body = Newtonsoft.Json.Linq.JObject.Parse(e.Payload);
+				var code = body.Value<string>("error");
+				var description = body.Value<string>("description") ?? body.Value<string>("message");
+				details = string.Join(": ", new[] { code, description }.Where(s => !string.IsNullOrWhiteSpace(s)));
+			}
+			catch (JsonReaderException)
+			{
+				details = e.Payload.Length > 500 ? e.Payload.Substring(0, 500) + "..." : e.Payload;
+			}
+		}
+
+		return $"[{e.Uri}] request failed with status {e.Status}{(string.IsNullOrWhiteSpace(details) ? "." : $": {details}")}";
+	}
+
+	/// <summary>Whether <paramref name="ex"/> is a prompt that failed because nobody can answer it: input or output is redirected.</summary>
+	private static bool IsUnansweredPrompt(Exception ex)
+	{
+		IEnumerable<Exception> inner = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : new[] { ex };
+		return inner.Any(e => e is InvalidOperationException && e.Message.Contains("non-interactive mode"));
 	}
 
 	private void ProxyHelp(HelpContext helpContext)
