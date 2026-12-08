@@ -58,11 +58,10 @@ export class BeamRequester implements HttpRequester {
       !(body instanceof FormData)
     ) {
       body = JSON.stringify(body, BeamJsonUtils.replacer);
-    }
-
-    // If body is already a JSON string, try to parse it (applying the custom reviver),
-    // then re‐stringify with the replacer, so pre‐stringify payloads still honor the custom rules.
-    if (typeof body === 'string') {
+    } else if (typeof body === 'string') {
+      // If body is already a JSON string, try to parse it (applying the custom reviver),
+      // then re‐stringify with the replacer, so pre‐stringify payloads still honor the custom rules.
+      // Not for a body stringified above: re-parsing would round a JSON.rawJSON integer past 2^53.
       try {
         const parsed = JSON.parse(body, BeamJsonUtils.reviver);
         body = JSON.stringify(parsed, BeamJsonUtils.replacer);

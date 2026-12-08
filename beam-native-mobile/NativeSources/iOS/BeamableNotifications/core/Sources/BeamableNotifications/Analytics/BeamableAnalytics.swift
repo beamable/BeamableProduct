@@ -22,15 +22,18 @@ public enum BeamableAnalytics {
 
     /// Build the params bag (`p`) for a single funnel event. Matches the cross-platform
     /// contract: journeyId, nodeId, gamerTag, accountId, cidPid, optional offerData,
-    /// deeplink, funnelType. `funnelType` is the human-readable stage label (`Opened`), not the
-    /// `beam_*` event name — it is a display dimension the Portal renders as its "Step" column.
+    /// deeplink, funnelType, federationId — the fields the beam_* stage schemas require.
     public static func makeParams(for event: FunnelEvent) -> [String: JSONValue] {
         var p: [String: JSONValue] = [
             "journeyId": .string(event.journeyId),
             "nodeId": .string(event.nodeId),
-            "funnelType": .string(event.funnelType)
+            // The schema's enum for every push stage; the stage itself is the event name.
+            "funnelType": .string("notification"),
+            // A push sent before the rail stamped federationId came from the push rail.
+            "federationId": .string(event.federationId ?? "push")
         ]
-        if let v = event.gamerTag { p["gamerTag"] = .string(v) }
+        // The schema types gamerTag as an integer; the push carries it as a string.
+        if let v = event.gamerTag.flatMap({ Int64($0) }) { p["gamerTag"] = .number(Double(v)) }
         // accountId is auto-set to the user's gamerTag (the SDK-known player id); callers need
         // not send it. Falls back to an explicitly-provided accountId if one is present.
         if let v = event.accountId ?? event.gamerTag { p["accountId"] = .string(v) }
@@ -41,7 +44,10 @@ public enum BeamableAnalytics {
         // node coordinates come off that row. trackId rides along for BI. Omitted when the funnel
         // wasn't triggered by a journey push; the event is still recorded, just unattributed.
         if let v = event.outreachId, !v.isEmpty { p["outreachId"] = .string(v) }
-        if let v = event.trackId, !v.isEmpty { p["trackId"] = .string(v) }
+        // The schema's trackId is the outreach id when the send gave none.
+        if let v = [event.trackId, event.outreachId].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            p["trackId"] = .string(v)
+        }
         // Offers as a SINGLE flat column holding a stringified JSON array of offer objects
         // (`[{itemId,value,customData}, ...]`). Athena has no nested-object column type, so the
         // whole array travels as one string the reader JSON-parses. customData is itself free-form,
@@ -111,6 +117,7 @@ public enum BeamableAnalytics {
                            deeplink: intent.deeplink,
                            outreachId: intent.outreachId,
                            trackId: intent.trackId,
+                           federationId: intent.federationId,
                            offers: offer.map { [$0] } ?? intent.offers,
                            journeyData: intent.journeyData)
     }

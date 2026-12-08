@@ -70,6 +70,30 @@ describe('BeamRequester', () => {
     );
   });
 
+  it('keeps a JSON.rawJSON integer past 2^53 exact in an object body', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValue({ status: 200, headers: {}, body: '' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+
+    const id = (JSON as any).rawJSON('1234567890123456789');
+    await requester.request({ url: '/test', body: { id } });
+
+    expect((inner.request as any).mock.calls[0][0].body).toBe(
+      '{"id":1234567890123456789}',
+    );
+  });
+
   it('parses and re-serializes JSON string body', async () => {
     const inner = {
       request: vi

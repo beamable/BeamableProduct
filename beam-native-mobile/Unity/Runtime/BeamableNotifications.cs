@@ -331,7 +331,7 @@ namespace Beamable.Notifications
         /// </summary>
         private const string ClickedStage = "beam_clicked";
 
-        /// <summary>Human-readable label sent as the <c>funnelType</c> param (a BI/Portal display dimension).</summary>
+        /// <summary>Human-readable stage label used in log messages.</summary>
         private const string ClickedLabel = "Clicked";
 
         /// <summary>
@@ -366,7 +366,7 @@ namespace Beamable.Notifications
             new NotificationIntentData { JourneyId = journeyId, NodeId = nodeId };
 
         // Builds the funnel CoreEvent and sends it through the player's analytics service.
-        // `stage` is the event name the platform watches; `funnelType` is the readable label it carries.
+        // `stage` is the event name the platform watches; `funnelType` is the readable label for logs.
         private static void TrackOfferFunnel(string stage, string funnelType, NotificationIntentData journey, Offer offer)
         {
             if (journey == null || !journey.IsTrackedJourney)
@@ -384,7 +384,8 @@ namespace Beamable.Notifications
             var p = new Dictionary<string, object>();
             if (journey.JourneyId != null) p["journeyId"] = journey.JourneyId;
             if (journey.NodeId != null) p["nodeId"] = journey.NodeId;
-            if (journey.GamerTag != null) p["gamerTag"] = journey.GamerTag;
+            // The beam_* stage schemas type gamerTag as an integer; the push carries it as a string.
+            if (long.TryParse(journey.GamerTag, out var gamerTag)) p["gamerTag"] = gamerTag;
             if (journey.AccountId != null) p["accountId"] = journey.AccountId;
             if (journey.CidPid != null) p["cidPid"] = journey.CidPid;
             if (effectiveOffer != null) p["offerData"] = JsonSerializable.Serialize(effectiveOffer);
@@ -392,7 +393,12 @@ namespace Beamable.Notifications
             // Echo the message-rail per-recipient join key so the funnel attributes back to the exact
             // recipient the notification was delivered to (matches the backend funnel's outreachId key).
             if (journey.OutreachId != null) p["outreachId"] = journey.OutreachId;
-            p["funnelType"] = funnelType;
+            // The schema's trackId is the outreach id when the send gave none.
+            var trackId = string.IsNullOrEmpty(journey.TrackId) ? journey.OutreachId : journey.TrackId;
+            if (!string.IsNullOrEmpty(trackId)) p["trackId"] = trackId;
+            // A push sent before the rail stamped federationId came from the push rail.
+            p["federationId"] = journey.FederationId ?? "push";
+            p["funnelType"] = "notification"; // the schema's enum value for push
 
             try
             {

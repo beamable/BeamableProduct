@@ -207,10 +207,12 @@ final class CoreTests: XCTestCase {
         let p = core["p"]
         XCTAssertEqual(p?["journeyId"]?.stringValue, "camp-1")
         XCTAssertEqual(p?["nodeId"]?.stringValue, "node-1")
-        XCTAssertEqual(p?["gamerTag"]?.stringValue, "123")
+        // The beam_* stage schemas type gamerTag as an integer and fix funnelType to the push enum.
+        XCTAssertEqual(p?["gamerTag"], .number(123))
         XCTAssertEqual(p?["cidPid"]?.stringValue, "CID.PID")
-        // The param stays the human-readable label — the Portal's "Step" column reads it.
-        XCTAssertEqual(p?["funnelType"]?.stringValue, "Received")
+        XCTAssertEqual(p?["funnelType"]?.stringValue, "notification")
+        // A push sent before the rail stamped federationId falls back to the push rail.
+        XCTAssertEqual(p?["federationId"]?.stringValue, "push")
         // offerData is a single column: a stringified JSON array of offer objects.
         let offers = p?["offerData"]?.stringValue.flatMap { JSON.decode([NotificationOffer].self, from: $0) }
         XCTAssertEqual(offers?.first?.itemId, "gold")
@@ -246,7 +248,7 @@ final class CoreTests: XCTestCase {
         let legacy = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n", timestamp: 0)
         let core = BeamableAnalytics.makeCoreEvent(for: legacy)
         XCTAssertEqual(core["e"]?.stringValue, "beam_clicked")
-        XCTAssertEqual(core["p"]?["funnelType"]?.stringValue, "Clicked")
+        XCTAssertEqual(core["p"]?["funnelType"]?.stringValue, "notification")
     }
 
     func testMakeEventReturnsNilForUntrackedJourney() {
@@ -329,6 +331,20 @@ final class CoreTests: XCTestCase {
         let p = BeamableAnalytics.makeParams(for: event)
         XCTAssertEqual(p["outreachId"]?.stringValue, "outreach-1")
         XCTAssertEqual(p["trackId"]?.stringValue, "journey:c:1:send")
+    }
+
+    func testMakeParamsFallsBackTrackIdToOutreachIdAndEchoesFederationId() {
+        let intent: [String: JSONValue] = [
+            "journeyId": .string("c"), "nodeId": .string("n"), "gamerTag": .string("1"),
+            "cidPid": .string("CID.PID"), "beam_outreach": .string("outreach-1"),
+            "federationId": .string("custom"),
+        ]
+        guard let event = BeamableAnalytics.makeEvent(.opened, intent: intent.bmnJourneyIntent) else {
+            return XCTFail("opened event should be built for a tracked journey")
+        }
+        let p = BeamableAnalytics.makeParams(for: event)
+        XCTAssertEqual(p["trackId"]?.stringValue, "outreach-1")
+        XCTAssertEqual(p["federationId"]?.stringValue, "custom")
     }
 
     func testMakeParamsOmitsTheStampWhenAbsent() {

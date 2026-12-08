@@ -459,6 +459,10 @@ namespace Beamable.Notifications
         /// the Opened/Clicked funnel event so it attributes back to the exact recipient.
         /// </summary>
         public string OutreachId;
+        /// <summary>The send's attribution ref (wire key <c>trackId</c>).</summary>
+        public string TrackId;
+        /// <summary>The rail that delivered the push; null on pushes sent before the rail stamped it.</summary>
+        public string FederationId;
 
         /// <summary>True when this notification belongs to a tracked journey.</summary>
         public bool IsTrackedJourney =>
@@ -475,6 +479,8 @@ namespace Beamable.Notifications
                 if (CidPid != null) s.Serialize("cidPid", ref CidPid);
                 if (Deeplink != null) s.Serialize("deeplink", ref Deeplink);
                 if (OutreachId != null) s.Serialize("beam_outreach", ref OutreachId);
+                if (TrackId != null) s.Serialize("trackId", ref TrackId);
+                if (FederationId != null) s.Serialize("federationId", ref FederationId);
                 if (Offers != null) s.SerializeList("offers", ref Offers);
                 if (JourneyData != null) LocalRequest.SerializeFreeFormDict(s, "journeyData", ref JourneyData);
             }
@@ -487,6 +493,8 @@ namespace Beamable.Notifications
                 s.Serialize("cidPid", ref CidPid);
                 s.Serialize("deeplink", ref Deeplink);
                 s.Serialize("beam_outreach", ref OutreachId);
+                s.Serialize("trackId", ref TrackId);
+                s.Serialize("federationId", ref FederationId);
                 s.SerializeList("offers", ref Offers);
                 LocalRequest.SerializeFreeFormDict(s, "journeyData", ref JourneyData);
             }
@@ -511,6 +519,8 @@ namespace Beamable.Notifications
             intent.Deeplink = ReadDeeplink(userInfo);
             // The message-rail per-recipient join key (Beamable.Common MessageRailContract.OutreachKey).
             intent.OutreachId = AsString(userInfo, "beam_outreach");
+            intent.TrackId = AsString(userInfo, "trackId");
+            intent.FederationId = AsString(userInfo, "federationId");
 
             if (userInfo.TryGetValue("offers", out var offersRaw) && offersRaw != null)
                 intent.Offers = ParseOffers(offersRaw);
