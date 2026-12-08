@@ -45,16 +45,27 @@ jobs:
     if: ${{ !cancelled() && needs.nuget.result == 'success' }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    # Values from the build reach the shell only through env, never through ${{ }} in a script.
+    env:
+      VERSION: ${{ needs.nuget.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.nuget.outputs.sha }}
 
-      # Same toolchain as the build, chosen by the released commit (see nuget-publish.yml "Resolve toolchain").
+      # Same toolchain as the build, chosen by the released commit (see nuget-publish.yml "Resolve toolchain"),
+      # installed into a clean folder so SDKs from the runner image are not used.
       - name: Setup .NET Core SDK
         uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
           dotnet-version: ${{ needs.nuget.outputs.dotnetVersions }}
+
+      - name: Show .NET SDK
+        run: |
+          dotnet --list-sdks
+          dotnet --version
 
       - uses: actions/setup-node@v6
         with:
@@ -86,22 +97,35 @@ jobs:
           name: nuget-packages
           path: ${{ runner.temp }}/nuget-packages
 
-      # The exact CLI being released, from the packages built above (not a local 0.0.123 dev build).
+      # The exact CLI being released, from this run's packages only: the config clears every other feed, so
+      # nuget.org (or any other source) can never supply a different package with the same version.
       - name: Install CLI
-        env:
-          VERSION: ${{ needs.nuget.outputs.version }}
         run: |
-          dotnet tool install --global Beamable.Tools --version "$VERSION" --add-source "$RUNNER_TEMP/nuget-packages"
-          beam version
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/release-nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="release-artifact" value="$RUNNER_TEMP/nuget-packages" />
+            </packageSources>
+          </configuration>
+          EOF
+          dotnet tool install --global Beamable.Tools --version "$VERSION" --configfile "$RUNNER_TEMP/release-nuget.config"
+          INSTALLED=$(beam --version | tail -n 1)
+          echo "Installed CLI: $INSTALLED"
+          if [[ "$INSTALLED" != "$VERSION"* ]]; then
+            echo "::error::Installed CLI $INSTALLED does not match the released version $VERSION."
+            exit 1
+          fi
 
       - name: Prepare Unity Env
         run: sh ./build/bin/modify-unity-files.sh
         env:
-          VERSION: ${{ needs.nuget.outputs.version }}
           ENVIRONMENT: ${{ needs.nuget.outputs.buildEnv }}
 
       - name: Apply Nuget Version
-        run: jq --arg nextVersion ${{ needs.nuget.outputs.version }} '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
+        run: jq --arg nextVersion "$VERSION" '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
 
       - name: Review Unity version-default file
         run: |
@@ -120,18 +144,18 @@ jobs:
 
       - name: Skip Nuget Code Copy (dry run)
         if: ${{ inputs.dryRun }}
-        run: echo "::notice::Dry run - skipped 'Copy Nuget Code Over', because version ${{ needs.nuget.outputs.version }} is not on nuget.org."
+        run: echo "::notice::Dry run - skipped 'Copy Nuget Code Over', because version $VERSION is not on nuget.org."
 
       - name: Prepare Unity Samples
         run: sh ./../../../build/bin/prepare-samples.sh
         working-directory: ./client/Packages/com.beamable/
 
       - name: Update UPM Versions (com.beamable)
-        run: npm version ${{ needs.nuget.outputs.version }}
+        run: npm version "$VERSION"
         working-directory: ./client/Packages/com.beamable/
 
       - name: Update UPM Version (com.beamable.server)
-        run: npm version ${{ needs.nuget.outputs.version }}
+        run: npm version "$VERSION"
         working-directory: ./client/Packages/com.beamable.server/
 
       - name: Review Unity SDK Files

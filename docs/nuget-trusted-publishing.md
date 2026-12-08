@@ -17,13 +17,16 @@ Code from the commit being released never runs with publishing authority. `nuget
 | Job | What it does |
 | --- | --- |
 | `resolve` | Pins the `commit` input to one SHA and checks whether that SHA is in `main` history. A real release fails here, before anything is built, unless it was dispatched from `main` and the `NUGET_USER` variable is set. |
-| `build` | Checks out that SHA, builds it, and packs the packages with `dotnet pack`. Uploads the `.nupkg` files as the `nuget-packages` artifact. For `release.yml`, it also uploads the Unity packages as this build left them, as the `unity-packages` artifact. This job has no OIDC permission. |
+| `build` | Checks out that SHA, builds it, and packs the packages with `dotnet pack`. Uploads the `.nupkg` files as the `nuget-packages` artifact. For `release.yml`, it also uploads the Unity packages as this build left them, as the `unity-packages` artifact. In `release-nuget.yml` it also builds the otel collector and uploads it as the `otel-collector` artifact. This job has no OIDC permission and no AWS secrets. |
 | `approve-source` | Runs only when the SHA is **not** in `main` history. Waits for a `nuget-approval` reviewer to approve the SHA shown in the job name. |
-| `publish` | Runs in the `nuget` environment and is the only job with `id-token: write`. It downloads the artifact, calls `NuGet/login`, and runs `dotnet nuget push`. It runs only for real releases. It never checks out source, so all its logic comes from the workflow on `main`. |
+| `deploy-collector` | Runs only for real releases that built the collector, and only after the SHA is cleared (in `main`, or approved). Uploads the `otel-collector` artifact to S3 (`s3://beamable-otel-collector-ch/version/<version>`) and invalidates `/version/<version>/*` in CloudFront. It is the only job with the AWS secrets, and it never checks out source. |
+| `publish` | Runs in the `nuget` environment and is the only job with `id-token: write`. It downloads the artifact, calls `NuGet/login`, and runs `dotnet nuget push`. It runs only for real releases, after `deploy-collector` succeeds or is skipped, so the CLI is never published before the collector it downloads. It never checks out source, so all its logic comes from the workflow on `main`. |
 | `finalize` (in `release-nuget.yml`) | Publishes the CLI changelog and creates the `cli-<version>` GitHub release, tagged on the released SHA. |
 | `unity` (in `release.yml`) | Publishes the Unity UPM packages without building again. It restores the `unity-packages` artifact, installs the released CLI from `nuget-packages`, and runs the Unity preparation steps. It runs after `publish`, because it downloads the new `Beamable.Common` from nuget.org. |
 
-NuGet is used only when a new version is actually published. Merging a workflow change and running dry runs never touch NuGet.
+NuGet and AWS are used only when a new version is actually published. Merging a workflow change and running dry runs never touch either.
+
+Every value that comes from the dispatch inputs or from the built commit, such as the `commit` input, the ref, and the version, reaches shell scripts only through environment variables, never through `${{ }}` inside a script. The `build` job also rejects any version string that isn't a plain semantic version, so later jobs only receive safe values.
 
 Do the setup steps in order. Until step 5, the old key still exists, so reverting the workflow change brings back API-key publishing.
 
@@ -57,13 +60,20 @@ In **beamable/BeamableProduct → Settings**:
 
 | Where | What |
 | --- | --- |
-| **Environments → New environment** | Name: `nuget`. Set **Deployment branches and tags** to **Selected branches and tags**, then add `main`. Add no required reviewers, so nightly releases from `main` run unattended. |
-| **Environments → New environment** | Name: `nuget-approval`. Set **Required reviewers** to the release managers and turn on **Prevent self-review**. Limit deployment branches to `main`, as for `nuget`. |
+| **Environments → New environment** | Name: `nuget`. Set **Deployment branches and tags** to **Selected branches and tags**, then add `main`. Add no required reviewers, so nightly releases from `main` run unattended. Turn **off** **Allow administrators to bypass configured protection rules**. |
+| **Environments → New environment** | Name: `nuget-approval`. Set **Required reviewers** to the release managers and turn on **Prevent self-review**. Limit deployment branches to `main`, as for `nuget`. Turn **off** **Allow administrators to bypass configured protection rules**, so an admin can't release a commit outside `main` without a second person. |
 | **Secrets and variables → Actions → Variables** | Repository variable `NUGET_USER` = the nuget.org profile name from step 1 |
 
 The `main` branch restriction on `nuget` ensures the publish logic comes from protected `main`. It does not cover the commit being built. The `resolve` and `approve-source` jobs handle that.
 
-Create **both** environments, with their protection rules, **before** merging step 3. If a job references an environment that doesn't exist yet, GitHub creates it automatically with no protection rules. A missing `nuget-approval` environment would let releases from outside `main` publish without approval.
+Create **both** environments, with their protection rules, **before** merging step 3. If a job references an environment that doesn't exist yet, GitHub creates it automatically with no protection rules. A missing `nuget-approval` environment would let releases from outside `main` publish without approval. The workflow doesn't check this for you.
+
+Pre-merge checklist (the PR author confirms each item in the PR):
+
+- [ ] `nuget` exists, is limited to `main`, and has admin bypass turned off.
+- [ ] `nuget-approval` exists, has required reviewers and **Prevent self-review**, is limited to `main`, and has admin bypass turned off.
+- [ ] `NUGET_USER` is set to the nuget.org profile name from step 1.
+- [ ] The step 1 policy exists and names `nuget-publish.yml` and `nuget`.
 
 Leave the `NUGET_TOOLS_KEY` secret in place until step 5.
 
@@ -73,25 +83,33 @@ Merge the change that adds `nuget-publish.yml` and switches both release workflo
 
 ## 4. Verify the cutover
 
-**Dry runs.** A dry run runs `resolve` and `build`, which includes `dotnet pack` and uploading the artifacts. It skips `approve-source`, `publish` and `finalize`, and never contacts NuGet. Dry runs may be dispatched from any branch, which lets you test a workflow change before it is merged. In `release.yml`, the `unity` job still prepares and lists the Unity files but does not publish them. It also skips **Copy Nuget Code Over**, because that step downloads the new version from nuget.org.
+**Dry runs.** A dry run runs `resolve` and `build`, which includes `dotnet pack`, building the otel collector, and uploading the artifacts. It skips `approve-source`, `deploy-collector`, `publish` and `finalize`, and never contacts NuGet or AWS. Dry runs may be dispatched from any branch, which lets you test a workflow change before it is merged. In `release.yml`, the `unity` job still prepares and lists the Unity files but does not publish them. It also skips **Copy Nuget Code Over**, because that step downloads the new version from nuget.org.
 
 The NuGet login is first exercised by the first real release in item 3 below. If it fails, see [If the first real publish fails](#if-the-first-real-publish-fails).
 
-> **External writes on dry runs.** In `release-nuget.yml`, which calls `nuget-publish.yml` with `publishCollector: true`, a dry run still uploads the otel collector build to S3 (`s3://beamable-otel-collector-ch/version/<version>`) and creates a CloudFront invalidation. This happens for any tree that has `otel-collector/`.
-
-1. Run **Release Nuget Packages** with `releaseType=nightly` and `dryRun=true` twice: once with `commit=main`, and once with `commit=82ddc1043317136b9c0cd946aff7e03c23914d23` (CLI 7.4.0 on `release/unity-6.3.x`). In both runs, `build` must succeed and the run must list a non-empty `nuget-packages` artifact.
+1. Run **Release Nuget Packages** with `releaseType=nightly` and `dryRun=true` twice: once with `commit=main`, and once with `commit=82ddc1043317136b9c0cd946aff7e03c23914d23` (CLI 7.4.0 on `release/unity-6.3.x`). In both runs:
+   - `build` must succeed, and the run must list non-empty `nuget-packages` and `otel-collector` artifacts;
+   - **Show .NET SDK** must report the SDK chosen by **Resolve toolchain** (for example `10.0.*`), not a newer SDK from the runner image;
+   - **Show Go version** must report Go 1.24.
 2. Repeat the dry run against every release line you still ship from, for example `release/unity-5.1.x`, `release/unity-6.1.x` and `release/2.4.x`. Older trees without `cli/local-web` or `otel-collector` skip those steps.
 3. Run **Release Nuget Packages** with `releaseType=nightly` and `dryRun=false`, dispatched from `main` with `commit=main`. There should be no approval prompt. Check that:
    - **NuGet login (Trusted Publishing)** succeeds in the `publish` job;
    - the push log shows each package uploaded;
    - the new nightly version is listed on [Beamable.Tools](https://www.nuget.org/packages/Beamable.Tools).
-4. Run a real release from a release branch: dispatch from `main` with `commit=<release branch>`. The run must stop at **Approve release of `<sha>` (not in main)**. Check that the SHA is the intended one, approve it, and confirm that `publish` and `finalize` complete.
+4. Run a real release from a release branch, for example the 7.4.0 SHA above: dispatch from `main` with `commit=<release branch or SHA>`. The run must stop at **Approve release of `<sha>` (not in main)**. Check that:
+   - the person who dispatched the run **cannot** approve it;
+   - the SHA is the intended one.
+
+   Then have another reviewer approve it, and confirm that `deploy-collector`, `publish` and `finalize` complete.
 5. Run **Release Custom SDK and CLI** with `dryRun=true`. Check that:
    - `build` uploads both `nuget-packages` and `unity-packages`;
-   - in `unity`, **Restore Unity Packages from the build** reports Commands bindings, and **Install CLI** prints the version that was built, not `0.0.123`;
+   - `build` installs Go, because `setup.sh` needs Go 1.24 whenever the tree has `otel-collector/`;
+   - in `unity`, **Restore Unity Packages from the build** reports Commands bindings, and **Install CLI** installs the version that was built, from the run's own packages only, not `0.0.123`;
    - **Review Unity SDK Files** shows that version in `env-default.json` and in both `package.json` files.
 
    Then run it with `dryRun=false` from `main`. Check the same NuGet steps, and check that the `unity` job publishes the UPM packages.
+
+Keep the `NUGET_TOOLS_KEY` secret until every check above has passed.
 6. On nuget.org, check that the policy shows **Active**.
 
 ### If the first real publish fails
@@ -128,7 +146,7 @@ Releases always run the workflow from `main`, but the commit being released deci
 | .NET SDKs | `dotnet` (array, for example `["9.0.x", "10.0.x"]`) | — | `9.0.x`, `10.0.x` |
 | Node | `node` (for example `"20.x"`) | — | `20.x` |
 | Go (collector) | `go` (for example `"1.24.1"`) | `toolchain` (or `go`) line in `otel-collector/beamable-collector/go.mod` | `1.24.1` |
-| pnpm (CLI local web app) | `pnpm` (for example `"10.8.0"`) | `packageManager` in `cli/local-web/package.json` | `10.8.0` |
+| pnpm (CLI local web app) | — (ignored, with a warning) | `packageManager` in `cli/local-web/package.json` | `10.8.0` |
 
 Example `build/release-toolchain.json`:
 
@@ -139,7 +157,10 @@ Example `build/release-toolchain.json`:
 }
 ```
 
-- **Values must be plain versions.** `.NET` entries look like `10.0.x` or `10.0.100`. Node looks like `20`, `20.x` or `20.11.1`. Go looks like `1.24` or `1.24.1`. pnpm looks like `10.8.0`. Anything else fails the build.
+- **Values must be plain versions.** `.NET` entries look like `10.0.x` or `10.0.100`. Node looks like `20`, `20.x` or `20.11.1`. Go looks like `1.24` or `1.24.1`. Anything else fails the build.
+- **pnpm comes only from `packageManager`.** pnpm switches itself to the version in `cli/local-web/package.json`, so a `pnpm` key in the file can't take effect. The default `10.8.0` only bootstraps pnpm for a tree without `packageManager`.
+- **.NET is installed into a clean folder.** SDKs that come with the runner image are not visible, and the build fails unless the highest listed SDK is the one in use, both at the repository root and in `cli/`.
+- **Go is installed whenever the tree has `otel-collector/`,** because `setup.sh` then requires it, even when the collector isn't published. The resolved Go version must satisfy `setup.sh`'s check (currently 1.24).
 - The `unity` job in `release.yml` uses the same .NET and Node versions as the build. The `publish` job doesn't: it always uses the .NET version set in `main`, because it only pushes the packages.
 - To keep a release line on older tools, commit `build/release-toolchain.json` to **that release branch**, not to `main`. Commits without the file use the standard files and the defaults.
 - The defaults live in `nuget-publish.yml` on `main`. Before changing them, add a `build/release-toolchain.json` to every maintained release line that still needs the old versions.

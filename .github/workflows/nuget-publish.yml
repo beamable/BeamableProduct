@@ -42,13 +42,14 @@ on:
         default: 0
       publishCollector:
         type: boolean
-        description: Build the otel collector and upload it to S3 (also on dry runs).
+        description: Build the otel collector, and upload it to S3 on approved real releases.
         default: false
       uploadUnityPackages:
         type: boolean
         description: Also upload client/Packages/com.beamable and com.beamable.server, as left by this build, as the unity-packages artifact.
         default: false
     secrets:
+      # Used only by the deploy-collector job, which runs no code from the release commit.
       AWS_KEY_ID:
         required: false
       AWS_SECRET_ACCESS_KEY:
@@ -84,22 +85,33 @@ jobs:
       in_main: ${{ steps.resolve.outputs.in_main }}
       subject: ${{ steps.resolve.outputs.subject }}
     steps:
+      # Caller-supplied strings (commit, releaseType) and the ref only ever reach the shell through env,
+      # never through ${{ }} in the script, so they cannot inject commands into this job.
       - name: review options
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+          COMMIT: ${{ inputs.commit }}
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+          MAJOR: ${{ inputs.major }}
+          MINOR: ${{ inputs.minor }}
+          PATCH: ${{ inputs.patch }}
+          RC_NUMBER: ${{ inputs.rcNumber }}
+          PUBLISH_COLLECTOR: ${{ inputs.publishCollector }}
         run: |
-          echo dryRun=${{ inputs.dryRun }}
-          echo commit=${{ inputs.commit }}
-          echo releaseType=${{ inputs.releaseType }}
-          echo major=${{ inputs.major }}
-          echo minor=${{ inputs.minor }}
-          echo patch=${{ inputs.patch }}
-          echo rc=${{ inputs.rcNumber }}
-          echo publishCollector=${{ inputs.publishCollector }}
-          echo ref=${{ github.ref }}
+          echo "dryRun=$DRY_RUN"
+          echo "commit=$COMMIT"
+          echo "releaseType=$RELEASE_TYPE"
+          echo "major=$MAJOR"
+          echo "minor=$MINOR"
+          echo "patch=$PATCH"
+          echo "rc=$RC_NUMBER"
+          echo "publishCollector=$PUBLISH_COLLECTOR"
+          echo "ref=$GITHUB_REF"
 
       - name: Check release type
         if: ${{ !contains(fromJson('["nightly","rc","exp","production"]'), inputs.releaseType) }}
         run: |
-          echo "::error::Unknown releaseType '${{ inputs.releaseType }}'."
+          echo "::error::Unknown releaseType. Use nightly, rc, exp or production."
           exit 1
 
       # The workflow definition (and so the publish logic) must come from protected main.
@@ -107,7 +119,7 @@ jobs:
       - name: Require main for real releases
         if: ${{ inputs.dryRun == false && github.ref != 'refs/heads/main' }}
         run: |
-          echo "::error::Real releases must be dispatched from main, not ${{ github.ref }}. Put the release branch or SHA in the 'commit' input instead."
+          echo "::error::Real releases must be dispatched from main, not $GITHUB_REF. Put the release branch or SHA in the 'commit' input instead."
           exit 1
 
       # Catch the most likely misconfiguration before the build, not an hour later at login.
@@ -161,6 +173,7 @@ jobs:
       BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
       DOTNET_VERSIONS: ${{ steps.toolchain.outputs.dotnet }}
       NODE_VERSION: ${{ steps.toolchain.outputs.node }}
+      COLLECTOR_BUILT: ${{ steps.collector.outputs.built }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -209,8 +222,13 @@ jobs:
           fi
           if [ -z "$GO" ]; then GO=$DEFAULT_GO; GO_SOURCE=default; fi
 
-          PNPM=$(file_value pnpm); PNPM_SOURCE=$FILE
-          if [ -z "$PNPM" ] && [ -f "$LOCAL_WEB_PACKAGE" ]; then
+          # pnpm switches itself to the packageManager version (manage-package-manager-versions), so that field is the
+          # only source; the default just bootstraps pnpm when the branch has none.
+          if [ -n "$(file_value pnpm)" ]; then
+            echo "::warning::$FILE sets pnpm, which is ignored. Set packageManager in $LOCAL_WEB_PACKAGE instead."
+          fi
+          PNPM=""; PNPM_SOURCE=default
+          if [ -f "$LOCAL_WEB_PACKAGE" ]; then
             PACKAGE_MANAGER=$(jq -r '.packageManager // empty' "$LOCAL_WEB_PACKAGE")
             if [[ "$PACKAGE_MANAGER" == pnpm@* ]]; then
               PNPM=${PACKAGE_MANAGER#pnpm@}
@@ -259,10 +277,35 @@ jobs:
             echo "| pnpm | $PNPM | $PNPM_SOURCE |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # A clean install folder: the dotnet host only sees SDKs next to itself, so SDKs that come with the runner
+      # image (for example a newer major in /usr/share/dotnet) cannot be picked up, even by nested dotnet calls.
       - name: Setup .NET Core SDK
         uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
           dotnet-version: ${{ steps.toolchain.outputs.dotnet }}
+
+      - name: Show .NET SDK
+        env:
+          DOTNET_CHANNELS: ${{ steps.toolchain.outputs.dotnet }}
+        run: |
+          set -euo pipefail
+          echo "dotnet: $(command -v dotnet)"
+          dotnet --list-sdks
+          # The highest listed channel must be the SDK in use, from the repo root (dotnet pack) and from cli/
+          # (nested dotnet calls that pick up cli/global.json).
+          HIGHEST=$(echo "$DOTNET_CHANNELS" | sort -V | tail -n 1)
+          EXPECTED=$(echo "$HIGHEST" | cut -d. -f1,2)
+          for DIR in . cli; do
+            ACTUAL=$(cd "$DIR" && dotnet --version)
+            echo "SDK in $DIR: $ACTUAL"
+            if [[ "$ACTUAL" != "$EXPECTED".* ]]; then
+              echo "::error::The SDK in $DIR is $ACTUAL, but the toolchain selects $HIGHEST."
+              exit 1
+            fi
+          done
+          echo "### .NET SDK: $(dotnet --version)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v6
         with:
@@ -274,13 +317,18 @@ jobs:
           sudo apt-get install jq
           jq --version
 
-      # The collector steps also need otel-collector/, which older release lines do not have.
+      # Trees with otel-collector/ need Go even when the collector is not published: setup.sh builds the collector
+      # from source and checks the Go version. Older release lines without otel-collector/ need no Go.
       - name: Install Go
-        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
+        if: ${{ hashFiles('otel-collector/build.sh') != '' }}
         uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.toolchain.outputs.go }}
           cache-dependency-path: ./otel-collector/beamable-collector/go.sum
+
+      - name: Show Go version
+        if: ${{ hashFiles('otel-collector/build.sh') != '' }}
+        run: go version
 
       - name: Build Otel Collector
         if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
@@ -346,46 +394,56 @@ jobs:
               "exp": "staging",
               "production": "prod"
             }')[inputs.releaseType] }}
+        # The version comes from the release commit's own CLI, so it is checked here before any later job
+        # (including ones with secrets) uses it.
         run: |
-          echo "VERSION=$(cat version.txt | jq -r .data.versionString)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_PREFIX=$(cat version.txt | jq -r .data.versionPrefix)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_SUFFIX=$(cat version.txt | jq -r .data.versionSuffix)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          VERSION=$(jq -r '.data.versionString // empty' version.txt)
+          VERSION_PREFIX=$(jq -r '.data.versionPrefix // empty' version.txt)
+          VERSION_SUFFIX=$(jq -r '.data.versionSuffix // empty' version.txt)
+          if ! [[ "$VERSION_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || ! [[ "$VERSION_SUFFIX" =~ ^[0-9A-Za-z.-]*$ ]] \
+            || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+            || ! [[ "$BUILD_ENV" =~ ^(dev|staging|prod)$ ]]; then
+            echo "::error::beam version construct returned an unexpected version. See version.txt."
+            cat version.txt
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "VERSION_PREFIX=$VERSION_PREFIX" >> "$GITHUB_OUTPUT"
+          echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> "$GITHUB_OUTPUT"
           echo "BUILD_ENV=$BUILD_ENV" >> "$GITHUB_OUTPUT"
 
       - name: review version
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
+          VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+          BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
         run: |
-          echo version=${{ steps.version.outputs.VERSION }}
-          echo version prefix=${{ steps.version.outputs.VERSION_PREFIX }}
-          echo version suffix=${{ steps.version.outputs.VERSION_SUFFIX }}
-          echo build-env=${{steps.version.outputs.BUILD_ENV}}
+          echo "version=$VERSION"
+          echo "version prefix=$VERSION_PREFIX"
+          echo "version suffix=$VERSION_SUFFIX"
+          echo "build-env=$BUILD_ENV"
 
-      # Note: these collector uploads also run on dry runs.
+      # The collector is built and compressed here (also on dry runs, to validate it), but uploaded to AWS only
+      # by the deploy-collector job, after source approval and only on real releases.
       - name: Compress Collector Files
-        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
-        working-directory: otel-bin
-        run: find . -type f ! -name '*.gz' -exec gzip -k -9 {} \;
-
-      # Push the collector builds to s3 so that they can be downloaded by distros later
-      - name: Upload Collector to S3
+        id: collector
         if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
         working-directory: otel-bin
         run: |
-          AWS_ACCESS_KEY_ID=${{secrets.AWS_KEY_ID}} AWS_SECRET_ACCESS_KEY=${{secrets.AWS_SECRET_ACCESS_KEY}} AWS_REGION=us-west-2 aws s3 cp --recursive ./ s3://beamable-otel-collector-ch/version/${{ steps.version.outputs.VERSION }}  --exclude "*" --include "*.gz" --acl public-read
+          find . -type f ! -name '*.gz' -exec gzip -k -9 {} \;
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
-      # Invalidate the CDN for collector builds
-      - name: Prepare Cloudfront Invalidation
-        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
-        run: |
-          CLOUD_DISTRO=E3S54OWVMS4PQH
-          CALLER_REFERENCE=$(date -u +"%Y%m%d%H%M%S")
-          echo '{"DistributionId":"'${CLOUD_DISTRO}'","InvalidationBatch":{"CallerReference":"'${CALLER_REFERENCE}'","Paths":{"Quantity":1,"Items":["/${{ steps.setTriggerContext.outputs.triggerContext }}/*"]}}}' >> cloudfront-invalidation.json
-      - name: Preview Cloudfront Invalidation
-        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
-        run: |
-          cat cloudfront-invalidation.json
-      - name: Do Cloudfront Invalidation
-        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
-        run: AWS_ACCESS_KEY_ID=${{secrets.AWS_KEY_ID}} AWS_SECRET_ACCESS_KEY=${{secrets.AWS_SECRET_ACCESS_KEY}} AWS_REGION=us-west-2 aws cloudfront create-invalidation --cli-input-json file://cloudfront-invalidation.json
+      - name: Upload Collector
+        if: ${{ steps.collector.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: otel-collector
+          path: otel-bin/**/*.gz
+          if-no-files-found: error
+          retention-days: 7
 
       # Packing runs on dry runs too, so a dry run checks that the release packs.
       # The arguments match the former build/bin/release-nuget.sh.
@@ -449,13 +507,43 @@ jobs:
           SUBJECT: ${{ needs.resolve.outputs.subject }}
         run: echo "Approved release of $SHA ($SUBJECT)"
 
+  # Uploads the collector for an approved real release. It checks out no source, runs no code from the release
+  # commit, and is the only job that receives the AWS secrets. It runs before publish, so the collector is
+  # available before the CLI that downloads it.
+  deploy-collector:
+    needs: [resolve, build, approve-source]
+    if: ${{ !cancelled() && !inputs.dryRun && needs.build.result == 'success' && needs.build.outputs.COLLECTOR_BUILT == 'true' && (needs.resolve.outputs.in_main == 'true' || needs.approve-source.result == 'success') }}
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: us-west-2
+      VERSION: ${{ needs.build.outputs.VERSION }}
+    steps:
+      - name: Download Collector
+        uses: actions/download-artifact@v6
+        with:
+          name: otel-collector
+          path: otel-bin
+
+      # Push the collector builds to s3 so that they can be downloaded by distros later
+      - name: Upload Collector to S3
+        working-directory: otel-bin
+        run: aws s3 cp --recursive ./ "s3://beamable-otel-collector-ch/version/$VERSION" --exclude "*" --include "*.gz" --acl public-read
+
+      # Invalidate the CDN path of this version, in case it was uploaded before (for example on a re-run).
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id E3S54OWVMS4PQH --paths "/version/$VERSION/*"
+
   # The only job with OIDC, and the only place NuGet is used: real releases only, never dry runs.
   # It runs workflow code from main and pushes the packages built above; it never checks out source.
   # If it fails (for example a policy mismatch), fix the setting and use "Re-run failed jobs": it reuses the
   # nuget-packages artifact and does not rebuild.
   publish:
-    needs: [resolve, build, approve-source]
-    if: ${{ !cancelled() && !inputs.dryRun && needs.build.result == 'success' && (needs.resolve.outputs.in_main == 'true' || needs.approve-source.result == 'success') }}
+    needs: [resolve, build, approve-source, deploy-collector]
+    if: ${{ !cancelled() && !inputs.dryRun && needs.build.result == 'success' && (needs.resolve.outputs.in_main == 'true' || needs.approve-source.result == 'success') && (needs.deploy-collector.result == 'success' || needs.deploy-collector.result == 'skipped') }}
     timeout-minutes: 70
     runs-on: ubuntu-latest
     environment: nuget
