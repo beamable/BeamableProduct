@@ -899,12 +899,12 @@ public partial class ContentService
                 var text = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken) : null;
                 if ((patch || reviewed) && text == null)
                 {
-                    throw new CliException("Content was deleted. Reload before saving.");
+                    throw new CliException("Content was deleted. Reload before saving.", ContentPropertyEdits.StaleEditExitCode, useStdOut: false);
                 }
                 if (reviewed && (string.IsNullOrEmpty(expectedFileHashes[i]) ||
                     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant() != expectedFileHashes[i]))
                 {
-                    throw new CliException("Content changed after migration preview. Review the item again.");
+                    throw new CliException("Content changed after migration preview. Review the item again.", ContentPropertyEdits.StaleEditExitCode, useStdOut: false);
                 }
                 var file = text == null ? new ContentFile
                 {
