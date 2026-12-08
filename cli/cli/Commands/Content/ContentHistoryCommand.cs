@@ -115,7 +115,8 @@ public class ContentHistoryCommand : AppCommand<ContentHistoryCommandArgs>
 		AddOption(new RequireProcessIdOption(), (args, i) => args.RequireProcessId = i);
 		AddOption(new Option<long?>("--from-date", "Filter entries from this Unix timestamp (milliseconds)"), (args, l) => args.FromDate = l);
 		AddOption(new Option<long?>("--to-date", "Filter entries to this Unix timestamp (milliseconds)"), (args, l) => args.ToDate = l);
-		AddOption(new Option<List<string>>("--manifest-uids", "Filter by specific manifest UIDs"), (args, s) => args.ManifestUids = s);
+		AddOption(new Option<List<string>>("--manifest-uids", "Filter by specific manifest UIDs"),
+			(args, uids) => args.ManifestUids = uids is { Count: > 0 } ? uids : null);
 	}
 
 	public override async Task Handle(ContentHistoryCommandArgs args)

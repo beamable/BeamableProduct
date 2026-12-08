@@ -2056,7 +2056,7 @@ namespace Beamable.Editor.Tests
             try
             {
                 Event.current = new Event { type = EventType.Layout };
-                typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, owner.GetInstanceID(), 1 });
+                EditorGuiTestUtility.BeginGui(owner);
                 var summaryType = typeof(ContentWindow).GetNestedType("PublishIssueSummary", BindingFlags.NonPublic);
                 var summary = Activator.CreateInstance(summaryType, new object[] { 6, 3, 1, 1, 1, 1, 1 });
                 var popupType = typeof(ContentWindow).GetNestedType("PublishIssuesPopup", BindingFlags.NonPublic);
@@ -2130,7 +2130,7 @@ namespace Beamable.Editor.Tests
                     try
                     {
                         Event.current = input;
-                        typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, window.GetInstanceID(), 1 });
+                        EditorGuiTestUtility.BeginGui(window);
                         // The normal Editor event loop resets layout cursors between events.
                         var layoutCache = typeof(GUILayoutUtility).GetField("current", StaticFields).GetValue(null);
                         layoutCache.GetType().GetMethod("ResetCursor").Invoke(layoutCache, null);
@@ -2257,7 +2257,7 @@ namespace Beamable.Editor.Tests
                     });
                     queue.Refresh(entries, entries[0].FullId);
                     Set("_queue", queue);
-                    Set("_successMessage", new string('w', 500) + " resolved · Realm version used");
+                    Set("_successMessage", new string('w', 500) + " resolved Â· Realm version used");
                     typeof(ContentReconciliationWindow).GetMethod("CacheQueueLabels", InstanceFields).Invoke(window, null);
                 }
 
@@ -2269,7 +2269,7 @@ namespace Beamable.Editor.Tests
                     try
                     {
                         Event.current = new Event { type = eventType };
-                        typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, window.GetInstanceID(), 1 });
+                        EditorGuiTestUtility.BeginGui(window);
                         typeof(ContentReconciliationWindow).GetMethod("OnGUI", InstanceFields).Invoke(window, null);
                         if (eventType == EventType.Layout)
                             typeof(GUILayoutUtility).GetMethod("LayoutFromContainer", StaticFields).Invoke(null, new object[] { (float)width, (float)height });
