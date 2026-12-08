@@ -1,0 +1,2322 @@
+### to Boolean, invariant
+null -> null
+Int64:0 -> false
+Int64:5 -> true
+Int64:-1 -> true
+Int64:65 -> true
+Int64:300 -> true
+Int64:70000 -> true
+Int64:5000000000 -> true
+Int64:9223372036854775807 -> true
+Int64:-9223372036854775808 -> true
+Double:0 -> false
+Double:1.5 -> true
+Double:2.5 -> true
+Double:-0.5 -> true
+Double:0.1 -> true
+Double:0.3333333333333333 -> true
+Double:65 -> true
+Double:1E+30 -> true
+Double:1E+300 -> true
+Double:1.7976931348623157E+308 -> true
+Double:5E-324 -> true
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> true
+Single:3 -> true
+Single:3.4028235E+38 -> true
+Single:NaN -> true
+Int32:7 -> true
+Int32:65 -> true
+Int32:-1 -> true
+Int32:2147483647 -> true
+true -> true
+false -> false
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int32, invariant
+null -> null
+Int64:0 -> Int32:0
+Int64:5 -> Int32:5
+Int64:-1 -> Int32:-1
+Int64:65 -> Int32:65
+Int64:300 -> Int32:300
+Int64:70000 -> Int32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int32:0
+Double:1.5 -> Int32:2
+Double:2.5 -> Int32:2
+Double:-0.5 -> Int32:0
+Double:0.1 -> Int32:0
+Double:0.3333333333333333 -> Int32:0
+Double:65 -> Int32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int32:0
+Single:3 -> Int32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> Int32:1
+false -> Int32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int64, invariant
+null -> null
+Int64:0 -> Int64:0
+Int64:5 -> Int64:5
+Int64:-1 -> Int64:-1
+Int64:65 -> Int64:65
+Int64:300 -> Int64:300
+Int64:70000 -> Int64:70000
+Int64:5000000000 -> Int64:5000000000
+Int64:9223372036854775807 -> Int64:9223372036854775807
+Int64:-9223372036854775808 -> Int64:-9223372036854775808
+Double:0 -> Int64:0
+Double:1.5 -> Int64:2
+Double:2.5 -> Int64:2
+Double:-0.5 -> Int64:0
+Double:0.1 -> Int64:0
+Double:0.3333333333333333 -> Int64:0
+Double:65 -> Int64:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int64:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int64:0
+Single:3 -> Int64:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int64:7
+Int32:65 -> Int64:65
+Int32:-1 -> Int64:-1
+Int32:2147483647 -> Int64:2147483647
+true -> Int64:1
+false -> Int64:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int16, invariant
+null -> null
+Int64:0 -> Int16:0
+Int64:5 -> Int16:5
+Int64:-1 -> Int16:-1
+Int64:65 -> Int16:65
+Int64:300 -> Int16:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int16:0
+Double:1.5 -> Int16:2
+Double:2.5 -> Int16:2
+Double:-0.5 -> Int16:0
+Double:0.1 -> Int16:0
+Double:0.3333333333333333 -> Int16:0
+Double:65 -> Int16:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int16:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int16:0
+Single:3 -> Int16:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int16:7
+Int32:65 -> Int16:65
+Int32:-1 -> Int16:-1
+Int32:2147483647 -> THROWS OverflowException
+true -> Int16:1
+false -> Int16:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Byte, invariant
+null -> null
+Int64:0 -> Byte:0
+Int64:5 -> Byte:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> Byte:65
+Int64:300 -> THROWS OverflowException
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Byte:0
+Double:1.5 -> Byte:2
+Double:2.5 -> Byte:2
+Double:-0.5 -> Byte:0
+Double:0.1 -> Byte:0
+Double:0.3333333333333333 -> Byte:0
+Double:65 -> Byte:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Byte:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Byte:0
+Single:3 -> Byte:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Byte:7
+Int32:65 -> Byte:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> THROWS OverflowException
+true -> Byte:1
+false -> Byte:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to SByte, invariant
+null -> null
+Int64:0 -> SByte:0
+Int64:5 -> SByte:5
+Int64:-1 -> SByte:-1
+Int64:65 -> SByte:65
+Int64:300 -> THROWS OverflowException
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> SByte:0
+Double:1.5 -> SByte:2
+Double:2.5 -> SByte:2
+Double:-0.5 -> SByte:0
+Double:0.1 -> SByte:0
+Double:0.3333333333333333 -> SByte:0
+Double:65 -> SByte:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> SByte:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> SByte:0
+Single:3 -> SByte:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> SByte:7
+Int32:65 -> SByte:65
+Int32:-1 -> SByte:-1
+Int32:2147483647 -> THROWS OverflowException
+true -> SByte:1
+false -> SByte:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt16, invariant
+null -> null
+Int64:0 -> UInt16:0
+Int64:5 -> UInt16:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt16:65
+Int64:300 -> UInt16:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt16:0
+Double:1.5 -> UInt16:2
+Double:2.5 -> UInt16:2
+Double:-0.5 -> UInt16:0
+Double:0.1 -> UInt16:0
+Double:0.3333333333333333 -> UInt16:0
+Double:65 -> UInt16:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt16:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt16:0
+Single:3 -> UInt16:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt16:7
+Int32:65 -> UInt16:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> THROWS OverflowException
+true -> UInt16:1
+false -> UInt16:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt32, invariant
+null -> null
+Int64:0 -> UInt32:0
+Int64:5 -> UInt32:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt32:65
+Int64:300 -> UInt32:300
+Int64:70000 -> UInt32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt32:0
+Double:1.5 -> UInt32:2
+Double:2.5 -> UInt32:2
+Double:-0.5 -> UInt32:0
+Double:0.1 -> UInt32:0
+Double:0.3333333333333333 -> UInt32:0
+Double:65 -> UInt32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt32:0
+Single:3 -> UInt32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt32:7
+Int32:65 -> UInt32:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> UInt32:2147483647
+true -> UInt32:1
+false -> UInt32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt64, invariant
+null -> null
+Int64:0 -> UInt64:0
+Int64:5 -> UInt64:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt64:65
+Int64:300 -> UInt64:300
+Int64:70000 -> UInt64:70000
+Int64:5000000000 -> UInt64:5000000000
+Int64:9223372036854775807 -> UInt64:9223372036854775807
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt64:0
+Double:1.5 -> UInt64:2
+Double:2.5 -> UInt64:2
+Double:-0.5 -> UInt64:0
+Double:0.1 -> UInt64:0
+Double:0.3333333333333333 -> UInt64:0
+Double:65 -> UInt64:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt64:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt64:0
+Single:3 -> UInt64:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt64:7
+Int32:65 -> UInt64:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> UInt64:2147483647
+true -> UInt64:1
+false -> UInt64:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Char, invariant
+null -> null
+Int64:0 -> Char:0
+Int64:5 -> Char:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> Char:65
+Int64:300 -> Char:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> Char:7
+Int32:65 -> Char:65
+Int32:-1 -> Char:65535
+Int32:2147483647 -> Char:65535
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Single, invariant
+null -> null
+Int64:0 -> Single:0
+Int64:5 -> Single:5
+Int64:-1 -> Single:-1
+Int64:65 -> Single:65
+Int64:300 -> Single:300
+Int64:70000 -> Single:70000
+Int64:5000000000 -> Single:5E+09
+Int64:9223372036854775807 -> Single:9.223372E+18
+Int64:-9223372036854775808 -> Single:-9.223372E+18
+Double:0 -> Single:0
+Double:1.5 -> Single:1.5
+Double:2.5 -> Single:2.5
+Double:-0.5 -> Single:-0.5
+Double:0.1 -> Single:0.1
+Double:0.3333333333333333 -> Single:0.33333334
+Double:65 -> Single:65
+Double:1E+30 -> Single:1E+30
+Double:1E+300 -> Single:Infinity
+Double:1.7976931348623157E+308 -> Single:Infinity
+Double:5E-324 -> Single:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Single:0.1
+Single:3 -> Single:3
+Single:3.4028235E+38 -> Single:3.4028235E+38
+Single:NaN -> Single:NaN
+Int32:7 -> Single:7
+Int32:65 -> Single:65
+Int32:-1 -> Single:-1
+Int32:2147483647 -> Single:2.1474836E+09
+true -> Single:1
+false -> Single:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Double, invariant
+null -> null
+Int64:0 -> Double:0
+Int64:5 -> Double:5
+Int64:-1 -> Double:-1
+Int64:65 -> Double:65
+Int64:300 -> Double:300
+Int64:70000 -> Double:70000
+Int64:5000000000 -> Double:5000000000
+Int64:9223372036854775807 -> Double:9.223372036854776E+18
+Int64:-9223372036854775808 -> Double:-9.223372036854776E+18
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Double:0.10000000149011612
+Single:3 -> Double:3
+Single:3.4028235E+38 -> Double:3.4028234663852886E+38
+Single:NaN -> Double:NaN
+Int32:7 -> Double:7
+Int32:65 -> Double:65
+Int32:-1 -> Double:-1
+Int32:2147483647 -> Double:2147483647
+true -> Double:1
+false -> Double:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Decimal, invariant
+null -> null
+Int64:0 -> Decimal:0
+Int64:5 -> Decimal:5
+Int64:-1 -> Decimal:-1
+Int64:65 -> Decimal:65
+Int64:300 -> Decimal:300
+Int64:70000 -> Decimal:70000
+Int64:5000000000 -> Decimal:5000000000
+Int64:9223372036854775807 -> Decimal:9223372036854775807
+Int64:-9223372036854775808 -> Decimal:-9223372036854775808
+Double:0 -> Decimal:0
+Double:1.5 -> Decimal:1.5
+Double:2.5 -> Decimal:2.5
+Double:-0.5 -> Decimal:-0.5
+Double:0.1 -> Decimal:0.1
+Double:0.3333333333333333 -> Decimal:0.333333333333333
+Double:65 -> Decimal:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Decimal:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Decimal:0.1
+Single:3 -> Decimal:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Decimal:7
+Int32:65 -> Decimal:65
+Int32:-1 -> Decimal:-1
+Int32:2147483647 -> Decimal:2147483647
+true -> Decimal:1
+false -> Decimal:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to String, invariant
+null -> null
+Int64:0 -> "0"
+Int64:5 -> "5"
+Int64:-1 -> "-1"
+Int64:65 -> "65"
+Int64:300 -> "300"
+Int64:70000 -> "70000"
+Int64:5000000000 -> "5000000000"
+Int64:9223372036854775807 -> "9223372036854775807"
+Int64:-9223372036854775808 -> "-9223372036854775808"
+Double:0 -> "0"
+Double:1.5 -> "1.5"
+Double:2.5 -> "2.5"
+Double:-0.5 -> "-0.5"
+Double:0.1 -> "0.1"
+Double:0.3333333333333333 -> "0.3333333333333333"
+Double:65 -> "65"
+Double:1E+30 -> "1E+30"
+Double:1E+300 -> "1E+300"
+Double:1.7976931348623157E+308 -> "1.7976931348623157E+308"
+Double:5E-324 -> "5E-324"
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> "0.1"
+Single:3 -> "3"
+Single:3.4028235E+38 -> "3.4028235E+38"
+Single:NaN -> "NaN"
+Int32:7 -> "7"
+Int32:65 -> "65"
+Int32:-1 -> "-1"
+Int32:2147483647 -> "2147483647"
+true -> "True"
+false -> "False"
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Object, invariant
+null -> null
+Int64:0 -> Int64:0
+Int64:5 -> Int64:5
+Int64:-1 -> Int64:-1
+Int64:65 -> Int64:65
+Int64:300 -> Int64:300
+Int64:70000 -> Int64:70000
+Int64:5000000000 -> Int64:5000000000
+Int64:9223372036854775807 -> Int64:9223372036854775807
+Int64:-9223372036854775808 -> Int64:-9223372036854775808
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Single:0.1
+Single:3 -> Single:3
+Single:3.4028235E+38 -> Single:3.4028235E+38
+Single:NaN -> Single:NaN
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> true
+false -> false
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to GoldenKind, invariant
+null -> null
+Int64:0 -> GoldenKind.First
+Int64:5 -> GoldenKind.5
+Int64:-1 -> GoldenKind.-1
+Int64:65 -> GoldenKind.65
+Int64:300 -> GoldenKind.300
+Int64:70000 -> GoldenKind.70000
+Int64:5000000000 -> GoldenKind.705032704
+Int64:9223372036854775807 -> GoldenKind.-1
+Int64:-9223372036854775808 -> GoldenKind.First
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenKind.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> GoldenKind.Second
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to GoldenFlags, invariant
+null -> null
+Int64:0 -> GoldenFlags.None
+Int64:5 -> GoldenFlags.A, C
+Int64:-1 -> GoldenFlags.-1
+Int64:65 -> GoldenFlags.65
+Int64:300 -> GoldenFlags.300
+Int64:70000 -> GoldenFlags.70000
+Int64:5000000000 -> GoldenFlags.705032704
+Int64:9223372036854775807 -> GoldenFlags.-1
+Int64:-9223372036854775808 -> GoldenFlags.None
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenFlags.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> THROWS ArgumentException
+"second" -> THROWS ArgumentException
+"A, C" -> GoldenFlags.A, C
+"currency.gems" -> THROWS ArgumentException
+### to Int32?, invariant
+null -> null
+Int64:0 -> Int32:0
+Int64:5 -> Int32:5
+Int64:-1 -> Int32:-1
+Int64:65 -> Int32:65
+Int64:300 -> Int32:300
+Int64:70000 -> Int32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int32:0
+Double:1.5 -> Int32:2
+Double:2.5 -> Int32:2
+Double:-0.5 -> Int32:0
+Double:0.1 -> Int32:0
+Double:0.3333333333333333 -> Int32:0
+Double:65 -> Int32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int32:0
+Single:3 -> Int32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> Int32:1
+false -> Int32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Double?, invariant
+null -> null
+Int64:0 -> Double:0
+Int64:5 -> Double:5
+Int64:-1 -> Double:-1
+Int64:65 -> Double:65
+Int64:300 -> Double:300
+Int64:70000 -> Double:70000
+Int64:5000000000 -> Double:5000000000
+Int64:9223372036854775807 -> Double:9.223372036854776E+18
+Int64:-9223372036854775808 -> Double:-9.223372036854776E+18
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Double:0.10000000149011612
+Single:3 -> Double:3
+Single:3.4028235E+38 -> Double:3.4028234663852886E+38
+Single:NaN -> Double:NaN
+Int32:7 -> Double:7
+Int32:65 -> Double:65
+Int32:-1 -> Double:-1
+Int32:2147483647 -> Double:2147483647
+true -> Double:1
+false -> Double:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to GoldenKind?, invariant
+null -> null
+Int64:0 -> GoldenKind.First
+Int64:5 -> GoldenKind.5
+Int64:-1 -> GoldenKind.-1
+Int64:65 -> GoldenKind.65
+Int64:300 -> GoldenKind.300
+Int64:70000 -> GoldenKind.70000
+Int64:5000000000 -> GoldenKind.705032704
+Int64:9223372036854775807 -> GoldenKind.-1
+Int64:-9223372036854775808 -> GoldenKind.First
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenKind.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> GoldenKind.Second
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to DateTime, invariant
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to OptionalInt, invariant
+null -> OptionalInt(no value)
+Int64:0 -> OptionalInt(Int32:0)
+Int64:5 -> OptionalInt(Int32:5)
+Int64:-1 -> OptionalInt(Int32:-1)
+Int64:65 -> OptionalInt(Int32:65)
+Int64:300 -> OptionalInt(Int32:300)
+Int64:70000 -> OptionalInt(Int32:70000)
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> OptionalInt(Int32:0)
+Double:1.5 -> OptionalInt(Int32:2)
+Double:2.5 -> OptionalInt(Int32:2)
+Double:-0.5 -> OptionalInt(Int32:0)
+Double:0.1 -> OptionalInt(Int32:0)
+Double:0.3333333333333333 -> OptionalInt(Int32:0)
+Double:65 -> OptionalInt(Int32:65)
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> OptionalInt(Int32:0)
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> OptionalInt(Int32:0)
+Single:3 -> OptionalInt(Int32:3)
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> OptionalInt(Int32:7)
+Int32:65 -> OptionalInt(Int32:65)
+Int32:-1 -> OptionalInt(Int32:-1)
+Int32:2147483647 -> OptionalInt(Int32:2147483647)
+true -> OptionalInt(Int32:1)
+false -> OptionalInt(Int32:0)
+"" -> OptionalInt(Int32:0)
+"text" -> OptionalInt(Int32:0)
+"12" -> OptionalInt(Int32:0)
+"1.5" -> OptionalInt(Int32:0)
+"true" -> OptionalInt(Int32:0)
+"Second" -> OptionalInt(Int32:0)
+"second" -> OptionalInt(Int32:0)
+"A, C" -> OptionalInt(Int32:0)
+"currency.gems" -> OptionalInt(Int32:0)
+### to OptionalString, invariant
+null -> OptionalString(no value)
+Int64:0 -> OptionalString("0")
+Int64:5 -> OptionalString("5")
+Int64:-1 -> OptionalString("-1")
+Int64:65 -> OptionalString("65")
+Int64:300 -> OptionalString("300")
+Int64:70000 -> OptionalString("70000")
+Int64:5000000000 -> OptionalString("5000000000")
+Int64:9223372036854775807 -> OptionalString("9223372036854775807")
+Int64:-9223372036854775808 -> OptionalString("-9223372036854775808")
+Double:0 -> OptionalString("0")
+Double:1.5 -> OptionalString("1.5")
+Double:2.5 -> OptionalString("2.5")
+Double:-0.5 -> OptionalString("-0.5")
+Double:0.1 -> OptionalString("0.1")
+Double:0.3333333333333333 -> OptionalString("0.3333333333333333")
+Double:65 -> OptionalString("65")
+Double:1E+30 -> OptionalString("1E+30")
+Double:1E+300 -> OptionalString("1E+300")
+Double:1.7976931348623157E+308 -> OptionalString("1.7976931348623157E+308")
+Double:5E-324 -> OptionalString("5E-324")
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> OptionalString("0.1")
+Single:3 -> OptionalString("3")
+Single:3.4028235E+38 -> OptionalString("3.4028235E+38")
+Single:NaN -> OptionalString("NaN")
+Int32:7 -> OptionalString("7")
+Int32:65 -> OptionalString("65")
+Int32:-1 -> OptionalString("-1")
+Int32:2147483647 -> OptionalString("2147483647")
+true -> OptionalString("True")
+false -> OptionalString("False")
+"" -> OptionalString("")
+"text" -> OptionalString("text")
+"12" -> OptionalString("12")
+"1.5" -> OptionalString("1.5")
+"true" -> OptionalString("true")
+"Second" -> OptionalString("Second")
+"second" -> OptionalString("second")
+"A, C" -> OptionalString("A, C")
+"currency.gems" -> OptionalString("currency.gems")
+### to OptionalGoldenKind, invariant
+null -> OptionalGoldenKind(no value)
+Int64:0 -> OptionalGoldenKind(GoldenKind.First)
+Int64:5 -> OptionalGoldenKind(GoldenKind.5)
+Int64:-1 -> OptionalGoldenKind(GoldenKind.-1)
+Int64:65 -> OptionalGoldenKind(GoldenKind.65)
+Int64:300 -> OptionalGoldenKind(GoldenKind.300)
+Int64:70000 -> OptionalGoldenKind(GoldenKind.70000)
+Int64:5000000000 -> OptionalGoldenKind(GoldenKind.705032704)
+Int64:9223372036854775807 -> OptionalGoldenKind(GoldenKind.-1)
+Int64:-9223372036854775808 -> OptionalGoldenKind(GoldenKind.First)
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> OptionalGoldenKind(GoldenKind.12)
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> OptionalGoldenKind(GoldenKind.Second)
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to CurrencyRef, invariant
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> CurrencyRef<"">
+"text" -> CurrencyRef<"text">
+"12" -> CurrencyRef<"12">
+"1.5" -> CurrencyRef<"1.5">
+"true" -> CurrencyRef<"true">
+"Second" -> CurrencyRef<"Second">
+"second" -> CurrencyRef<"second">
+"A, C" -> CurrencyRef<"A, C">
+"currency.gems" -> CurrencyRef<"currency.gems">
+### to CurrencyLink, invariant
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> CurrencyLink<"">
+"text" -> CurrencyLink<"text">
+"12" -> CurrencyLink<"12">
+"1.5" -> CurrencyLink<"1.5">
+"true" -> CurrencyLink<"true">
+"Second" -> CurrencyLink<"Second">
+"second" -> CurrencyLink<"second">
+"A, C" -> CurrencyLink<"A, C">
+"currency.gems" -> CurrencyLink<"currency.gems">
+### to Unit, invariant
+null -> Unit
+Int64:0 -> Unit
+Int64:5 -> Unit
+Int64:-1 -> Unit
+Int64:65 -> Unit
+Int64:300 -> Unit
+Int64:70000 -> Unit
+Int64:5000000000 -> Unit
+Int64:9223372036854775807 -> Unit
+Int64:-9223372036854775808 -> Unit
+Double:0 -> Unit
+Double:1.5 -> Unit
+Double:2.5 -> Unit
+Double:-0.5 -> Unit
+Double:0.1 -> Unit
+Double:0.3333333333333333 -> Unit
+Double:65 -> Unit
+Double:1E+30 -> Unit
+Double:1E+300 -> Unit
+Double:1.7976931348623157E+308 -> Unit
+Double:5E-324 -> Unit
+Double:NaN -> Unit
+Double:Infinity -> Unit
+Single:0.1 -> Unit
+Single:3 -> Unit
+Single:3.4028235E+38 -> Unit
+Single:NaN -> Unit
+Int32:7 -> Unit
+Int32:65 -> Unit
+Int32:-1 -> Unit
+Int32:2147483647 -> Unit
+true -> Unit
+false -> Unit
+"" -> Unit
+"text" -> Unit
+"12" -> Unit
+"1.5" -> Unit
+"true" -> Unit
+"Second" -> Unit
+"second" -> Unit
+"A, C" -> Unit
+"currency.gems" -> Unit
+### to Boolean, de-DE
+null -> null
+Int64:0 -> false
+Int64:5 -> true
+Int64:-1 -> true
+Int64:65 -> true
+Int64:300 -> true
+Int64:70000 -> true
+Int64:5000000000 -> true
+Int64:9223372036854775807 -> true
+Int64:-9223372036854775808 -> true
+Double:0 -> false
+Double:1.5 -> true
+Double:2.5 -> true
+Double:-0.5 -> true
+Double:0.1 -> true
+Double:0.3333333333333333 -> true
+Double:65 -> true
+Double:1E+30 -> true
+Double:1E+300 -> true
+Double:1.7976931348623157E+308 -> true
+Double:5E-324 -> true
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> true
+Single:3 -> true
+Single:3.4028235E+38 -> true
+Single:NaN -> true
+Int32:7 -> true
+Int32:65 -> true
+Int32:-1 -> true
+Int32:2147483647 -> true
+true -> true
+false -> false
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int32, de-DE
+null -> null
+Int64:0 -> Int32:0
+Int64:5 -> Int32:5
+Int64:-1 -> Int32:-1
+Int64:65 -> Int32:65
+Int64:300 -> Int32:300
+Int64:70000 -> Int32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int32:0
+Double:1.5 -> Int32:2
+Double:2.5 -> Int32:2
+Double:-0.5 -> Int32:0
+Double:0.1 -> Int32:0
+Double:0.3333333333333333 -> Int32:0
+Double:65 -> Int32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int32:0
+Single:3 -> Int32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> Int32:1
+false -> Int32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int64, de-DE
+null -> null
+Int64:0 -> Int64:0
+Int64:5 -> Int64:5
+Int64:-1 -> Int64:-1
+Int64:65 -> Int64:65
+Int64:300 -> Int64:300
+Int64:70000 -> Int64:70000
+Int64:5000000000 -> Int64:5000000000
+Int64:9223372036854775807 -> Int64:9223372036854775807
+Int64:-9223372036854775808 -> Int64:-9223372036854775808
+Double:0 -> Int64:0
+Double:1.5 -> Int64:2
+Double:2.5 -> Int64:2
+Double:-0.5 -> Int64:0
+Double:0.1 -> Int64:0
+Double:0.3333333333333333 -> Int64:0
+Double:65 -> Int64:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int64:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int64:0
+Single:3 -> Int64:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int64:7
+Int32:65 -> Int64:65
+Int32:-1 -> Int64:-1
+Int32:2147483647 -> Int64:2147483647
+true -> Int64:1
+false -> Int64:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Int16, de-DE
+null -> null
+Int64:0 -> Int16:0
+Int64:5 -> Int16:5
+Int64:-1 -> Int16:-1
+Int64:65 -> Int16:65
+Int64:300 -> Int16:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int16:0
+Double:1.5 -> Int16:2
+Double:2.5 -> Int16:2
+Double:-0.5 -> Int16:0
+Double:0.1 -> Int16:0
+Double:0.3333333333333333 -> Int16:0
+Double:65 -> Int16:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int16:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int16:0
+Single:3 -> Int16:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int16:7
+Int32:65 -> Int16:65
+Int32:-1 -> Int16:-1
+Int32:2147483647 -> THROWS OverflowException
+true -> Int16:1
+false -> Int16:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Byte, de-DE
+null -> null
+Int64:0 -> Byte:0
+Int64:5 -> Byte:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> Byte:65
+Int64:300 -> THROWS OverflowException
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Byte:0
+Double:1.5 -> Byte:2
+Double:2.5 -> Byte:2
+Double:-0.5 -> Byte:0
+Double:0.1 -> Byte:0
+Double:0.3333333333333333 -> Byte:0
+Double:65 -> Byte:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Byte:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Byte:0
+Single:3 -> Byte:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Byte:7
+Int32:65 -> Byte:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> THROWS OverflowException
+true -> Byte:1
+false -> Byte:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to SByte, de-DE
+null -> null
+Int64:0 -> SByte:0
+Int64:5 -> SByte:5
+Int64:-1 -> SByte:-1
+Int64:65 -> SByte:65
+Int64:300 -> THROWS OverflowException
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> SByte:0
+Double:1.5 -> SByte:2
+Double:2.5 -> SByte:2
+Double:-0.5 -> SByte:0
+Double:0.1 -> SByte:0
+Double:0.3333333333333333 -> SByte:0
+Double:65 -> SByte:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> SByte:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> SByte:0
+Single:3 -> SByte:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> SByte:7
+Int32:65 -> SByte:65
+Int32:-1 -> SByte:-1
+Int32:2147483647 -> THROWS OverflowException
+true -> SByte:1
+false -> SByte:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt16, de-DE
+null -> null
+Int64:0 -> UInt16:0
+Int64:5 -> UInt16:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt16:65
+Int64:300 -> UInt16:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt16:0
+Double:1.5 -> UInt16:2
+Double:2.5 -> UInt16:2
+Double:-0.5 -> UInt16:0
+Double:0.1 -> UInt16:0
+Double:0.3333333333333333 -> UInt16:0
+Double:65 -> UInt16:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt16:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt16:0
+Single:3 -> UInt16:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt16:7
+Int32:65 -> UInt16:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> THROWS OverflowException
+true -> UInt16:1
+false -> UInt16:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt32, de-DE
+null -> null
+Int64:0 -> UInt32:0
+Int64:5 -> UInt32:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt32:65
+Int64:300 -> UInt32:300
+Int64:70000 -> UInt32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt32:0
+Double:1.5 -> UInt32:2
+Double:2.5 -> UInt32:2
+Double:-0.5 -> UInt32:0
+Double:0.1 -> UInt32:0
+Double:0.3333333333333333 -> UInt32:0
+Double:65 -> UInt32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt32:0
+Single:3 -> UInt32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt32:7
+Int32:65 -> UInt32:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> UInt32:2147483647
+true -> UInt32:1
+false -> UInt32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to UInt64, de-DE
+null -> null
+Int64:0 -> UInt64:0
+Int64:5 -> UInt64:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> UInt64:65
+Int64:300 -> UInt64:300
+Int64:70000 -> UInt64:70000
+Int64:5000000000 -> UInt64:5000000000
+Int64:9223372036854775807 -> UInt64:9223372036854775807
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> UInt64:0
+Double:1.5 -> UInt64:2
+Double:2.5 -> UInt64:2
+Double:-0.5 -> UInt64:0
+Double:0.1 -> UInt64:0
+Double:0.3333333333333333 -> UInt64:0
+Double:65 -> UInt64:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> UInt64:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> UInt64:0
+Single:3 -> UInt64:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> UInt64:7
+Int32:65 -> UInt64:65
+Int32:-1 -> THROWS OverflowException
+Int32:2147483647 -> UInt64:2147483647
+true -> UInt64:1
+false -> UInt64:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Char, de-DE
+null -> null
+Int64:0 -> Char:0
+Int64:5 -> Char:5
+Int64:-1 -> THROWS OverflowException
+Int64:65 -> Char:65
+Int64:300 -> Char:300
+Int64:70000 -> THROWS OverflowException
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> Char:7
+Int32:65 -> Char:65
+Int32:-1 -> Char:65535
+Int32:2147483647 -> Char:65535
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Single, de-DE
+null -> null
+Int64:0 -> Single:0
+Int64:5 -> Single:5
+Int64:-1 -> Single:-1
+Int64:65 -> Single:65
+Int64:300 -> Single:300
+Int64:70000 -> Single:70000
+Int64:5000000000 -> Single:5E+09
+Int64:9223372036854775807 -> Single:9.223372E+18
+Int64:-9223372036854775808 -> Single:-9.223372E+18
+Double:0 -> Single:0
+Double:1.5 -> Single:1.5
+Double:2.5 -> Single:2.5
+Double:-0.5 -> Single:-0.5
+Double:0.1 -> Single:0.1
+Double:0.3333333333333333 -> Single:0.33333334
+Double:65 -> Single:65
+Double:1E+30 -> Single:1E+30
+Double:1E+300 -> Single:Infinity
+Double:1.7976931348623157E+308 -> Single:Infinity
+Double:5E-324 -> Single:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Single:0.1
+Single:3 -> Single:3
+Single:3.4028235E+38 -> Single:3.4028235E+38
+Single:NaN -> Single:NaN
+Int32:7 -> Single:7
+Int32:65 -> Single:65
+Int32:-1 -> Single:-1
+Int32:2147483647 -> Single:2.1474836E+09
+true -> Single:1
+false -> Single:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Double, de-DE
+null -> null
+Int64:0 -> Double:0
+Int64:5 -> Double:5
+Int64:-1 -> Double:-1
+Int64:65 -> Double:65
+Int64:300 -> Double:300
+Int64:70000 -> Double:70000
+Int64:5000000000 -> Double:5000000000
+Int64:9223372036854775807 -> Double:9.223372036854776E+18
+Int64:-9223372036854775808 -> Double:-9.223372036854776E+18
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Double:0.10000000149011612
+Single:3 -> Double:3
+Single:3.4028235E+38 -> Double:3.4028234663852886E+38
+Single:NaN -> Double:NaN
+Int32:7 -> Double:7
+Int32:65 -> Double:65
+Int32:-1 -> Double:-1
+Int32:2147483647 -> Double:2147483647
+true -> Double:1
+false -> Double:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Decimal, de-DE
+null -> null
+Int64:0 -> Decimal:0
+Int64:5 -> Decimal:5
+Int64:-1 -> Decimal:-1
+Int64:65 -> Decimal:65
+Int64:300 -> Decimal:300
+Int64:70000 -> Decimal:70000
+Int64:5000000000 -> Decimal:5000000000
+Int64:9223372036854775807 -> Decimal:9223372036854775807
+Int64:-9223372036854775808 -> Decimal:-9223372036854775808
+Double:0 -> Decimal:0
+Double:1.5 -> Decimal:1.5
+Double:2.5 -> Decimal:2.5
+Double:-0.5 -> Decimal:-0.5
+Double:0.1 -> Decimal:0.1
+Double:0.3333333333333333 -> Decimal:0.333333333333333
+Double:65 -> Decimal:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Decimal:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Decimal:0.1
+Single:3 -> Decimal:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Decimal:7
+Int32:65 -> Decimal:65
+Int32:-1 -> Decimal:-1
+Int32:2147483647 -> Decimal:2147483647
+true -> Decimal:1
+false -> Decimal:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to String, de-DE
+null -> null
+Int64:0 -> "0"
+Int64:5 -> "5"
+Int64:-1 -> "-1"
+Int64:65 -> "65"
+Int64:300 -> "300"
+Int64:70000 -> "70000"
+Int64:5000000000 -> "5000000000"
+Int64:9223372036854775807 -> "9223372036854775807"
+Int64:-9223372036854775808 -> "-9223372036854775808"
+Double:0 -> "0"
+Double:1.5 -> "1,5"
+Double:2.5 -> "2,5"
+Double:-0.5 -> "-0,5"
+Double:0.1 -> "0,1"
+Double:0.3333333333333333 -> "0,3333333333333333"
+Double:65 -> "65"
+Double:1E+30 -> "1E+30"
+Double:1E+300 -> "1E+300"
+Double:1.7976931348623157E+308 -> "1,7976931348623157E+308"
+Double:5E-324 -> "5E-324"
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> "0,1"
+Single:3 -> "3"
+Single:3.4028235E+38 -> "3,4028235E+38"
+Single:NaN -> "NaN"
+Int32:7 -> "7"
+Int32:65 -> "65"
+Int32:-1 -> "-1"
+Int32:2147483647 -> "2147483647"
+true -> "True"
+false -> "False"
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Object, de-DE
+null -> null
+Int64:0 -> Int64:0
+Int64:5 -> Int64:5
+Int64:-1 -> Int64:-1
+Int64:65 -> Int64:65
+Int64:300 -> Int64:300
+Int64:70000 -> Int64:70000
+Int64:5000000000 -> Int64:5000000000
+Int64:9223372036854775807 -> Int64:9223372036854775807
+Int64:-9223372036854775808 -> Int64:-9223372036854775808
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Single:0.1
+Single:3 -> Single:3
+Single:3.4028235E+38 -> Single:3.4028235E+38
+Single:NaN -> Single:NaN
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> true
+false -> false
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to GoldenKind, de-DE
+null -> null
+Int64:0 -> GoldenKind.First
+Int64:5 -> GoldenKind.5
+Int64:-1 -> GoldenKind.-1
+Int64:65 -> GoldenKind.65
+Int64:300 -> GoldenKind.300
+Int64:70000 -> GoldenKind.70000
+Int64:5000000000 -> GoldenKind.705032704
+Int64:9223372036854775807 -> GoldenKind.-1
+Int64:-9223372036854775808 -> GoldenKind.First
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenKind.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> GoldenKind.Second
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to GoldenFlags, de-DE
+null -> null
+Int64:0 -> GoldenFlags.None
+Int64:5 -> GoldenFlags.A, C
+Int64:-1 -> GoldenFlags.-1
+Int64:65 -> GoldenFlags.65
+Int64:300 -> GoldenFlags.300
+Int64:70000 -> GoldenFlags.70000
+Int64:5000000000 -> GoldenFlags.705032704
+Int64:9223372036854775807 -> GoldenFlags.-1
+Int64:-9223372036854775808 -> GoldenFlags.None
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenFlags.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> THROWS ArgumentException
+"second" -> THROWS ArgumentException
+"A, C" -> GoldenFlags.A, C
+"currency.gems" -> THROWS ArgumentException
+### to Int32?, de-DE
+null -> null
+Int64:0 -> Int32:0
+Int64:5 -> Int32:5
+Int64:-1 -> Int32:-1
+Int64:65 -> Int32:65
+Int64:300 -> Int32:300
+Int64:70000 -> Int32:70000
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> Int32:0
+Double:1.5 -> Int32:2
+Double:2.5 -> Int32:2
+Double:-0.5 -> Int32:0
+Double:0.1 -> Int32:0
+Double:0.3333333333333333 -> Int32:0
+Double:65 -> Int32:65
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> Int32:0
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Int32:0
+Single:3 -> Int32:3
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> Int32:7
+Int32:65 -> Int32:65
+Int32:-1 -> Int32:-1
+Int32:2147483647 -> Int32:2147483647
+true -> Int32:1
+false -> Int32:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to Double?, de-DE
+null -> null
+Int64:0 -> Double:0
+Int64:5 -> Double:5
+Int64:-1 -> Double:-1
+Int64:65 -> Double:65
+Int64:300 -> Double:300
+Int64:70000 -> Double:70000
+Int64:5000000000 -> Double:5000000000
+Int64:9223372036854775807 -> Double:9.223372036854776E+18
+Int64:-9223372036854775808 -> Double:-9.223372036854776E+18
+Double:0 -> Double:0
+Double:1.5 -> Double:1.5
+Double:2.5 -> Double:2.5
+Double:-0.5 -> Double:-0.5
+Double:0.1 -> Double:0.1
+Double:0.3333333333333333 -> Double:0.3333333333333333
+Double:65 -> Double:65
+Double:1E+30 -> Double:1E+30
+Double:1E+300 -> Double:1E+300
+Double:1.7976931348623157E+308 -> Double:1.7976931348623157E+308
+Double:5E-324 -> Double:5E-324
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> Double:0.10000000149011612
+Single:3 -> Double:3
+Single:3.4028235E+38 -> Double:3.4028234663852886E+38
+Single:NaN -> Double:NaN
+Int32:7 -> Double:7
+Int32:65 -> Double:65
+Int32:-1 -> Double:-1
+Int32:2147483647 -> Double:2147483647
+true -> Double:1
+false -> Double:0
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to GoldenKind?, de-DE
+null -> null
+Int64:0 -> GoldenKind.First
+Int64:5 -> GoldenKind.5
+Int64:-1 -> GoldenKind.-1
+Int64:65 -> GoldenKind.65
+Int64:300 -> GoldenKind.300
+Int64:70000 -> GoldenKind.70000
+Int64:5000000000 -> GoldenKind.705032704
+Int64:9223372036854775807 -> GoldenKind.-1
+Int64:-9223372036854775808 -> GoldenKind.First
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> GoldenKind.12
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> GoldenKind.Second
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to DateTime, de-DE
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> ""
+"text" -> "text"
+"12" -> "12"
+"1.5" -> "1.5"
+"true" -> "true"
+"Second" -> "Second"
+"second" -> "second"
+"A, C" -> "A, C"
+"currency.gems" -> "currency.gems"
+### to OptionalInt, de-DE
+null -> OptionalInt(no value)
+Int64:0 -> OptionalInt(Int32:0)
+Int64:5 -> OptionalInt(Int32:5)
+Int64:-1 -> OptionalInt(Int32:-1)
+Int64:65 -> OptionalInt(Int32:65)
+Int64:300 -> OptionalInt(Int32:300)
+Int64:70000 -> OptionalInt(Int32:70000)
+Int64:5000000000 -> THROWS OverflowException
+Int64:9223372036854775807 -> THROWS OverflowException
+Int64:-9223372036854775808 -> THROWS OverflowException
+Double:0 -> OptionalInt(Int32:0)
+Double:1.5 -> OptionalInt(Int32:2)
+Double:2.5 -> OptionalInt(Int32:2)
+Double:-0.5 -> OptionalInt(Int32:0)
+Double:0.1 -> OptionalInt(Int32:0)
+Double:0.3333333333333333 -> OptionalInt(Int32:0)
+Double:65 -> OptionalInt(Int32:65)
+Double:1E+30 -> THROWS OverflowException
+Double:1E+300 -> THROWS OverflowException
+Double:1.7976931348623157E+308 -> THROWS OverflowException
+Double:5E-324 -> OptionalInt(Int32:0)
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> OptionalInt(Int32:0)
+Single:3 -> OptionalInt(Int32:3)
+Single:3.4028235E+38 -> THROWS OverflowException
+Single:NaN -> THROWS OverflowException
+Int32:7 -> OptionalInt(Int32:7)
+Int32:65 -> OptionalInt(Int32:65)
+Int32:-1 -> OptionalInt(Int32:-1)
+Int32:2147483647 -> OptionalInt(Int32:2147483647)
+true -> OptionalInt(Int32:1)
+false -> OptionalInt(Int32:0)
+"" -> OptionalInt(Int32:0)
+"text" -> OptionalInt(Int32:0)
+"12" -> OptionalInt(Int32:0)
+"1.5" -> OptionalInt(Int32:0)
+"true" -> OptionalInt(Int32:0)
+"Second" -> OptionalInt(Int32:0)
+"second" -> OptionalInt(Int32:0)
+"A, C" -> OptionalInt(Int32:0)
+"currency.gems" -> OptionalInt(Int32:0)
+### to OptionalString, de-DE
+null -> OptionalString(no value)
+Int64:0 -> OptionalString("0")
+Int64:5 -> OptionalString("5")
+Int64:-1 -> OptionalString("-1")
+Int64:65 -> OptionalString("65")
+Int64:300 -> OptionalString("300")
+Int64:70000 -> OptionalString("70000")
+Int64:5000000000 -> OptionalString("5000000000")
+Int64:9223372036854775807 -> OptionalString("9223372036854775807")
+Int64:-9223372036854775808 -> OptionalString("-9223372036854775808")
+Double:0 -> OptionalString("0")
+Double:1.5 -> OptionalString("1,5")
+Double:2.5 -> OptionalString("2,5")
+Double:-0.5 -> OptionalString("-0,5")
+Double:0.1 -> OptionalString("0,1")
+Double:0.3333333333333333 -> OptionalString("0,3333333333333333")
+Double:65 -> OptionalString("65")
+Double:1E+30 -> OptionalString("1E+30")
+Double:1E+300 -> OptionalString("1E+300")
+Double:1.7976931348623157E+308 -> OptionalString("1,7976931348623157E+308")
+Double:5E-324 -> OptionalString("5E-324")
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> OptionalString("0,1")
+Single:3 -> OptionalString("3")
+Single:3.4028235E+38 -> OptionalString("3,4028235E+38")
+Single:NaN -> OptionalString("NaN")
+Int32:7 -> OptionalString("7")
+Int32:65 -> OptionalString("65")
+Int32:-1 -> OptionalString("-1")
+Int32:2147483647 -> OptionalString("2147483647")
+true -> OptionalString("True")
+false -> OptionalString("False")
+"" -> OptionalString("")
+"text" -> OptionalString("text")
+"12" -> OptionalString("12")
+"1.5" -> OptionalString("1.5")
+"true" -> OptionalString("true")
+"Second" -> OptionalString("Second")
+"second" -> OptionalString("second")
+"A, C" -> OptionalString("A, C")
+"currency.gems" -> OptionalString("currency.gems")
+### to OptionalGoldenKind, de-DE
+null -> OptionalGoldenKind(no value)
+Int64:0 -> OptionalGoldenKind(GoldenKind.First)
+Int64:5 -> OptionalGoldenKind(GoldenKind.5)
+Int64:-1 -> OptionalGoldenKind(GoldenKind.-1)
+Int64:65 -> OptionalGoldenKind(GoldenKind.65)
+Int64:300 -> OptionalGoldenKind(GoldenKind.300)
+Int64:70000 -> OptionalGoldenKind(GoldenKind.70000)
+Int64:5000000000 -> OptionalGoldenKind(GoldenKind.705032704)
+Int64:9223372036854775807 -> OptionalGoldenKind(GoldenKind.-1)
+Int64:-9223372036854775808 -> OptionalGoldenKind(GoldenKind.First)
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> THROWS ArgumentException
+"text" -> THROWS ArgumentException
+"12" -> OptionalGoldenKind(GoldenKind.12)
+"1.5" -> THROWS ArgumentException
+"true" -> THROWS ArgumentException
+"Second" -> OptionalGoldenKind(GoldenKind.Second)
+"second" -> THROWS ArgumentException
+"A, C" -> THROWS ArgumentException
+"currency.gems" -> THROWS ArgumentException
+### to CurrencyRef, de-DE
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> CurrencyRef<"">
+"text" -> CurrencyRef<"text">
+"12" -> CurrencyRef<"12">
+"1.5" -> CurrencyRef<"1.5">
+"true" -> CurrencyRef<"true">
+"Second" -> CurrencyRef<"Second">
+"second" -> CurrencyRef<"second">
+"A, C" -> CurrencyRef<"A, C">
+"currency.gems" -> CurrencyRef<"currency.gems">
+### to CurrencyLink, de-DE
+null -> null
+Int64:0 -> THROWS InvalidCastException
+Int64:5 -> THROWS InvalidCastException
+Int64:-1 -> THROWS InvalidCastException
+Int64:65 -> THROWS InvalidCastException
+Int64:300 -> THROWS InvalidCastException
+Int64:70000 -> THROWS InvalidCastException
+Int64:5000000000 -> THROWS InvalidCastException
+Int64:9223372036854775807 -> THROWS InvalidCastException
+Int64:-9223372036854775808 -> THROWS InvalidCastException
+Double:0 -> THROWS InvalidCastException
+Double:1.5 -> THROWS InvalidCastException
+Double:2.5 -> THROWS InvalidCastException
+Double:-0.5 -> THROWS InvalidCastException
+Double:0.1 -> THROWS InvalidCastException
+Double:0.3333333333333333 -> THROWS InvalidCastException
+Double:65 -> THROWS InvalidCastException
+Double:1E+30 -> THROWS InvalidCastException
+Double:1E+300 -> THROWS InvalidCastException
+Double:1.7976931348623157E+308 -> THROWS InvalidCastException
+Double:5E-324 -> THROWS InvalidCastException
+Double:NaN -> THROWS CannotSerializeException
+Double:Infinity -> THROWS CannotSerializeException
+Single:0.1 -> THROWS InvalidCastException
+Single:3 -> THROWS InvalidCastException
+Single:3.4028235E+38 -> THROWS InvalidCastException
+Single:NaN -> THROWS InvalidCastException
+Int32:7 -> THROWS InvalidCastException
+Int32:65 -> THROWS InvalidCastException
+Int32:-1 -> THROWS InvalidCastException
+Int32:2147483647 -> THROWS InvalidCastException
+true -> THROWS InvalidCastException
+false -> THROWS InvalidCastException
+"" -> CurrencyLink<"">
+"text" -> CurrencyLink<"text">
+"12" -> CurrencyLink<"12">
+"1.5" -> CurrencyLink<"1.5">
+"true" -> CurrencyLink<"true">
+"Second" -> CurrencyLink<"Second">
+"second" -> CurrencyLink<"second">
+"A, C" -> CurrencyLink<"A, C">
+"currency.gems" -> CurrencyLink<"currency.gems">
+### to Unit, de-DE
+null -> Unit
+Int64:0 -> Unit
+Int64:5 -> Unit
+Int64:-1 -> Unit
+Int64:65 -> Unit
+Int64:300 -> Unit
+Int64:70000 -> Unit
+Int64:5000000000 -> Unit
+Int64:9223372036854775807 -> Unit
+Int64:-9223372036854775808 -> Unit
+Double:0 -> Unit
+Double:1.5 -> Unit
+Double:2.5 -> Unit
+Double:-0.5 -> Unit
+Double:0.1 -> Unit
+Double:0.3333333333333333 -> Unit
+Double:65 -> Unit
+Double:1E+30 -> Unit
+Double:1E+300 -> Unit
+Double:1.7976931348623157E+308 -> Unit
+Double:5E-324 -> Unit
+Double:NaN -> Unit
+Double:Infinity -> Unit
+Single:0.1 -> Unit
+Single:3 -> Unit
+Single:3.4028235E+38 -> Unit
+Single:NaN -> Unit
+Int32:7 -> Unit
+Int32:65 -> Unit
+Int32:-1 -> Unit
+Int32:2147483647 -> Unit
+true -> Unit
+false -> Unit
+"" -> Unit
+"text" -> Unit
+"12" -> Unit
+"1.5" -> Unit
+"true" -> Unit
+"Second" -> Unit
+"second" -> Unit
+"A, C" -> Unit
+"currency.gems" -> Unit

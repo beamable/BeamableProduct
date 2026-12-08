@@ -1,0 +1,547 @@
+### round trip: full content
+{"id":"goldenSerializer.sample","version":"123","properties":{"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"Auto":{"data":"auto property"},"big":{"data":9223372036854775807},"branch":{"data":{"counts":{"one":1},"leaf":{"id":8,"kind":"First","label":"branch leaf","tags":[],"weight":8},"leafArray":[],"leaves":[{"id":9,"kind":"First","label":"nine","tags":[],"weight":9}],"name":"branch","price":"currency.gems"}},"color":{"data":{"a":1,"b":0.75,"g":0.5,"r":0.25}},"counts":{"data":{"b":2,"a":1,"key \"quoted\"":3}},"currencyLink":{"$link":"currency.gems"},"currencyRef":{"data":"currency.gems"},"doubles":{"data":[0,-0.5,1E+300,5E-324]},"emptyList":{"data":[]},"escapedText":{"data":"quote \" backslash \\ slash / newline \n tab \t bell \u0007 e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00"},"flag":{"data":true},"flags":{"data":"A, C"},"grid":{"data":[[1,2],[],null]},"hiddenMarked":{"data":6},"ints":{"data":[3,2,1]},"kind":{"data":"Second"},"kinds":{"data":["Third","First"]},"leaf":{"data":{"bonus":70,"id":7,"kind":"Second","label":"leaf","maybe":71,"tags":["x","y"],"weight":7.25}},"leafArray":{"data":[{"id":4,"kind":"First","label":"in array","tags":[],"weight":4}]},"leaves":{"data":[{"id":1,"kind":"First","label":"first","tags":[],"weight":0.5},null,{"id":3,"kind":"First","label":null,"tags":[],"weight":0}]},"letter":{"data":65},"linkArray":{"$links":["currency.coins"]},"links":{"$links":["currency.gems","currency.coins"]},"money":{"data":12.5},"name":{"data":null},"nullableKind":{"data":"Third"},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableSet":{"data":5},"nullArray":{"data":[]},"nullAsset":{"data":{"referenceKey":"","subObjectName":""}},"nullCounts":{"data":{}},"nullLeaf":{"data":{"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"nullList":{"data":[]},"nullNoDefault":{"data":null},"nullPlain":{"data":null},"nullRef":{"data":null},"nullText":{"data":null},"number":{"data":-12},"optionalKind":{"data":"Third"},"optionalLeaf":{"data":{"id":1,"kind":"First","label":"in optional","tags":[],"weight":1.5}},"optionalList":{"data":[1,2]},"optionalSet":{"data":3},"optionalText":{"data":"optional \"text\""},"plain":{"data":{"value":5}},"point":{"data":{"x":-1,"y":0.25}},"precise":{"data":0.3333333333333333},"receiver":{"data":{"afterCalls":1,"beforeCalls":2,"raw":4}},"refs":{"data":["currency.gems","currency.coins"]},"renamed":{"data":1},"renamedWithFormer":{"data":2},"signedTiny":{"data":-128},"single":{"data":0.1},"small":{"data":-300},"sprite":{"data":{"referenceKey":"guid-2","subObjectName":""}},"strings":{"data":["a",null,"","c \"quoted\""]},"text":{"data":"plain text"},"tiny":{"data":255},"unsignedBig":{"data":9000000000000000000},"unsignedNumber":{"data":4000000000},"unsignedSmall":{"data":65535},"wordLists":{"data":{"list":["x","y"],"none":null}},"words":{"data":{"hello":"world","empty":"","none":null}}}}
+### round trip: default content
+{"id":"goldenSerializer.empty","version":"","properties":{"asset":{"data":{"referenceKey":"","subObjectName":""}},"Auto":{"data":null},"big":{"data":0},"branch":{"data":{"counts":{},"leaf":{"id":0,"kind":"First","label":null,"tags":[],"weight":0},"leafArray":[],"leaves":[],"name":null,"price":null}},"color":{"data":{"a":0,"b":0,"g":0,"r":0}},"counts":{"data":{}},"currencyLink":{"data":null},"currencyRef":{"data":null},"doubles":{"data":[]},"emptyList":{"data":[]},"escapedText":{"data":null},"flag":{"data":false},"flags":{"data":"None"},"grid":{"data":[]},"hiddenMarked":{"data":0},"ints":{"data":[]},"kind":{"data":"First"},"kinds":{"data":[]},"leaf":{"data":{"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"leafArray":{"data":[]},"leaves":{"data":[]},"letter":{"data":0},"linkArray":{"$links":[]},"links":{"$links":[]},"money":{"data":0},"name":{"data":null},"nullArray":{"data":[]},"nullAsset":{"data":{"referenceKey":"","subObjectName":""}},"nullCounts":{"data":{}},"nullLeaf":{"data":{"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"nullList":{"data":[]},"nullNoDefault":{"data":null},"nullPlain":{"data":null},"nullRef":{"data":null},"nullText":{"data":null},"number":{"data":0},"plain":{"data":null},"point":{"data":{"x":0,"y":0}},"precise":{"data":0},"receiver":{"data":{"afterCalls":1,"beforeCalls":1,"raw":0}},"refs":{"data":[]},"renamed":{"data":0},"renamedWithFormer":{"data":0},"signedTiny":{"data":0},"single":{"data":0},"small":{"data":0},"sprite":{"data":{"referenceKey":"","subObjectName":""}},"strings":{"data":[]},"text":{"data":null},"tiny":{"data":0},"unsignedBig":{"data":0},"unsignedNumber":{"data":0},"unsignedSmall":{"data":0},"wordLists":{"data":{}},"words":{"data":{}}}}
+### round trip: fields of the full content
+id = goldenSerializer.sample
+version = "123"
+<Auto>k__BackingField = "auto property"
+asset = AssetReference<"guid-1","sub">
+big = Int64:9223372036854775807
+branch = GoldenBranch{counts=SerializableDictionaryStringToInt{"one": Int32:1}, leaf=GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:8, kind=GoldenKind.First, label="branch leaf", maybe=null, tags=List<String>[], weight=Single:8}, leafArray=GoldenLeaf[][], leaves=List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:9, kind=GoldenKind.First, label="nine", maybe=null, tags=List<String>[], weight=Single:9}], name="branch", price=CurrencyRef<"currency.gems">}
+color = Color{a=Single:1, b=Single:0.75, g=Single:0.5, r=Single:0.25}
+counts = SerializableDictionaryStringToInt{"b": Int32:2, "a": Int32:1, "key "quoted"": Int32:3}
+currencyLink = CurrencyLink<"currency.gems">
+currencyRef = CurrencyRef<"currency.gems">
+doubles = List<Double>[Double:0, Double:-0.5, Double:1E+300, Double:5E-324]
+emptyList = List<Int32>[]
+escapedText = "quote " backslash \ slash / newline <U+000A> tab <U+0009> bell <U+0007> e-acute <U+00E9> snowman <U+2603> emoji <U+D83D><U+DE00>"
+flag = true
+flags = GoldenFlags.A, C
+grid = Int32[][][Int32[][Int32:1, Int32:2], Int32[][], null]
+hiddenMarked = Int32:6
+hiddenPlain = Int32:7
+ignored = Int32:0
+ints = List<Int32>[Int32:3, Int32:2, Int32:1]
+kind = GoldenKind.Second
+kinds = List<GoldenKind>[GoldenKind.Third, GoldenKind.First]
+leaf = GoldenLeaf{bonus=OptionalInt(Int32:70), hidden=Int32:99, id=Int32:7, kind=GoldenKind.Second, label="leaf", maybe=Int32:71, tags=List<String>["x", "y"], weight=Single:7.25}
+leafArray = GoldenLeaf[][GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:4, kind=GoldenKind.First, label="in array", maybe=null, tags=List<String>[], weight=Single:4}]
+leaves = List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label="first", maybe=null, tags=List<String>[], weight=Single:0.5}, null, GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:3, kind=GoldenKind.First, label=null, maybe=null, tags=List<String>[], weight=Single:0}]
+letter = Char:65
+linkArray = CurrencyLink[][CurrencyLink<"currency.coins">]
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">, CurrencyLink<"currency.coins">]
+money = Decimal:12.5
+nullArray = Int32[][]
+nullAsset = AssetReference<"","">
+nullCounts = SerializableDictionaryStringToInt{}
+nullLeaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=List<String>[], weight=Single:0}
+nullList = List<Int32>[]
+nullNoDefault = null
+nullPlain = null
+nullRef = null
+nullText = null
+nullableKind = GoldenKind.Third
+nullablePoint = GoldenPoint{x=Int32:1, y=Single:2.5}
+nullableSet = Int32:5
+nullableUnset = null
+number = Int32:-12
+optionalKind = OptionalGoldenKind(GoldenKind.Third)
+optionalLeaf = OptionalGoldenLeaf(GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label="in optional", maybe=null, tags=List<String>[], weight=Single:1.5})
+optionalList = OptionalListInt(List<Int32>[Int32:1, Int32:2])
+optionalNull = OptionalInt(no value)
+optionalSet = OptionalInt(Int32:3)
+optionalText = OptionalString("optional "text"")
+optionalUnset = OptionalInt(no value)
+original = Int32:1
+plain = GoldenPlain{value=Int32:5}
+point = GoldenPoint{x=Int32:-1, y=Single:0.25}
+precise = Double:0.3333333333333333
+receiver = GoldenReceiver{afterCalls=Int32:1, beforeCalls=Int32:1, raw=Int32:4}
+refs = List<CurrencyRef>[CurrencyRef<"currency.gems">, CurrencyRef<"currency.coins">]
+renamedTwice = Int32:2
+signedTiny = SByte:-128
+single = Single:0.1
+small = Int16:-300
+sprite = AssetReferenceSprite<"guid-2","">
+strings = String[]["a", null, "", "c "quoted""]
+text = "plain text"
+tiny = Byte:255
+unsignedBig = UInt64:9000000000000000000
+unsignedNumber = UInt32:4000000000
+unsignedSmall = UInt16:65535
+wordLists = SerializableDictionaryStringToStringArray{"list": String[]["x", "y"], "none": null}
+words = SerializableDictionaryStringToString{"hello": "world", "empty": "", "none": null}
+### round trip: fields of the default content
+id = goldenSerializer.empty
+version = ""
+<Auto>k__BackingField = null
+asset = AssetReference<"","">
+big = Int64:0
+branch = GoldenBranch{counts=SerializableDictionaryStringToInt{}, leaf=GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=List<String>[], weight=Single:0}, leafArray=GoldenLeaf[][], leaves=List<GoldenLeaf>[], name=null, price=null}
+color = Color{a=Single:0, b=Single:0, g=Single:0, r=Single:0}
+counts = SerializableDictionaryStringToInt{}
+currencyLink = null
+currencyRef = null
+doubles = List<Double>[]
+emptyList = List<Int32>[]
+escapedText = null
+flag = false
+flags = GoldenFlags.None
+grid = Int32[][][]
+hiddenMarked = Int32:0
+hiddenPlain = Int32:7
+ignored = Int32:0
+ints = List<Int32>[]
+kind = GoldenKind.First
+kinds = List<GoldenKind>[]
+leaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=List<String>[], weight=Single:0}
+leafArray = GoldenLeaf[][]
+leaves = List<GoldenLeaf>[]
+letter = Char:0
+linkArray = CurrencyLink[][]
+links = List<CurrencyLink>[]
+money = Decimal:0
+nullArray = Int32[][]
+nullAsset = AssetReference<"","">
+nullCounts = SerializableDictionaryStringToInt{}
+nullLeaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=List<String>[], weight=Single:0}
+nullList = List<Int32>[]
+nullNoDefault = null
+nullPlain = null
+nullRef = null
+nullText = null
+nullableKind = null
+nullablePoint = null
+nullableSet = null
+nullableUnset = null
+number = Int32:0
+optionalKind = OptionalGoldenKind(no value)
+optionalLeaf = OptionalGoldenLeaf(no value)
+optionalList = OptionalListInt(no value)
+optionalNull = OptionalInt(no value)
+optionalSet = OptionalInt(no value)
+optionalText = OptionalString(no value)
+optionalUnset = OptionalInt(no value)
+original = Int32:0
+plain = null
+point = GoldenPoint{x=Int32:0, y=Single:0}
+precise = Double:0
+receiver = GoldenReceiver{afterCalls=Int32:1, beforeCalls=Int32:0, raw=Int32:0}
+refs = List<CurrencyRef>[]
+renamedTwice = Int32:0
+signedTiny = SByte:0
+single = Single:0
+small = Int16:0
+sprite = AssetReferenceSprite<"","">
+strings = String[][]
+text = null
+tiny = Byte:0
+unsignedBig = UInt64:0
+unsignedNumber = UInt32:0
+unsignedSmall = UInt16:0
+wordLists = SerializableDictionaryStringToStringArray{}
+words = SerializableDictionaryStringToString{}
+### properties: values: {"flag":{"data":true},"number":{"data":-12},"big":{"data":9223372036854775807},"single":{"data":0.1},"precise":{"data":0.333},"money":{"data":12.5},"letter":{"data":65},"text":{"data":"t"},"kind":{"data":"Second"},"flags":{"data":"A, C"}}
+flag = true
+number = Int32:-12
+big = Int64:9223372036854775807
+single = Single:0.1
+precise = Double:0.333
+money = Decimal:12.5
+letter = Char:65
+text = "t"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+### properties, exceptions disabled: values: {"flag":{"data":true},"number":{"data":-12},"big":{"data":9223372036854775807},"single":{"data":0.1},"precise":{"data":0.333},"money":{"data":12.5},"letter":{"data":65},"text":{"data":"t"},"kind":{"data":"Second"},"flags":{"data":"A, C"}}
+flag = true
+number = Int32:-12
+big = Int64:9223372036854775807
+single = Single:0.1
+precise = Double:0.333
+money = Decimal:12.5
+letter = Char:65
+text = "t"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+content exception = none
+### properties, from the CLI: values: {"flag":{"data":true},"number":{"data":-12},"big":{"data":9223372036854775807},"single":{"data":0.1},"precise":{"data":0.333},"money":{"data":12.5},"letter":{"data":65},"text":{"data":"t"},"kind":{"data":"Second"},"flags":{"data":"A, C"}}
+flag = true
+number = Int32:-12
+big = Int64:9223372036854775807
+single = Single:0.1
+precise = Double:0.333
+money = Decimal:12.5
+letter = Char:65
+text = "t"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: values of other kinds: {"flag":{"data":1},"number":{"data":"12"},"big":{"data":1.5},"single":{"data":1},"precise":{"data":1},"money":{"data":1},"letter":{"data":"A"},"text":{"data":12},"kind":{"data":1},"flags":{"data":5}}
+flag = true
+number = Int32:0
+big = Int64:2
+single = Single:1
+precise = Double:1
+money = Decimal:1
+letter = Char:0
+text = "12"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+### properties, exceptions disabled: values of other kinds: {"flag":{"data":1},"number":{"data":"12"},"big":{"data":1.5},"single":{"data":1},"precise":{"data":1},"money":{"data":1},"letter":{"data":"A"},"text":{"data":12},"kind":{"data":1},"flags":{"data":5}}
+flag = true
+number = Int32:0
+big = Int64:2
+single = Single:1
+precise = Double:1
+money = Decimal:1
+letter = Char:0
+text = "12"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+content exception = none
+### properties, from the CLI: values of other kinds: {"flag":{"data":1},"number":{"data":"12"},"big":{"data":1.5},"single":{"data":1},"precise":{"data":1},"money":{"data":1},"letter":{"data":"A"},"text":{"data":12},"kind":{"data":1},"flags":{"data":5}}
+flag = true
+number = Int32:0
+big = Int64:2
+single = Single:1
+precise = Double:1
+money = Decimal:1
+letter = Char:0
+text = "12"
+kind = GoldenKind.Second
+flags = GoldenFlags.A, C
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: nulls: {"flag":{"data":null},"number":{"data":null},"text":{"data":null},"kind":{"data":null},"ints":{"data":null},"leaf":{"data":null},"optionalSet":{"data":null},"currencyRef":{"data":null},"nullableSet":{"data":null}}
+flag = false
+number = Int32:0
+text = null
+kind = GoldenKind.First
+ints = null
+leaf = null
+optionalSet = OptionalInt(no value)
+currencyRef = null
+nullableSet = null
+### properties, exceptions disabled: nulls: {"flag":{"data":null},"number":{"data":null},"text":{"data":null},"kind":{"data":null},"ints":{"data":null},"leaf":{"data":null},"optionalSet":{"data":null},"currencyRef":{"data":null},"nullableSet":{"data":null}}
+flag = false
+number = Int32:0
+text = null
+kind = GoldenKind.First
+ints = null
+leaf = null
+optionalSet = OptionalInt(no value)
+currencyRef = null
+nullableSet = null
+content exception = none
+### properties, from the CLI: nulls: {"flag":{"data":null},"number":{"data":null},"text":{"data":null},"kind":{"data":null},"ints":{"data":null},"leaf":{"data":null},"optionalSet":{"data":null},"currencyRef":{"data":null},"nullableSet":{"data":null}}
+flag = false
+number = Int32:0
+text = null
+kind = GoldenKind.First
+ints = null
+leaf = null
+optionalSet = OptionalInt(no value)
+currencyRef = null
+nullableSet = null
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: a number too large for the field: {"tiny":{"data":300},"number":{"data":1}}
+THROWS OverflowException
+### properties, exceptions disabled: a number too large for the field: {"tiny":{"data":300},"number":{"data":1}}
+tiny = Byte:0
+number = Int32:1
+content exception = ContentCorruptedException
+### properties, from the CLI: a number too large for the field: {"tiny":{"data":300},"number":{"data":1}}
+THROWS OverflowException
+### properties: a text that is no enum value: {"kind":{"data":"Missing"},"number":{"data":1}}
+THROWS ArgumentException
+### properties, exceptions disabled: a text that is no enum value: {"kind":{"data":"Missing"},"number":{"data":1}}
+kind = GoldenKind.First
+number = Int32:1
+content exception = ContentCorruptedException
+### properties, from the CLI: a text that is no enum value: {"kind":{"data":"Missing"},"number":{"data":1}}
+THROWS ArgumentException
+### properties: nullable and optional: {"nullableSet":{"data":5},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableKind":{"data":"Third"},"optionalSet":{"data":3},"optionalText":{"data":"o"},"optionalLeaf":{"data":{"id":1}},"optionalKind":{"data":"Third"},"optionalList":{"data":[1,2]}}
+nullableSet = Int32:5
+nullableUnset = null
+nullablePoint = GoldenPoint{x=Int32:1, y=Single:2.5}
+nullableKind = GoldenKind.Third
+optionalSet = OptionalInt(Int32:3)
+optionalUnset = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+optionalText = OptionalString("o")
+optionalLeaf = OptionalGoldenLeaf(GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0})
+optionalKind = OptionalGoldenKind(GoldenKind.Third)
+optionalList = OptionalListInt(List<Int32>[Int32:1, Int32:2])
+### properties, exceptions disabled: nullable and optional: {"nullableSet":{"data":5},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableKind":{"data":"Third"},"optionalSet":{"data":3},"optionalText":{"data":"o"},"optionalLeaf":{"data":{"id":1}},"optionalKind":{"data":"Third"},"optionalList":{"data":[1,2]}}
+nullableSet = Int32:5
+nullableUnset = null
+nullablePoint = GoldenPoint{x=Int32:1, y=Single:2.5}
+nullableKind = GoldenKind.Third
+optionalSet = OptionalInt(Int32:3)
+optionalUnset = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+optionalText = OptionalString("o")
+optionalLeaf = OptionalGoldenLeaf(GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0})
+optionalKind = OptionalGoldenKind(GoldenKind.Third)
+optionalList = OptionalListInt(List<Int32>[Int32:1, Int32:2])
+content exception = none
+### properties, from the CLI: nullable and optional: {"nullableSet":{"data":5},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableKind":{"data":"Third"},"optionalSet":{"data":3},"optionalText":{"data":"o"},"optionalLeaf":{"data":{"id":1}},"optionalKind":{"data":"Third"},"optionalList":{"data":[1,2]}}
+nullableSet = Int32:5
+nullableUnset = null
+nullablePoint = GoldenPoint{x=Int32:1, y=Single:2.5}
+nullableKind = GoldenKind.Third
+optionalSet = OptionalInt(Int32:3)
+optionalUnset = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+optionalText = OptionalString("o")
+optionalLeaf = OptionalGoldenLeaf(GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0})
+optionalKind = OptionalGoldenKind(GoldenKind.Third)
+optionalList = OptionalListInt(List<Int32>[Int32:1, Int32:2])
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: lists and objects: {"ints":{"data":[3,2,1]},"strings":{"data":["a",null]},"leaves":{"data":[{"id":1},null]},"grid":{"data":[[1],[]]},"leaf":{"data":{"id":7,"weight":1.5}},"branch":{"data":{"name":"b","price":"currency.gems"}},"point":{"data":{"x":1}},"color":{"data":{"r":0.5}},"receiver":{"data":{"raw":4}}}
+ints = List<Int32>[Int32:3, Int32:2, Int32:1]
+strings = String[]["a", null]
+leaves = List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}, null]
+grid = Int32[][][Int32[][Int32:1], Int32[][]]
+leaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:7, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:1.5}
+branch = GoldenBranch{counts=null, leaf=null, leafArray=null, leaves=null, name="b", price=CurrencyRef<"currency.gems">}
+point = GoldenPoint{x=Int32:1, y=Single:0}
+color = Color{a=Single:0, b=Single:0, g=Single:0, r=Single:0.5}
+receiver = GoldenReceiver{afterCalls=Int32:1, beforeCalls=Int32:0, raw=Int32:4}
+### properties, exceptions disabled: lists and objects: {"ints":{"data":[3,2,1]},"strings":{"data":["a",null]},"leaves":{"data":[{"id":1},null]},"grid":{"data":[[1],[]]},"leaf":{"data":{"id":7,"weight":1.5}},"branch":{"data":{"name":"b","price":"currency.gems"}},"point":{"data":{"x":1}},"color":{"data":{"r":0.5}},"receiver":{"data":{"raw":4}}}
+ints = List<Int32>[Int32:3, Int32:2, Int32:1]
+strings = String[]["a", null]
+leaves = List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}, null]
+grid = Int32[][][Int32[][Int32:1], Int32[][]]
+leaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:7, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:1.5}
+branch = GoldenBranch{counts=null, leaf=null, leafArray=null, leaves=null, name="b", price=CurrencyRef<"currency.gems">}
+point = GoldenPoint{x=Int32:1, y=Single:0}
+color = Color{a=Single:0, b=Single:0, g=Single:0, r=Single:0.5}
+receiver = GoldenReceiver{afterCalls=Int32:1, beforeCalls=Int32:0, raw=Int32:4}
+content exception = none
+### properties, from the CLI: lists and objects: {"ints":{"data":[3,2,1]},"strings":{"data":["a",null]},"leaves":{"data":[{"id":1},null]},"grid":{"data":[[1],[]]},"leaf":{"data":{"id":7,"weight":1.5}},"branch":{"data":{"name":"b","price":"currency.gems"}},"point":{"data":{"x":1}},"color":{"data":{"r":0.5}},"receiver":{"data":{"raw":4}}}
+ints = List<Int32>[Int32:3, Int32:2, Int32:1]
+strings = String[]["a", null]
+leaves = List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}, null]
+grid = Int32[][][Int32[][Int32:1], Int32[][]]
+leaf = GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:7, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:1.5}
+branch = GoldenBranch{counts=null, leaf=null, leafArray=null, leaves=null, name="b", price=CurrencyRef<"currency.gems">}
+point = GoldenPoint{x=Int32:1, y=Single:0}
+color = Color{a=Single:0, b=Single:0, g=Single:0, r=Single:0.5}
+receiver = GoldenReceiver{afterCalls=Int32:1, beforeCalls=Int32:0, raw=Int32:4}
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: maps: {"counts":{"data":{"b":2,"a":1}},"words":{"data":{"hello":"world"}},"wordLists":{"data":{"list":["x"]}}}
+counts = SerializableDictionaryStringToInt{"b": Int32:2, "a": Int32:1}
+words = SerializableDictionaryStringToString{"hello": "world"}
+wordLists = SerializableDictionaryStringToStringArray{"list": String[]["x"]}
+nullCounts = null
+### properties, exceptions disabled: maps: {"counts":{"data":{"b":2,"a":1}},"words":{"data":{"hello":"world"}},"wordLists":{"data":{"list":["x"]}}}
+counts = SerializableDictionaryStringToInt{"b": Int32:2, "a": Int32:1}
+words = SerializableDictionaryStringToString{"hello": "world"}
+wordLists = SerializableDictionaryStringToStringArray{"list": String[]["x"]}
+nullCounts = null
+content exception = none
+### properties, from the CLI: maps: {"counts":{"data":{"b":2,"a":1}},"words":{"data":{"hello":"world"}},"wordLists":{"data":{"list":["x"]}}}
+counts = SerializableDictionaryStringToInt{"b": Int32:2, "a": Int32:1}
+words = SerializableDictionaryStringToString{"hello": "world"}
+wordLists = SerializableDictionaryStringToStringArray{"list": String[]["x"]}
+nullCounts = null
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: references: {"currencyRef":{"data":"currency.gems"},"refs":{"data":["currency.gems",{"id":"currency.coins"}]},"currencyLink":{"$link":"currency.gems"},"links":{"$links":["currency.gems","currency.coins"]},"linkArray":{"$links":["currency.coins"]},"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"sprite":{"data":{"referenceKey":"guid-2"}}}
+currencyRef = CurrencyRef<"currency.gems">
+refs = List<CurrencyRef>[CurrencyRef<"currency.gems">, CurrencyRef<"currency.coins">]
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">, CurrencyLink<"currency.coins">]
+linkArray = CurrencyLink[][CurrencyLink<"currency.coins">]
+asset = AssetReference<"guid-1","sub">
+sprite = AssetReferenceSprite<"guid-2",null>
+### properties, exceptions disabled: references: {"currencyRef":{"data":"currency.gems"},"refs":{"data":["currency.gems",{"id":"currency.coins"}]},"currencyLink":{"$link":"currency.gems"},"links":{"$links":["currency.gems","currency.coins"]},"linkArray":{"$links":["currency.coins"]},"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"sprite":{"data":{"referenceKey":"guid-2"}}}
+currencyRef = CurrencyRef<"currency.gems">
+refs = List<CurrencyRef>[CurrencyRef<"currency.gems">, CurrencyRef<"currency.coins">]
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">, CurrencyLink<"currency.coins">]
+linkArray = CurrencyLink[][CurrencyLink<"currency.coins">]
+asset = AssetReference<"guid-1","sub">
+sprite = AssetReferenceSprite<"guid-2",null>
+content exception = none
+### properties, from the CLI: references: {"currencyRef":{"data":"currency.gems"},"refs":{"data":["currency.gems",{"id":"currency.coins"}]},"currencyLink":{"$link":"currency.gems"},"links":{"$links":["currency.gems","currency.coins"]},"linkArray":{"$links":["currency.coins"]},"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"sprite":{"data":{"referenceKey":"guid-2"}}}
+currencyRef = CurrencyRef<"currency.gems">
+refs = List<CurrencyRef>[CurrencyRef<"currency.gems">, CurrencyRef<"currency.coins">]
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">, CurrencyLink<"currency.coins">]
+linkArray = CurrencyLink[][CurrencyLink<"currency.coins">]
+asset = AssetReference<"guid-1","sub">
+sprite = AssetReferenceSprite<"guid-2",null>
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: references, older keys: {"currencyRef":{"link":"currency.gems"},"currencyLink":{"link":"currency.gems"},"links":{"links":["currency.gems"]},"linkArray":{"links":[]}}
+currencyRef = CurrencyRef<"currency.gems">
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+linkArray = CurrencyLink[][]
+### properties, exceptions disabled: references, older keys: {"currencyRef":{"link":"currency.gems"},"currencyLink":{"link":"currency.gems"},"links":{"links":["currency.gems"]},"linkArray":{"links":[]}}
+currencyRef = CurrencyRef<"currency.gems">
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+linkArray = CurrencyLink[][]
+content exception = none
+### properties, from the CLI: references, older keys: {"currencyRef":{"link":"currency.gems"},"currencyLink":{"link":"currency.gems"},"links":{"links":["currency.gems"]},"linkArray":{"links":[]}}
+currencyRef = CurrencyRef<"currency.gems">
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+linkArray = CurrencyLink[][]
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: a link in a field that is no link: {"number":{"$link":"currency.gems"}}
+THROWS Exception
+### properties, exceptions disabled: a link in a field that is no link: {"number":{"$link":"currency.gems"}}
+THROWS Exception
+### properties, from the CLI: a link in a field that is no link: {"number":{"$link":"currency.gems"}}
+THROWS Exception
+### properties: a link as data: {"currencyLink":{"data":"currency.gems"},"links":{"data":["currency.gems"]}}
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+### properties, exceptions disabled: a link as data: {"currencyLink":{"data":"currency.gems"},"links":{"data":["currency.gems"]}}
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+content exception = none
+### properties, from the CLI: a link as data: {"currencyLink":{"data":"currency.gems"},"links":{"data":["currency.gems"]}}
+currencyLink = CurrencyLink<"currency.gems">
+links = List<CurrencyLink>[CurrencyLink<"currency.gems">]
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: names: {"hiddenMarked":{"data":6},"hiddenPlain":{"data":8},"renamed":{"data":1},"original":{"data":9},"olderName":{"data":2},"ignored":{"data":3},"Auto":{"data":"auto"},"<Auto>k__BackingField":{"data":"backing"}}
+hiddenMarked = Int32:6
+hiddenPlain = Int32:7
+original = Int32:1
+renamedTwice = Int32:2
+ignored = Int32:3
+<Auto>k__BackingField = "backing"
+### properties, exceptions disabled: names: {"hiddenMarked":{"data":6},"hiddenPlain":{"data":8},"renamed":{"data":1},"original":{"data":9},"olderName":{"data":2},"ignored":{"data":3},"Auto":{"data":"auto"},"<Auto>k__BackingField":{"data":"backing"}}
+hiddenMarked = Int32:6
+hiddenPlain = Int32:7
+original = Int32:1
+renamedTwice = Int32:2
+ignored = Int32:3
+<Auto>k__BackingField = "backing"
+content exception = none
+### properties, from the CLI: names: {"hiddenMarked":{"data":6},"hiddenPlain":{"data":8},"renamed":{"data":1},"original":{"data":9},"olderName":{"data":2},"ignored":{"data":3},"Auto":{"data":"auto"},"<Auto>k__BackingField":{"data":"backing"}}
+hiddenMarked = Int32:6
+hiddenPlain = Int32:7
+original = Int32:1
+renamedTwice = Int32:2
+ignored = Int32:3
+<Auto>k__BackingField = "backing"
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson, UnknownFieldsInJson
+### properties: a name and its former name: {"renamedWithFormer":{"data":1},"olderName":{"data":2}}
+renamedTwice = Int32:1
+### properties, exceptions disabled: a name and its former name: {"renamedWithFormer":{"data":1},"olderName":{"data":2}}
+renamedTwice = Int32:1
+content exception = none
+### properties, from the CLI: a name and its former name: {"renamedWithFormer":{"data":1},"olderName":{"data":2}}
+renamedTwice = Int32:1
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson, UnknownFieldsInJson
+### properties: unknown properties: {"number":{"data":1},"unknown":{"data":2}}
+number = Int32:1
+### properties, exceptions disabled: unknown properties: {"number":{"data":1},"unknown":{"data":2}}
+number = Int32:1
+content exception = none
+### properties, from the CLI: unknown properties: {"number":{"data":1},"unknown":{"data":2}}
+number = Int32:1
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson, UnknownFieldsInJson
+### properties: properties that are not objects: {"number":5,"text":"t","ints":[1],"flag":null}
+number = Int32:0
+text = null
+ints = null
+flag = false
+### properties, exceptions disabled: properties that are not objects: {"number":5,"text":"t","ints":[1],"flag":null}
+number = Int32:0
+text = null
+ints = null
+flag = false
+content exception = none
+### properties, from the CLI: properties that are not objects: {"number":5,"text":"t","ints":[1],"flag":null}
+number = Int32:0
+text = null
+ints = null
+flag = false
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: properties without data: {"number":{},"text":{"other":1}}
+number = Int32:0
+text = null
+### properties, exceptions disabled: properties without data: {"number":{},"text":{"other":1}}
+number = Int32:0
+text = null
+content exception = none
+### properties, from the CLI: properties without data: {"number":{},"text":{"other":1}}
+number = Int32:0
+text = null
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### properties: no properties: {}
+number = Int32:0
+optionalSet = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+### properties, exceptions disabled: no properties: {}
+number = Int32:0
+optionalSet = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+content exception = none
+### properties, from the CLI: no properties: {}
+number = Int32:0
+optionalSet = OptionalInt(no value)
+optionalNull = OptionalInt(no value)
+id = goldenSerializer.fromCli
+difference = MissingFieldsInJson
+### document: complete: {"id":"goldenSmall.one","version":"v","properties":{"number":{"data":1},"text":{"data":"t"},"bonus":{"data":2}}}
+id = goldenSmall.one
+version = "v"
+number = Int32:1
+text = "t"
+bonus = OptionalInt(Int32:2)
+### document: no version: {"id":"goldenSmall.one","properties":{"number":{"data":1}}}
+id = goldenSmall.one
+version = ""
+number = Int32:1
+text = null
+bonus = OptionalInt(no value)
+### document: version as a number: {"id":"goldenSmall.one","version":12,"properties":{}}
+id = goldenSmall.one
+version = "12"
+number = Int32:0
+text = null
+bonus = OptionalInt(no value)
+### document: no id: {"version":"v","properties":{}}
+THROWS NullReferenceException
+### document: no properties: {"id":"goldenSmall.one","version":"v"}
+THROWS NullReferenceException
+### document: properties are null: {"id":"goldenSmall.one","version":"v","properties":null}
+THROWS NullReferenceException
+### document: an id of another type: {"id":"other.one","version":"v","properties":{}}
+id = goldenSmall.one
+version = "v"
+number = Int32:0
+text = null
+bonus = OptionalInt(no value)
+### document: an id with dots: {"id":"goldenSmall.one.two","version":"v","properties":{}}
+id = goldenSmall.two
+version = "v"
+number = Int32:0
+text = null
+bonus = OptionalInt(no value)
+### document: not an object: [1]
+THROWS ContentDeserializationException
+### document: not JSON: nope
+THROWS ContentDeserializationException
+### document: empty: 
+THROWS ContentDeserializationException
