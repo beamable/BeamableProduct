@@ -74,6 +74,8 @@ public static class LocalStackTemplate
 	{
 		public string host = "http://localhost:8080";
 		public string portalUrl = "http://localhost:4950";
+		/// <summary>Backstage's Vite dev server: SvelteKit's default port.</summary>
+		public string backstageUrl = "http://localhost:" + BackstageDefaultPort;
 		public string gatewayUrl = "http://localhost:5000";
 		// The message-rail runtime binds its own port (distinct from the gateway's 5000) — it is run as a
 		// binary, so ASPNETCORE_URLS is set explicitly rather than via launchSettings.
@@ -98,6 +100,8 @@ public static class LocalStackTemplate
 		public string apiDir;
 		public string scalaDir;
 		public string portalDir;
+		/// <summary>The BeamableBackstage checkout; empty writes an <c>&lt;EDIT: ...&gt;</c> placeholder.</summary>
+		public string backstageDir;
 		/// <summary>The Scala backing services to launch, with their discovered main classes. When null/empty
 		/// (e.g. no <c>scalaDir</c> given), <see cref="DefaultScalaServices"/> is used with no baked main class.</summary>
 		public List<ScalaToolInfo> scalaTools;
@@ -427,6 +431,25 @@ public static class LocalStackTemplate
 	/// <summary>The step that runs the portal's dev server; a stack hands it its API host (see <c>beam local run</c>).</summary>
 	public const string PortalFrontendStepName = "portal frontend";
 
+	/// <summary>
+	/// The step that runs Backstage, Beamable's internal tool, on its Vite dev server. <c>beam local run</c> hands it
+	/// the stack's gateway and turns on its local-stack sign-in (see <see cref="BackstageEnvService"/>).
+	/// </summary>
+	public const string BackstageStepName = "backstage";
+
+	/// <summary>The step that installs Backstage's node dependencies before it starts.</summary>
+	public const string BackstageDepsStepName = "build: backstage deps";
+
+	/// <summary>The tag of the Backstage steps.</summary>
+	public const string BackstageTag = "backstage";
+
+	/// <summary>The port Backstage's dev server binds; moved, like the portal's, when something else holds it.</summary>
+	public const int BackstageDefaultPort = 5173;
+
+	/// <summary>Backstage's <c>npm</c> arguments for <paramref name="port"/>. strictPort: a squatter fails the step
+	/// instead of Vite quietly taking the next port, which the readiness check would never find.</summary>
+	public static string BackstageArguments(int port) => $"run dev -- --strictPort --port {port}";
+
 	// What the generated build steps compile. The whole repo for the hosts and the reactor: a host builds against
 	// the repo's shared projects, and `-am` builds the modules' dependencies too. A rebuild is cheap for the hosts
 	// (dotnet build is incremental); for Scala it is a clean reactor build, so it only runs when the repo changed.
@@ -553,6 +576,7 @@ public static class LocalStackTemplate
 		var apiDir = Dir(o.apiDir, "BeamableAPI (C# gateway repo)");
 		var scalaDir = Dir(o.scalaDir, "BeamableBackend (Scala repo)");
 		var portalDir = Dir(o.portalDir, "portal frontend repo");
+		var backstageDir = Dir(o.backstageDir, "BeamableBackstage repo");
 		// Prefer discovered tools (name + main class); fall back to the curated default names (no main class,
 		// so the launch shell greps pom.xml at runtime) when nothing was discovered.
 		var scalaTools = o.scalaTools is { Count: > 0 }
@@ -574,6 +598,7 @@ public static class LocalStackTemplate
 			apiDir = apiDir,
 			scalaDir = scalaDir,
 			portalDir = portalDir,
+			backstageDir = backstageDir,
 			// Only meaningful when the web-registry steps are written; left null otherwise so the skill can say
 			// "not part of this stack" rather than pointing at a path nothing uses.
 			webRegistryDir = o.includeWebRegistry ? Dir(o.webRegistryDir, "portal-localdev (local web package registry)") : null,
@@ -769,6 +794,36 @@ public static class LocalStackTemplate
 			readyWhenHttpOk = o.portalUrl,
 			// Vite is configured with strictPort, so a squatter here is a hard failure rather than a port bump.
 			port = PortOf(o.portalUrl),
+			readyTimeoutSeconds = 120
+		});
+
+		// 2b. Backstage (Vite dev server), against this stack's gateway. Like the portal it only serves a frontend
+		//     and its server routes, so it doesn't wait for the backend. A stack runs it through the `backstage` tag.
+		//     Its dependencies self-heal like the portal's: node_modules is the declared output. `npm ci` installs exactly
+		//     the lockfile and never rewrites it, so running the stack leaves the Backstage checkout clean.
+		config.steps.Add(new LocalStackStep
+		{
+			name = BackstageDepsStepName,
+			label = "Build Backstage dependencies",
+			workingDirectory = backstageDir,
+			command = NpmToken,
+			arguments = "ci",
+			build = true,
+			requiredOutput = Path.Combine(backstageDir, "node_modules"),
+			inputs = PortalDepsInputs(),
+			waitForExit = true,
+			readyTimeoutSeconds = 600
+		});
+		var backstagePort = PortOf(o.backstageUrl) is > 0 and var p ? p : BackstageDefaultPort;
+		config.steps.Add(new LocalStackStep
+		{
+			name = BackstageStepName,
+			label = "Backstage",
+			workingDirectory = backstageDir,
+			command = NpmToken,
+			arguments = BackstageArguments(backstagePort),
+			readyWhenHttpOk = $"http://localhost:{backstagePort}/health",
+			port = backstagePort,
 			readyTimeoutSeconds = 120
 		});
 

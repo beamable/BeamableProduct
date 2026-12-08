@@ -123,6 +123,9 @@ public class LocalStackRepos
 	/// <summary>The portal frontend checkout: the Vite dev server and the portal extensions it serves.</summary>
 	public string portalDir;
 
+	/// <summary>The <c>BeamableBackstage</c> checkout: Beamable's internal tool, run against this stack.</summary>
+	public string backstageDir;
+
 	/// <summary>The <c>portal-localdev</c> directory holding the local web registry compose file. Null when the
 	/// web-registry steps are not part of this manifest.</summary>
 	public string webRegistryDir;
@@ -432,6 +435,9 @@ public static class LocalStackConfigIO
 	/// <inheritdoc cref="PortalPathVar"/>
 	public const string WebRegistryPathVar = "WebRegistryPath";
 
+	/// <inheritdoc cref="PortalPathVar"/>
+	public const string BackstagePathVar = "BackstagePath";
+
 	/// <summary>
 	/// Marker `beam local setup` writes in place of a path it could not resolve (<c>&lt;EDIT: absolute path to
 	/// ...&gt;</c>). A value still holding it is "not filled in yet", never a real path.
@@ -724,6 +730,7 @@ public static class LocalStackConfigIO
 		config.repos.apiDir = Folder(ApiPathVar) ?? config.repos.apiDir;
 		config.repos.scalaDir = Folder(BackendPathVar) ?? config.repos.scalaDir;
 		config.repos.webRegistryDir = Folder(WebRegistryPathVar) ?? config.repos.webRegistryDir;
+		config.repos.backstageDir = Folder(BackstagePathVar) ?? config.repos.backstageDir;
 	}
 
 	/// <summary>
@@ -741,6 +748,7 @@ public static class LocalStackConfigIO
 			SetPath(config, ApiPathVar, repos.apiDir);
 			SetPath(config, BackendPathVar, repos.scalaDir);
 			SetPath(config, WebRegistryPathVar, repos.webRegistryDir);
+			SetPath(config, BackstagePathVar, repos.backstageDir);
 		}
 
 		if (config.paths == null || config.paths.Count == 0)
@@ -949,6 +957,8 @@ public static class LocalStackConfigIO
 			tags.AddRange(service);
 		else if (Starts("portal"))
 			tags.Add("portal");
+		else if (Starts(LocalStackTemplate.BackstageStepName))
+			tags.Add(LocalStackTemplate.BackstageTag);
 
 		return tags;
 	}

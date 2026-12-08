@@ -33,6 +33,8 @@ public class LocalStackSetupCommandArgs : CommandArgs
 
 	public string portalDir;
 
+	public string backstageDir;
+
 	/// <summary>Print the AWS setup guide even when every AWS check passed.</summary>
 	public bool awsGuide;
 
@@ -189,6 +191,8 @@ public class LocalStackSetupCommand
 			(args, v) => args.apiDir = v);
 		AddOption(new Option<string>("--portal-dir", "Absolute path to the portal repo; only needed when the settings don't record it yet"),
 			(args, v) => args.portalDir = v);
+		AddOption(new Option<string>("--backstage-dir", "Absolute path to the BeamableBackstage repo; only needed when the settings don't record it yet"),
+			(args, v) => args.backstageDir = v);
 		AddOption(new Option<bool>("--aws-guide", "Print the AWS setup guide at the end of the run (it is printed automatically whenever an AWS check fails)"),
 			(args, v) => args.awsGuide = v);
 		AddOption(new Option<string>("--host", "Backend API host written to new settings"),
@@ -537,6 +541,8 @@ public class LocalStackSetupCommand
 			args.scalaDir, LocalStackCommand.FindRepoDir(startDir, LocalStackCommand.ScalaRepoName), quiet, allowEmpty: true);
 		var portalDir = Ask("Absolute path to the [green]portal frontend[/] repo [grey](empty = placeholder)[/]:",
 			args.portalDir, LocalStackCommand.FindRepoDir(startDir, LocalStackCommand.PortalRepoName), quiet, allowEmpty: true);
+		var backstageDir = Ask("Absolute path to the [green]BeamableBackstage[/] repo [grey](empty = placeholder)[/]:",
+			args.backstageDir, LocalStackCommand.FindRepoDir(startDir, LocalStackCommand.BackstageRepoName), quiet, allowEmpty: true);
 		var webRegistryDir = ResolveWebRegistryDir(args, startDir);
 
 		var host = Ask("Backend API [green]host[/]:", args.host, existing?.host ?? defaults.host, quiet, allowEmpty: false);
@@ -565,6 +571,7 @@ public class LocalStackSetupCommand
 			apiDir = NullIfEmpty(apiDir),
 			scalaDir = NullIfEmpty(scalaDir),
 			portalDir = NullIfEmpty(portalDir),
+			backstageDir = NullIfEmpty(backstageDir),
 			scalaTools = ToScalaTools(Split(scalaServices), discovered),
 			toolchain = toolchain,
 			javaHome = toolchain?.java,

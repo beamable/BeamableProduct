@@ -3129,6 +3129,17 @@ public class LocalStackRunCommand
 				psi.Environment[PortalEnvService.SdkCdnBaseKey] = PortalEnvService.LocalSdkCdnBase;
 		}
 
+		// Backstage the same way: the gateway, its local key and the sign-in identity as process variables, so its
+		// checkout's .env is never touched. The key is read now, from the gateway this stack runs.
+		if (string.Equals(step.name, LocalStackTemplate.BackstageStepName, StringComparison.OrdinalIgnoreCase))
+		{
+			var backstageEnv = BackstageEnvService.Environment(config.host,
+				BackstageEnvService.ReadApiKey(config.repos?.apiDir),
+				BackstageEnvService.ReadGitEmail(config.repos?.backstageDir));
+			foreach (var (k, v) in backstageEnv)
+				psi.Environment[k] = v;
+		}
+
 		if (_forceBuild)
 			psi.Environment[LocalStackNativeCommand.ForceBuildVariable] = "true";
 
@@ -4031,7 +4042,7 @@ public static class LocalStackPreflight
 		var tools = new List<string>();
 		if (Uses("scala")) tools.AddRange(new[] { ToolchainPins.Jdk, ToolchainPins.Maven });
 		if (Uses("csharp") || Uses("microservices") || Uses("extensions")) tools.Add(ToolchainPins.Dotnet);
-		if (Uses("portal") || Uses("extensions") || Uses("web-registry")) tools.Add(ToolchainPins.Node);
+		if (Uses("portal") || Uses(LocalStackTemplate.BackstageTag) || Uses("extensions") || Uses("web-registry")) tools.Add(ToolchainPins.Node);
 		if (Uses("web-registry")) tools.Add(ToolchainPins.Pnpm);
 
 		// Each pinned tool is reported with where it came from and how its version compares to the pin.
@@ -4053,6 +4064,9 @@ public static class LocalStackPreflight
 		// The portal's .env.local — same class of gap, and its absence is far more confusing.
 		if (Uses("portal"))
 			checks.Add(CheckPortalEnv(config?.repos?.portalDir, config?.host));
+
+		if (Uses(LocalStackTemplate.BackstageTag))
+			checks.Add(CheckBackstage(config?.repos?.backstageDir, config?.repos?.apiDir));
 
 		checks.Add(CheckVariables(config));
 
@@ -4374,6 +4388,40 @@ public static class LocalStackPreflight
 		check.ok = true;
 		check.detail = $"the stack gives the portal {PortalEnvService.ApiBaseKey}={host}; {PortalEnvService.EnvFileName} is left as it is"
 		               + (apiBase == null ? string.Empty : $" ({apiBase} there, for a plain npm run dev)");
+		return check;
+	}
+
+	/// <summary>
+	/// What Backstage needs to start and sign itself in: its checkout, the gateway's local key, and a git email to sign
+	/// in as. A missing checkout fails (its steps can't start); the other two are warnings, since Backstage still starts
+	/// and only its local sign-in refuses.
+	/// </summary>
+	public static LocalStackDependencyCheck CheckBackstage(string backstageDir, string apiDir)
+	{
+		var check = new LocalStackDependencyCheck { name = "backstage" };
+		if (!BackstageEnvService.IsUsable(backstageDir))
+		{
+			check.ok = false;
+			check.detail = $"no {LocalStackCommand.BackstageRepoName} checkout in the settings — clone it next to the other repos, "
+			               + "then `beam local setup --only settings --force` (or `--backstage-dir`)";
+			return check;
+		}
+
+		var missing = new List<string>();
+		if (BackstageEnvService.ReadApiKey(apiDir) == null)
+			missing.Add($"Backstage.ApiKey in {BackstageEnvService.GatewaySettingsFile}");
+		if (BackstageEnvService.ReadGitEmail(backstageDir) == null)
+			missing.Add("a git user.email in the checkout");
+
+		check.ok = true;
+		if (missing.Count > 0)
+		{
+			check.warning = true;
+			check.detail = $"Backstage starts, but its local sign-in can't: no {string.Join(" and no ", missing)}";
+			return check;
+		}
+
+		check.detail = "signs in by itself on Local, as the checkout's git email";
 		return check;
 	}
 
