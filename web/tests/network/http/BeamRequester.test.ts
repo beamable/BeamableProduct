@@ -215,6 +215,42 @@ describe('BeamRequester', () => {
     expect(res.body).toBe('ok');
   });
 
+  it('shares one token refresh between concurrent 401s', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValue({ status: 200, headers: {}, body: '"ok"' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    (tokenStorage.getTokenData as any).mockResolvedValue({
+      accessToken: 'test_token',
+      refreshToken: 'rt',
+      expiresIn: null,
+    });
+    vi.spyOn(apis, 'authPostTokenBasic').mockResolvedValue({
+      status: 200,
+      headers: {},
+      body: { access_token: 'at', refresh_token: 'nrt' },
+    } as any);
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+    const [a, b] = await Promise.all([
+      requester.request<unknown, unknown>({ url: '/a' }),
+      requester.request<unknown, unknown>({ url: '/b' }),
+    ]);
+    expect(apis.authPostTokenBasic).toHaveBeenCalledTimes(1);
+    expect(inner.request).toHaveBeenCalledTimes(4);
+    expect([a.body, b.body]).toEqual(['ok', 'ok']);
+  });
+
   it('throws NoRefreshTokenError if no refresh token is available', async () => {
     const inner = {
       request: vi
