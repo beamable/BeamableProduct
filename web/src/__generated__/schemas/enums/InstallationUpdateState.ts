@@ -10,5 +10,6 @@ export enum InstallationUpdateState {
   Updated = "Updated",
   Skipped = "Skipped",
   RolledBack = "RolledBack",
-  Failed = "Failed"
+  Failed = "Failed",
+  Retrying = "Retrying"
 }

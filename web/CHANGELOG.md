@@ -141,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It is an advisory signal to re-read, not a source of truth: delivery is best-effort, filtered
   server-side to players who appear connected, and not stored for an offline player — re-read the
   membership endpoints on receipt.
+- `beam.on('offers.refresh', handler)` — the player's offers changed: new grants are visible, from a
+  journey or the grant endpoint. The payload (`OffersChanged`) has no field; call `offers.getOffers()`
+  on receipt. Best-effort and sent only to players who appear connected, so also read the offers when
+  the store opens.
 - `NotificationEventMap` / `SegmentMembershipChanged` types. `beam.on` / `beam.off` now accept both
   refreshable-service contexts and pass-through notification contexts. For a notification context
   the payload is handed to the handler as-is; no service `refresh()` is called.

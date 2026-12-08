@@ -11,5 +11,6 @@ export enum UpdateTargetState {
   Skipped = "Skipped",
   RolledBack = "RolledBack",
   Failed = "Failed",
-  Dropped = "Dropped"
+  Dropped = "Dropped",
+  Retrying = "Retrying"
 }

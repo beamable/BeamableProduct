@@ -5,17 +5,17 @@ description: Build a virtual offer provider — a microservice implementing IFed
 
 # Virtual Offer Federation
 
-> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Granting offers from a journey send node: `beam-journey-api`. Calling the player routes from a web client: `beam-web-guide`.
+> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Granting offers from a journey Offer or Send node: `beam-journey-api`. Calling the player routes from a web client: `beam-web-guide`.
 
 ## High-Level Architecture
 
 ```
-Journey send page / operator POST /offers/grants
+Journey Offer/Send page / operator POST /offers/grants
         │  GrantMany: offer_grants rows written Pending (id = hash(cid, pid, origin, originKey, entryId))
         ▼
 OfferService ──▶ GrantOffers(grants) ──▶ provider microservice: validate + resolve offer
         │                                   └─▶ OfferGrantResponse { offer, publicProperties, serverProperties }
-        ▼  message staged (journey) / request answered (operator)
+        ▼  message staged (Send) / grants made (Offer) / request answered (operator)
 Confirm: Pending → Granted, public/server properties stored (cut to their limits); the snapshot once per realm (offer_snapshots)
 
 Player ──▶ GET /api/offers/grants ──▶ registry page (Granted/Claiming) ──▶ GetGrantAvailability(grants) per provider ──▶ availability
@@ -48,7 +48,7 @@ Version end / DELETE /api/offers/origins/{originId} ──▶ ExpireOrigin: open
 
 - An offer is something a player buys with soft currency, or is simply given. Real-money offers need product ids, a native purchase flow and receipts; they are not this federation.
 - Beamable's offer registry owns every grant's state. A provider resolves, delivers and undoes; it never stores whether a grant exists, is visible or was taken.
-- A grant becomes visible only when whatever tells the player about it is durable (a journey's staged message, an operator's answered request). A grant whose message never went out is never shown.
+- A grant becomes visible only when whatever tells the player about it is durable (a Send node's staged message, an Offer node's grants, an operator's answered request). A grant whose message never went out is never shown. An Offer node has no message: its grants are shown as soon as the node's delivery policy is met.
 - The registry knows each grant's provider, so the player lists every provider's offers in one call and redeems by grant id alone.
 - Beamable ships three providers (`beamable_virtual_store`, `beamable_reward`, `beamable_badge`); a game's own provider registers under its own federation id and is treated identically. Nothing branches on the id.
 
