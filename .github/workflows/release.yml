@@ -1,11 +1,11 @@
-name: Release Custom SDK and CLI 
+name: Release Custom SDK and CLI
 
 on:
   workflow_dispatch:
     inputs:
       commit:
         type: string
-        description: Commit hash to deploy
+        description: Commit hash or branch to release. Real releases must be dispatched from main; pick the release branch here.
         default: main
       dryRun:
         type: boolean
@@ -14,119 +14,103 @@ on:
         default: false
 
 run-name: Release Custom ${{ inputs.commit }} by @${{ github.actor }}
+
+# Building and pushing the NuGet packages happens in the shared nuget-publish.yml workflow.
+# See docs/nuget-trusted-publishing.md.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-nuget-and-unity
+  cancel-in-progress: true
+
 jobs:
   nuget:
-    timeout-minutes: 15
-    runs-on: ubuntu-latest
-    # nuget.org Trusted Publishing: the policy for this workflow is restricted to the `nuget` environment.
-    environment: nuget
+    uses: ./.github/workflows/nuget-publish.yml
     permissions:
       contents: read
-      id-token: write # OIDC token exchanged for a short-lived NuGet API key
-    concurrency:
-      group: release-nuget-and-unity
-      cancel-in-progress: true
+      id-token: write # used only by the publish job in nuget-publish.yml
+    with:
+      commit: ${{ inputs.commit }}
+      dryRun: ${{ inputs.dryRun }}
+      releaseType: nightly
+      uploadUnityPackages: true
+
+  # Runs after the NuGet push, because the Unity SDK downloads the new NuGet package version.
+  # It reuses the build from nuget-publish.yml instead of building again: the Unity packages as that build left them
+  # (unity-packages) and the CLI that was packed and published (nuget-packages).
+  # On a dry run it still prepares and previews the Unity files, but does not publish them.
+  unity:
+    needs: nuget
+    if: ${{ !cancelled() && needs.nuget.result == 'success' }}
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
     steps:
-      - name: review options
-        run: |
-          echo dryRun=${{ inputs.dryRun }}
-          echo commit=${{ inputs.commit }}
-         
       - uses: actions/checkout@v5
-        with: 
-          ref: ${{ github.event.inputs.commit }}
+        with:
+          ref: ${{ needs.nuget.outputs.sha }}
 
       - name: Setup .NET Core SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            9.0.x
+            10.0.x
 
       - uses: actions/setup-node@v6
         with:
           node-version: '20.x'
           registry-url: https://nexus.beamable.com/nexus/content/repositories/unity-dev
-        
+
       - name: Install JQ
         run: |
           sudo apt-get update
           sudo apt-get install jq
           jq --version
 
-      - name: Add collector version
-        run: |
-            sh ./build/bin/set-collector-version-property.sh
-
-      # The CLI embeds its local web app (cli/local-web). Built here so a release without it fails instead of
-      # shipping a page that says it wasn't built.
-      - name: Build the CLI's local web app
-        working-directory: cli/local-web
-        env:
-          npm_config_registry: https://registry.npmjs.org/
-        run: |
-          npm install -g pnpm@10.8.0
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      - name: Install CLI
-        working-directory: ./
-        run: |
-          bash ./setup.sh
-          bash ./dev.sh 
-
-      - name: Check CLI
-        run: beam version
-
-      - name: Get Version Number 
-        run: beam version construct 0 0 0 --nightly > ./version.txt
-      
-      - name: Store version number as output
-        id: version
-        env: 
-          BUILD_ENV: dev
-        run: |
-          echo "VERSION=$(cat version.txt | jq -r .data.versionString)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_PREFIX=$(cat version.txt | jq -r .data.versionPrefix)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_SUFFIX=$(cat version.txt | jq -r .data.versionSuffix)" >> "$GITHUB_OUTPUT"
-          echo "BUILD_ENV=$BUILD_ENV" >> "$GITHUB_OUTPUT"
-
-      - name: review version
-        run: |
-          echo version=${{ steps.version.outputs.VERSION }}
-          echo version prefix=${{ steps.version.outputs.VERSION_PREFIX }}
-          echo version suffix=${{ steps.version.outputs.VERSION_SUFFIX }}
-          echo build-env=${{steps.version.outputs.BUILD_ENV}}
-
-      # The key it returns is valid for one hour, so this runs right before the push.
-      - name: NuGet login (Trusted Publishing)
-        id: nuget-login
-        if: ${{ inputs.dryRun == false }}
-        uses: NuGet/login@v1
+      - name: Download Unity Packages
+        uses: actions/download-artifact@v6
         with:
-          user: ${{ vars.NUGET_USER }}
+          name: unity-packages
+          path: ${{ runner.temp }}/unity-packages
 
-      - name: Publish Nuget Packages
-        run: sh ./build/bin/release-nuget.sh
+      # Replace the checked-out packages with the built ones, so files the build removed are gone too.
+      - name: Restore Unity Packages from the build
+        run: |
+          rm -rf client/Packages/com.beamable client/Packages/com.beamable.server
+          tar -xzf "$RUNNER_TEMP/unity-packages/unity-packages.tgz" -C client/Packages
+          echo "Commands bindings: $(find client/Packages/com.beamable/Editor/BeamCli/Commands -type f -name '*.cs' | wc -l) files"
+
+      - name: Download Nuget Packages
+        uses: actions/download-artifact@v6
+        with:
+          name: nuget-packages
+          path: ${{ runner.temp }}/nuget-packages
+
+      # The exact CLI being released, from the packages built above (not a local 0.0.123 dev build).
+      - name: Install CLI
         env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
-          VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
-          DRY_RUN: ${{ inputs.dryRun }}
-          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ needs.nuget.outputs.version }}
+        run: |
+          dotnet tool install --global Beamable.Tools --version "$VERSION" --add-source "$RUNNER_TEMP/nuget-packages"
+          beam version
 
       - name: Prepare Unity Env
         run: sh ./build/bin/modify-unity-files.sh
         env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          ENVIRONMENT: ${{steps.version.outputs.BUILD_ENV}}
-      
+          VERSION: ${{ needs.nuget.outputs.version }}
+          ENVIRONMENT: ${{ needs.nuget.outputs.buildEnv }}
+
       - name: Apply Nuget Version
-        run: jq --arg nextVersion ${{ steps.version.outputs.VERSION }} '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
+        run: jq --arg nextVersion ${{ needs.nuget.outputs.version }} '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
 
       - name: Review Unity version-default file
         run: |
           cat ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
 
+      # Downloads Beamable.Common from nuget.org, so it needs the version this run published.
       - name: Copy Nuget Code Over
+        if: ${{ inputs.dryRun == false }}
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 15
@@ -135,16 +119,20 @@ jobs:
           retry_on: error
           command: beam unity download-all-nuget-packages ./client --logs v
 
+      - name: Skip Nuget Code Copy (dry run)
+        if: ${{ inputs.dryRun }}
+        run: echo "::notice::Dry run - skipped 'Copy Nuget Code Over', because version ${{ needs.nuget.outputs.version }} is not on nuget.org."
+
       - name: Prepare Unity Samples
         run: sh ./../../../build/bin/prepare-samples.sh
         working-directory: ./client/Packages/com.beamable/
-      
+
       - name: Update UPM Versions (com.beamable)
-        run: npm version ${{ steps.version.outputs.VERSION }}
+        run: npm version ${{ needs.nuget.outputs.version }}
         working-directory: ./client/Packages/com.beamable/
 
       - name: Update UPM Version (com.beamable.server)
-        run: npm version ${{ steps.version.outputs.VERSION }}
+        run: npm version ${{ needs.nuget.outputs.version }}
         working-directory: ./client/Packages/com.beamable.server/
 
       - name: Review Unity SDK Files
@@ -160,7 +148,7 @@ jobs:
         if: ${{ inputs.dryRun == false }}
         run: npm publish
         working-directory: ./client/Packages/com.beamable
-        env: 
+        env:
           NODE_AUTH_TOKEN: ${{ secrets.NEXUS_NPM_AUTH }}
           NPM_AUTH: ${{secrets.NEXUS_NPM_AUTH}}
 
@@ -168,6 +156,6 @@ jobs:
         if: ${{ inputs.dryRun == false }}
         run: npm publish
         working-directory: ./client/Packages/com.beamable.server
-        env: 
+        env:
           NODE_AUTH_TOKEN: ${{ secrets.NEXUS_NPM_AUTH }}
           NPM_AUTH: ${{secrets.NEXUS_NPM_AUTH}}
