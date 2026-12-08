@@ -1,0 +1,206 @@
+### literal null
+invalid
+### literal true
+invalid
+### literal false
+invalid
+### literal True
+invalid
+### literal NULL
+invalid
+### literal nul
+invalid
+### literal NaN
+invalid
+### literal Infinity
+invalid
+### literal -Infinity
+invalid
+### number zero
+invalid
+### number negative zero
+invalid
+### number int
+invalid
+### number negative int
+invalid
+### number long max
+invalid
+### number long min
+invalid
+### number above long max
+invalid
+### number ulong max
+invalid
+### number 30 digits
+invalid
+### number decimal
+invalid
+### number decimal zero fraction
+invalid
+### number small decimal
+invalid
+### number many decimals
+invalid
+### number exponent
+invalid
+### number exponent upper plus
+invalid
+### number exponent negative
+invalid
+### number exponent too large
+invalid
+### number exponent tiny
+invalid
+### number leading zeros
+invalid
+### number leading plus
+invalid
+### number leading dot
+invalid
+### number trailing dot
+invalid
+### number hex
+invalid
+### number minus only
+invalid
+### number double minus
+invalid
+### string empty
+invalid
+### string plain
+invalid
+### string simple escapes
+invalid
+### string unicode escape
+invalid
+### string unicode escape upper hex
+invalid
+### string escaped surrogate pair
+invalid
+### string escaped lone high surrogate
+invalid
+### string escaped lone low surrogate
+invalid
+### string escaped nul
+invalid
+### string raw two byte
+invalid
+### string raw three byte
+invalid
+### string raw four byte
+invalid
+### string raw tab
+invalid
+### string raw newline
+invalid
+### string unknown escape
+invalid
+### string short unicode escape
+invalid
+### string bad unicode escape
+invalid
+### string unterminated
+invalid
+### string unterminated escape
+invalid
+### string single quotes
+invalid
+### string looks like number
+invalid
+### string with structure characters
+invalid
+### array empty
+valid
+### array empty with space
+valid
+### array of ints
+valid
+### array mixed
+valid
+### array nested
+valid
+### array trailing comma
+valid
+### array leading comma
+valid
+### array double comma
+valid
+### array missing comma
+valid
+### array unterminated
+invalid
+### array only close
+invalid
+### array wrong close
+invalid
+### object empty
+valid
+### object empty with space
+valid
+### object one
+valid
+### object key order
+valid
+### object nested
+valid
+### object duplicate keys
+valid
+### object empty key
+valid
+### object escaped key
+valid
+### object unicode key
+valid
+### object trailing comma
+valid
+### object missing colon
+valid
+### object missing value
+valid
+### object missing comma
+valid
+### object unquoted key
+valid
+### object number key
+valid
+### object single quoted key
+valid
+### object unterminated
+invalid
+### object unterminated after key
+invalid
+### object only close
+invalid
+### object all value kinds
+valid
+### whitespace everywhere
+valid
+### whitespace only
+invalid
+### empty input
+invalid
+### trailing garbage after object
+invalid
+### trailing garbage after number
+invalid
+### two documents
+valid
+### line comment
+invalid
+### block comment
+invalid
+### byte order mark
+valid
+### form feed whitespace
+invalid
+### non breaking space
+invalid
+### deep arrays
+valid
+### deep objects
+valid
+### long string
+invalid
+### null string
+invalid

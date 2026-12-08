@@ -1,0 +1,264 @@
+### int
+Int32(5)
+### int from decimal
+Int32(6)
+### int from string
+Int32(12)
+### int from bad string
+THROWS FormatException
+### int from null
+Int32(0)
+### int overflow
+THROWS OverflowException
+### long
+Int64(5)
+### long from decimal
+Int64(6)
+### float
+Single(1.5)
+### float from int
+Single(2)
+### double from int
+Double(2)
+### decimal
+Decimal(1.25)
+### bool
+Boolean(True)
+### bool from number
+Boolean(True)
+### bool from string
+Boolean(True)
+### string
+"x"
+### string from number
+"12"
+### string from decimal
+"1.5"
+### string from bool
+"True"
+### string from null
+""
+### string from object
+"Beamable.Serialization.SmallerJSON.ArrayDict"
+### char from string
+THROWS InvalidOperationException
+### short
+THROWS InvalidOperationException
+### byte
+THROWS InvalidOperationException
+### uint
+THROWS InvalidOperationException
+### ulong
+THROWS InvalidOperationException
+### nullable int
+Int32(5)
+### nullable int from null
+Int32(0)
+### enum from number
+Flavor(Mint)
+### enum from name
+Flavor(Mint)
+### enum from lower case name
+Flavor(Chocolate)
+### enum from unknown name
+THROWS ArgumentException
+### enum from undefined number
+Flavor(77)
+### enum from decimal
+THROWS InvalidOperationException
+### enum from null
+Flavor(Vanilla)
+### object from object
+ArrayDict{"a":List<Object>[Int64(1)]}
+### object from number
+Int64(1)
+### object from null
+Object{}
+### array dict
+ArrayDict{"a":ArrayDict{"b":Int64(1)}}
+### array dict from list
+THROWS InvalidOperationException
+### list of int
+List<Int32>[Int32(1),Int32(2),Int32(3)]
+### list of int from null
+List<Int32>[]
+### list of int from object
+List<Int32>[]
+### list of int from number
+THROWS InvalidOperationException
+### list of int with null element
+List<Int32>[Int32(1),Int32(0)]
+### list of string with null element
+List<String>["a",""]
+### list of object
+List<Object>[Int64(1),"a",ArrayDict{"b":Int64(2)}]
+### array of int
+Int32[][Int32(1),Int32(2),Int32(3)]
+### array of int from null
+Int32[][]
+### array of long
+Int64[][Int64(1),Int64(2)]
+### array of double from ints
+Double[][Double(1),Double(2)]
+### array of string
+String[]["a","b"]
+### jagged array
+Int32[][][Int32[][Int32(1)],Int32[][],Int32[][Int32(2),Int32(3)]]
+### list of lists
+List<List<String>>[List<String>["a"],List<String>[]]
+### array of class
+Inner[][Inner{id=Int32(1),label="a"},Inner{id=Int32(0),label=""},Inner{id=Int32(0),label=""}]
+### list of class
+List<Inner>[Inner{id=Int32(1),label="a"},Inner{id=Int32(0),label=""},Inner{id=Int32(0),label=""}]
+### dictionary of int
+Dictionary<String,Int32>{"a":Int32(1),"b":Int32(2)}
+### dictionary of class
+Dictionary<String,Inner>{"a":Inner{id=Int32(1),label=""},"b":Inner{id=Int32(0),label=""}}
+### dictionary of lists
+Dictionary<String,List<Int32>>{"a":List<Int32>[Int32(1)],"b":List<Int32>[]}
+### dictionary of object
+Dictionary<String,Object>{"a":Int64(1),"b":ArrayDict{"c":Int64(2)}}
+### dictionary from null
+Dictionary<String,Int32>{}
+### dictionary from list
+THROWS InvalidOperationException
+### dictionary with int keys
+Dictionary<Int32,String>{}
+### hash set
+THROWS InvalidOperationException
+### interface list
+THROWS InvalidOperationException
+### interface dictionary
+THROWS MissingMethodException
+### scalars all present
+Scalars{text="t",number=Int32(1),big=Int64(9223372036854775807),single=Single(1.5),precise=Double(0.1),money=Decimal(2.5),flag=Boolean(True),flavor=Flavor(Chocolate),letter=Char("\u0000")}
+### scalars char
+THROWS InvalidOperationException
+### scalars empty object
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
+### scalars explicit nulls
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
+### scalars from null
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
+### scalars from list
+THROWS InvalidOperationException
+### scalars from number
+THROWS InvalidOperationException
+### scalars from string
+THROWS InvalidOperationException
+### scalars unknown keys
+Scalars{text="",number=Int32(2),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
+### scalars loose types
+Scalars{text="5",number=Int32(6),big=Int64(0),single=Single(7),precise=Double(8.5),money=Decimal(0),flag=Boolean(True),flavor=Flavor(Mint),letter=Char("\u0000")}
+### scalars wrong type for int
+THROWS InvalidCastException
+### scalars char from long string
+THROWS InvalidOperationException
+### field rules empty object
+FieldRules{publicField="",privatePlain="",privateMarked="",publicNonSerialized="publicNonSerialized",privateNonSerialized="privateNonSerialized",markedAndNonSerialized="",protectedField="",internalField="",readonlyField="",<AutoProperty>k__BackingField="auto",<MarkedAutoProperty>k__BackingField="",SomeEvent=null,callback=null}
+### field rules every name
+FieldRules{publicField="1",privatePlain="2",privateMarked="3",publicNonSerialized="publicNonSerialized",privateNonSerialized="privateNonSerialized",markedAndNonSerialized="6",protectedField="7",internalField="8",readonlyField="9",<AutoProperty>k__BackingField="auto",<MarkedAutoProperty>k__BackingField="15",SomeEvent=null,callback=null}
+### base rules every name
+BaseRules{basePublic="1",baseProtected="2",baseInternal="3",basePrivate="4",basePrivateMarked="5",<BaseMarkedAuto>k__BackingField="6"}
+### derived rules every name
+DerivedRules{derivedPublic="7",derivedPrivate="8",basePublic="1",baseProtected="2",baseInternal="3",basePrivate="basePrivate",basePrivateMarked="basePrivateMarked",<BaseMarkedAuto>k__BackingField="baseMarkedAuto"}
+### derived rules empty object
+DerivedRules{derivedPublic="",derivedPrivate="",basePublic="",baseProtected="",baseInternal="",basePrivate="basePrivate",basePrivateMarked="basePrivateMarked",<BaseMarkedAuto>k__BackingField="baseMarkedAuto"}
+### hiding rules
+HidingRules{basePublic="1",basePublic="1",baseProtected="",baseInternal="",basePrivate="basePrivate",basePrivateMarked="basePrivateMarked",<BaseMarkedAuto>k__BackingField="baseMarkedAuto"}
+### struct
+PointStruct{x=Int32(1),y=Int32(2),hidden=Int32(3)}
+### struct from null
+PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)}
+### struct empty object
+PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)}
+### outer empty object
+Outer{name="",inner=Inner{id=Int32(0),label=""},inners=List<Inner>[],innerArray=Inner[][],innerMap=Dictionary<String,Inner>{},counts=Dictionary<String,Int32>{},maybe=Int32(0),grid=List<List<Int32>>[],anything=Object{},point=PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)},flavors=Flavor[][]}
+### outer explicit nulls
+Outer{name="",inner=Inner{id=Int32(0),label=""},inners=List<Inner>[],innerArray=Inner[][],innerMap=Dictionary<String,Inner>{},counts=Dictionary<String,Int32>{},maybe=Int32(0),grid=List<List<Int32>>[],anything=Object{},point=PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)},flavors=Flavor[][]}
+### outer filled
+Outer{name="outer",inner=Inner{id=Int32(1),label="one"},inners=List<Inner>[Inner{id=Int32(2),label="two"},Inner{id=Int32(0),label=""}],innerArray=Inner[][Inner{id=Int32(3),label=""}],innerMap=Dictionary<String,Inner>{"four":Inner{id=Int32(4),label="four"}},counts=Dictionary<String,Int32>{"a":Int32(1),"b":Int32(2)},maybe=Int32(9),grid=List<List<Int32>>[List<Int32>[Int32(1),Int32(2)],List<Int32>[Int32(3)]],anything=List<Object>[Int64(1),"x"],point=PointStruct{x=Int32(5),y=Int32(6),hidden=Int32(0)},flavors=Flavor[][Flavor(Vanilla),Flavor(Mint)]}
+### outer anything is object
+Outer{name="",inner=Inner{id=Int32(0),label=""},inners=List<Inner>[],innerArray=Inner[][],innerMap=Dictionary<String,Inner>{},counts=Dictionary<String,Int32>{},maybe=Int32(0),grid=List<List<Int32>>[],anything=ArrayDict{"k":Double(1.5)},point=PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)},flavors=Flavor[][]}
+### outer inner is list
+THROWS InvalidOperationException
+### outer inners is object
+Outer{name="",inner=Inner{id=Int32(0),label=""},inners=List<Inner>[],innerArray=Inner[][],innerMap=Dictionary<String,Inner>{},counts=Dictionary<String,Int32>{},maybe=Int32(0),grid=List<List<Int32>>[],anything=Object{},point=PointStruct{x=Int32(0),y=Int32(0),hidden=Int32(0)},flavors=Flavor[][]}
+### linked nodes
+LinkedNode{value=Int32(1),next=LinkedNode{value=Int32(2),next=LinkedNode{value=Int32(3),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=null}}}}}}}}}}}}}
+### linked nodes default depth
+LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=LinkedNode{value=Int32(0),next=null}}}}}}}}}}}
+### abstract field missing
+HoldsAbstract{thing=null}
+### abstract field present
+THROWS MissingMethodException
+### interface list field missing
+HoldsInterfaceList{list=null}
+### interface list field present
+THROWS InvalidOperationException
+### interface dictionary field missing
+HoldsInterfaceDictionary{map=null}
+### interface dictionary field present
+THROWS MissingMethodException
+### no default constructor field missing
+HoldsNoDefaultConstructor{item=null}
+### no default constructor field present
+THROWS MissingMethodException
+### no default constructor
+THROWS MissingMethodException
+### abstract class
+THROWS MissingMethodException
+### hash set field missing
+HoldsHashSet{set=HashSet<Int32>()}
+### hash set field present
+THROWS InvalidOperationException
+### int key dictionary field missing
+HoldsIntKeyDictionary{map=Dictionary<Int32,String>{}}
+### int key dictionary field present
+HoldsIntKeyDictionary{map=Dictionary<Int32,String>{}}
+### unity types
+HoldsUnityTypes{v2=Vector2{x=Single(1.5),y=Single(-2)},v3=Vector3{x=Single(1),y=Single(2),z=Single(3)},color=Color{r=Single(0.1),g=Single(0.2),b=Single(0.3),a=Single(1)}}
+### unity types missing
+HoldsUnityTypes{v2=Vector2{x=Single(0),y=Single(0)},v3=Vector3{x=Single(0),y=Single(0),z=Single(0)},color=Color{r=Single(0),g=Single(0),b=Single(0),a=Single(0)}}
+### raw json holder
+HoldsRawJson{before="x",raw=RawJsonHolder{json="{}"},after="y"}
+### raw json provider
+RawJsonProvider{Json="[1]"}
+### semantic long or string from number
+LongOrStringId{number=Int64(5),text="from-long"}
+### semantic long or string from string
+LongOrStringId{number=Int64(-1),text="0005"}
+### semantic long or string from decimal
+LongOrStringId{number=Int64(6),text="from-long"}
+### semantic long or string from null
+LongOrStringId{number=Int64(0),text=null}
+### semantic long or string from object
+THROWS InvalidCastException
+### semantic long only from number
+LongOnlyId{number=Int64(5)}
+### semantic long only from string
+LongOnlyId{number=Int64(42)}
+### semantic long only from bad string
+THROWS FormatException
+### semantic long only from bool
+LongOnlyId{number=Int64(1)}
+### semantic string from string
+StringName{text="n"}
+### semantic string from number
+StringName{text="5"}
+### semantic string from list
+StringName{text="System.Collections.Generic.List`1[System.Object]"}
+### semantic nullable from number
+LongOnlyId{number=Int64(5)}
+### semantics in class
+HoldsSemantics{id=LongOrStringId{number=Int64(-1),text="7"},count=LongOnlyId{number=Int64(8)},name=StringName{text="n"},counts=List<LongOnlyId>[LongOnlyId{number=Int64(1)},LongOnlyId{number=Int64(2)}]}
+### semantics missing in class
+HoldsSemantics{id=LongOrStringId{number=Int64(0),text=null},count=LongOnlyId{number=Int64(0)},name=StringName{text=null},counts=List<LongOnlyId>[]}
+### null json
+null
+### null target type
+THROWS ArgumentNullException
+### invalid json
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
+### empty json
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}

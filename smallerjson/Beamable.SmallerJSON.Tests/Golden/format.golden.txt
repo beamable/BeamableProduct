@@ -1,0 +1,30 @@
+### empty object
+"{\u000a  \u000a}"
+### empty array
+"[\u000a  \u000a]"
+### flat object
+"{\u000a  \"a\":1,\u000a  \"b\":\"x\"\u000a}"
+### nested
+"{\u000a  \"a\":[\u000a    1,\u000a    2,\u000a    {\u000a      \"b\":null\u000a    }\u000a  ],\u000a  \"c\":{\u000a    \"d\":true\u000a  }\u000a}"
+### comma inside string
+"{\u000a  \"a\":\"xy\"\u000a}"
+### brace inside string
+"{\u000a  \"a\":\"{\u000a    x\u000a  }\"\u000a}"
+### escaped quote inside string
+"{\u000a  \"a\":\"x\\\",\u000a  y\"\u000a}"
+### already formatted
+"{\u000a  \u000a  \"a\": 1,\u000a  \u000a  \"b\": 2\u000a\u000a}"
+### tab indent
+"{\u000a\u0009\"a\":[\u000a\u0009\u00091\u000a\u0009]\u000a}"
+### four spaces
+"{\u000a    \"a\":[\u000a        1\u000a    ]\u000a}"
+### zero indent
+"{\u000a\"a\":[\u000a1\u000a]\u000a}"
+### primitive
+"42"
+### empty input
+""
+### unbalanced close
+THROWS ArgumentOutOfRangeException
+### null input
+THROWS NullReferenceException

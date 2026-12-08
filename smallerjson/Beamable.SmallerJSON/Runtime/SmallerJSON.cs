@@ -23,6 +23,7 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+using Beamable.Serialization.SmallerJSON.TypeModel;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -46,6 +47,16 @@ namespace Beamable.Serialization.SmallerJSON
 
 	public static class Json
 	{
+		/// <summary>
+		/// The models of the types that have been written or read as plain objects: which fields
+		/// each type has, in which order, and how to reach them. A model is built the first time
+		/// its type is seen, with the rules of <see cref="UnityFieldConvention"/>.
+		///
+		/// Call <see cref="TypeModelCache.Prewarm(Type)"/> to pay for that reflection up front, or
+		/// <see cref="TypeModelCache.Register"/> to give a type a model of your own.
+		/// </summary>
+		public static TypeModelCache TypeModels { get; internal set; } = new TypeModelCache(UnityFieldConvention.Instance);
+
 		/// <summary>
 		/// Parses the string json into a value
 		/// </summary>
@@ -995,32 +1006,24 @@ namespace Beamable.Serialization.SmallerJSON
 
 			private static void SerializeClass(object obj, StringBuilder builder)
 			{
-				Type serializeFieldType = typeof(SerializeField);
-				Type compilerGeneratedType = typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute);
-				Type type = obj.GetType();
-
-				FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-				builder.Append("{");
-				bool isFirst = true;
-				// Serialize fields
+				// which fields are written, and in which order, is decided once for each type.
+				// See UnityFieldConvention for the rules.
+				SerializedFieldModel[] fields = TypeModels.Get(obj.GetType()).FieldArray;
+				builder.Append('{');
 				for (int i = 0; i < fields.Length; i++)
 				{
-					FieldInfo field = fields[i];
-					var hasSerializeField = field.GetCustomAttribute(serializeFieldType) != null;
-					// Compiler-generated backing fields are included only when explicitly marked [SerializeField].
-					var isGeneratedByCompiler = field.GetCustomAttribute(compilerGeneratedType) != null;
-					var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-					if (!canBeSerialized)
-						continue;
-					if (!isFirst)
+					SerializedFieldModel field = fields[i];
+					if (i > 0)
 					{
-						builder.Append(",");
+						builder.Append(',');
 					}
-					builder.Append($"\"{field.Name}\":{Serialize(field.GetValue(obj), new StringBuilder())}");
-					isFirst = false;
+
+					// the name is written as it is, without escaping.
+					builder.Append('"').Append(field.SerializedName).Append("\":");
+					SerializeValue(field.GetValue(obj), builder);
 				}
 
-				builder.Append("}");
+				builder.Append('}');
 			}
 
 			private static void SerializeOther(object value, StringBuilder builder)
@@ -1080,9 +1083,6 @@ namespace Beamable.Serialization.SmallerJSON
 		
 		private static class ObjectMapper
 		{
-			private static readonly Type SerializeFieldType = typeof(SerializeField);
-			private static readonly Type CompilerGeneratedType = typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute);
-
 			// NOTE: We cannot reference Beamable.Common.Semantics directly from this folder.
 			// We detect semantic types via reflection by interface full name instead
 			private const string BeamSemanticInterfaceFullName = "Beamable.Common.Semantics.IBeamSemanticType`1";
@@ -1172,21 +1172,15 @@ namespace Beamable.Serialization.SmallerJSON
 				// POCO object
 				if (node is ArrayDict objNode)
 				{
-					var instance = Activator.CreateInstance(targetType);
-
-					// Mirror existing Serializer rules: fields only, allow [SerializeField] privates,
-					// skip [NonSerialized] fields.
-					var fields = targetType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+					// The same fields the Serializer writes. See UnityFieldConvention for the rules.
+					var model = TypeModels.Get(targetType);
+					var instance = model.CreateInstance();
+					var fields = model.FieldArray;
 					for (int i = 0; i < fields.Length; i++)
 					{
 						var field = fields[i];
 
-						var hasSerializeField = field.GetCustomAttribute(SerializeFieldType) != null;
-						var isGeneratedByCompiler = field.GetCustomAttribute(CompilerGeneratedType) != null;
-						var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-						if (!canBeSerialized) continue;
-
-						if (!objNode.TryGetValue(field.Name, out var rawValue))
+						if (!field.TryRead(objNode, out var rawValue))
 						{
 							// Field omitted from JSON: default to a JsonUtility-parity non-null value
 							// so downstream code keeps its historical non-nullable guarantees.
@@ -1242,15 +1236,12 @@ namespace Beamable.Serialization.SmallerJSON
 				if (type.IsClass && !type.IsAbstract && depth < MaxDefaultDepth &&
 				    type.GetConstructor(Type.EmptyTypes) != null)
 				{
-					var instance = Activator.CreateInstance(type);
-					var fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+					var model = TypeModels.Get(type);
+					var instance = model.CreateInstance();
+					var fields = model.FieldArray;
 					for (int i = 0; i < fields.Length; i++)
 					{
 						var field = fields[i];
-						var hasSerializeField = field.GetCustomAttribute(SerializeFieldType) != null;
-						var isGeneratedByCompiler = field.GetCustomAttribute(CompilerGeneratedType) != null;
-						var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-						if (!canBeSerialized) continue;
 						field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, depth + 1));
 					}
 					return instance;

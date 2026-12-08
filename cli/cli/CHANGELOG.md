@@ -11,10 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which has its own version. `Beamable.Common` depends on it and forwards the types, so existing code and compiled assemblies keep working.
 - `beam unity release-shared-code` accepts `--extra-source srcDir=relativeDst` to copy a source folder that lives outside the project folder.
+- The rules that decide which fields of a content type are serialized moved out of `TypeFieldInfoReflectionCache` and into the new `ContentFieldConvention`, on top of the type model of `Beamable.SmallerJSON`. `TypeFieldInfoReflectionCache.GetFieldInfos` gives the same fields, names and order as before.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` now keeps the field list of every type it is asked for. Before, the list was built again with reflection on every call, for every content object that was read or written. The class is now safe to use from several threads.
 
 ### Fixed
 
 - `beam unity release-shared-code` no longer fails on macOS and Linux when the copy has to create a folder that does not exist yet.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
 
 ## [7.4.0]
 

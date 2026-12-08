@@ -28,18 +28,83 @@ var pretty = Json.FormatJson(json);
 
 ### Which fields are serialized
 
-The rules match `UnityEngine.JsonUtility`:
+`Json` reads and writes fields, never properties. For a plain object, a field takes part when it is
 
-- public instance fields are serialized, unless they are marked `[NonSerialized]`;
-- private instance fields are serialized only when they are marked `[SerializeField]`;
-- auto-property backing fields are serialized only when the property is marked `[field: SerializeField]`;
-- properties are not serialized;
-- a type that implements `ISerializationCallbackReceiver` gets `OnBeforeSerialize` and `OnAfterDeserialize` calls.
+- an instance field that the type declares, public or not, or
+- a public, protected or internal instance field that the type inherits,
+
+unless
+
+- it is marked `[NonSerialized]` and not marked `[SerializeField]`, or
+- the compiler made it (the backing field of an auto-property or of an event) and it is not marked `[SerializeField]`.
+
+So a private field is serialized without any attribute, and a private field of a base class is not serialized, even
+with `[SerializeField]`. To include an auto-property, mark it `[field: SerializeField]`; it is then written under the
+name of its backing field, `<Name>k__BackingField`. These rules are close to the ones of `UnityEngine.JsonUtility`,
+but not the same, so do not expect the two to agree on every type.
+
+When reading into a type, a field that is missing from the JSON (or is `null` there) gets a non-null default where one
+exists: `""` for a string, an empty array or collection, and a new instance for a class with a public constructor
+without parameters.
+
+A type that implements `ISerializationCallbackReceiver` gets `OnBeforeSerialize` and `OnAfterDeserialize` calls.
+A type that implements `IRawJsonProvider` writes its own JSON.
 
 `SerializeField` and `ISerializationCallbackReceiver` are the Unity types. In a plain C# project they come from the
 `Beamable.UnityEngine` package, which holds stand-in versions of a few Unity types and is a dependency of this package.
 
-A type that implements `IRawJsonProvider` writes its own JSON.
+## The type model
+
+The rules above are not spread through the serializer. They live in one class, `UnityFieldConvention`, and the answer
+for each type is built once and kept. The types are in the namespace `Beamable.Serialization.SmallerJSON.TypeModel`:
+
+| Type | What it is |
+|---|---|
+| `ITypeModelConvention` | The rules: which fields a type has, in which order, and under which names. |
+| `UnityFieldConvention` | The rules `Json` uses. |
+| `SerializedTypeModel` | The answer for one type: its fields, its element type, how to make an instance. |
+| `SerializedFieldModel` | One field: the name it is written under, the names it is read from, and a way to get and set it. |
+| `TypeModelCache` | Builds the model of a type on first use and keeps it. Safe to use from several threads. |
+| `IFieldAccessorFactory` | Makes the getter and setter of a field. The default uses reflection. |
+
+`Json.TypeModels` is the cache `Json` uses.
+
+```csharp
+// pay for the reflection at startup, for a type and everything reachable from it
+Json.TypeModels.Prewarm(typeof(PlayerData));
+
+// give one type a model of your own
+Json.TypeModels.Register(new SerializedTypeModel(typeof(PlayerData), myFields));
+```
+
+Other serializers can use the same machinery with their own rules. Write an `ITypeModelConvention` and give it to a
+`TypeModelCache`:
+
+```csharp
+public class PublicFieldsInLowerCase : ITypeModelConvention
+{
+    public IReadOnlyList<SerializedFieldDescription> DescribeFields(Type type) =>
+        type.GetFields(BindingFlags.Public | BindingFlags.Instance)
+            .Select(field => new SerializedFieldDescription(
+                field,
+                serializedName: field.Name.ToLowerInvariant(),
+                formerlySerializedAs: new[] { field.Name }))   // still read the old spelling
+            .ToArray();
+
+    public Type GetElementType(Type type) => UnityFieldConvention.Instance.GetElementType(type);
+}
+
+var cache = new TypeModelCache(new PublicFieldsInLowerCase());
+foreach (var field in cache.Get(typeof(PlayerData)).Fields)
+{
+    Console.WriteLine($"{field.SerializedName} = {field.GetValue(player)}");
+}
+```
+
+Beamable's content serializer works this way: `Beamable.Common` has a `ContentFieldConvention` with the content rules
+(`[ContentField]`, `[IgnoreContentField]`, `[FormerlySerializedAs]`), and reads its field lists from a `TypeModelCache`.
+
+A convention is asked once for each type, so it may be slow, but it must give the same answer every time.
 
 ## Repository layout
 
@@ -68,6 +133,17 @@ shared file.
 
 ```bash
 dotnet test smallerjson/Beamable.SmallerJSON.Tests
+```
+
+The files `Golden/*.golden.txt` in the test project record what the library produces for a large set of inputs:
+parsing from a string and from bytes, writing values and objects, reading into types, and the order of callbacks.
+They do not say what the output should be; they make sure a change that is meant to keep the output the same does so.
+Some recorded outputs are known to be wrong (see the notes in `CHANGELOG.md`), and are recorded all the same.
+
+When a change to the output is intended, write the files again and review the diff:
+
+```bash
+SMALLERJSON_UPDATE_GOLDEN=1 dotnet test smallerjson/Beamable.SmallerJSON.Tests
 ```
 
 ## Releasing

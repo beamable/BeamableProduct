@@ -126,6 +126,8 @@ The CLI makes use of the `/cli/beamable.common` and `/cli/beamable.server.common
 
 SmallerJSON, the JSON library, is the one piece of shared code that does not live in `/cli/beamable.common`. It has its own project, version and release in `/smallerjson` (see `/smallerjson/README.md`). The same `CopyCodeToUnity` target copies its source into `client/Packages/com.beamable/Common/Runtime/SmallerJSON`.
 
+The package also holds the type model (`/smallerjson/Beamable.SmallerJSON/Runtime/TypeModel`): the code that finds the serialized fields of a type and keeps the answer. The rules for content types are in `/cli/beamable.common/Runtime/Content/ContentFieldConvention.cs`. If you change those rules, or the rules in `UnityFieldConvention`, expect the parity test in `/cli/tests/ContentFieldModelTests` or the golden files in `/smallerjson/Beamable.SmallerJSON.Tests/Golden` to fail; both exist to make such a change visible.
+
 
 
 #### Running CLI via Dotnet
