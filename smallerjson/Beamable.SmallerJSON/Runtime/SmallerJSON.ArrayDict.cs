@@ -232,6 +232,161 @@ namespace Beamable.Serialization.SmallerJSON
 			value = default(TValue);
 			return false;
 		}
+		/// <summary>
+		/// Get the value of a key as text. A string is given as it is. A number or a bool is given
+		/// as its text, written the invariant way. Anything else, and null, is not text.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a string, a number or a bool</returns>
+		public bool TryGetString(TKey key, out string value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case string text:
+						value = text;
+						return true;
+					case bool flag:
+						value = flag ? "true" : "false";
+						return true;
+					case long whole:
+						value = whole.ToString(System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+					case double fraction:
+						value = fraction.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+					case int _:
+					case uint _:
+					case ulong _:
+					case short _:
+					case ushort _:
+					case byte _:
+					case sbyte _:
+					case float _:
+					case decimal _:
+						value = Convert.ToString(raw, System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+				}
+			}
+
+			value = null;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a whole number. A number without a fraction is given as it
+		/// is, and a string is read as a number, the invariant way.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a whole number that fits a long</returns>
+		public bool TryGetLong(TKey key, out long value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case long whole:
+						value = whole;
+						return true;
+					case int small:
+						value = small;
+						return true;
+					case double fraction:
+						// 2^63 itself does not fit, and as a double it is the first value that does not.
+						if (fraction >= -9223372036854775808d && fraction < 9223372036854775808d && Math.Floor(fraction) == fraction)
+						{
+							value = (long)fraction;
+							return true;
+						}
+
+						break;
+					case string text:
+						return long.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
+				}
+			}
+
+			value = 0;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a number. A string is read as a number, the invariant way.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a number</returns>
+		public bool TryGetDouble(TKey key, out double value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case double fraction:
+						value = fraction;
+						return true;
+					case long whole:
+						value = whole;
+						return true;
+					case int small:
+						value = small;
+						return true;
+					case float single:
+						value = single;
+						return true;
+					case string text:
+						return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+				}
+			}
+
+			value = 0;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a bool.
+		/// </summary>
+		/// <returns>true when the key is there and its value is <c>true</c> or <c>false</c></returns>
+		public bool TryGetBool(TKey key, out bool value)
+		{
+			if (TryGetValue(key, out var raw) && raw is bool flag)
+			{
+				value = flag;
+				return true;
+			}
+
+			value = false;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a JSON object.
+		/// </summary>
+		/// <returns>true when the key is there and its value is an object</returns>
+		public bool TryGetObject(TKey key, out ArrayDict value)
+		{
+			if (TryGetValue(key, out var raw) && raw is ArrayDict dict)
+			{
+				value = dict;
+				return true;
+			}
+
+			value = null;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a JSON array.
+		/// </summary>
+		/// <returns>true when the key is there and its value is an array</returns>
+		public bool TryGetList(TKey key, out IList value)
+		{
+			if (TryGetValue(key, out var raw) && raw is IList list && !(raw is string))
+			{
+				value = list;
+				return true;
+			}
+
+			value = null;
+			return false;
+		}
+
 		public TValue this[TKey key]
 		{
 			get

@@ -516,7 +516,7 @@ namespace Beamable.Serialization
 				if (curDict.TryGetValue(key, out tmp))
 				{
 					IList vals = tmp as IList;
-					if (vals != null || vals.Count == 4)
+					if (vals != null && vals.Count == 4)
 					{
 						v.r = Convert.ToSingle(vals[0]);
 						v.g = Convert.ToSingle(vals[1]);
@@ -550,35 +550,49 @@ namespace Beamable.Serialization
 				object tmp;
 				if (curDict.TryGetValue(key, out tmp))
 				{
-					List<List<float>> data = tmp as List<List<float>>;
+					// the parser gives a list of lists of numbers, never a List<List<float>>.
+					IList data = tmp as IList;
 					if (data == null || data.Count != 2)
 						return false;
 
-					List<float> alphaKeys = data[0];
-					List<float> colorKeys = data[1];
+					IList alphaKeys = data[0] as IList;
+					IList colorKeys = data[1] as IList;
+					if (alphaKeys == null || colorKeys == null)
+						return false;
 					if (alphaKeys.Count % 2 != 0)
 						return false;
 					if (colorKeys.Count % 4 != 0)
 						return false;
 
-					target.alphaKeys = new GradientAlphaKey[alphaKeys.Count / 2];
-					target.colorKeys = new GradientColorKey[alphaKeys.Count / 4];
+					if (target == null)
+					{
+						target = new Gradient();
+					}
+
+					var newAlphaKeys = new GradientAlphaKey[alphaKeys.Count / 2];
+					var newColorKeys = new GradientColorKey[colorKeys.Count / 4];
 
 					int index = 0;
 					for (int i = 0; i < alphaKeys.Count; i = i + 2)
 					{
-						GradientAlphaKey ak = new GradientAlphaKey(alphaKeys[i + 1], alphaKeys[i]);
-						target.alphaKeys[index] = ak;
+						GradientAlphaKey ak = new GradientAlphaKey(Convert.ToSingle(alphaKeys[i + 1]), Convert.ToSingle(alphaKeys[i]));
+						newAlphaKeys[index] = ak;
 						index++;
 
 					}
 					index = 0;
 					for (int i = 0; i < colorKeys.Count; i = i + 4)
 					{
-						GradientColorKey ck = new GradientColorKey(new Color(colorKeys[i + 1], colorKeys[i + 2], colorKeys[i + 3]), colorKeys[i]);
-						target.colorKeys[index] = ck;
+						GradientColorKey ck = new GradientColorKey(
+							new Color(Convert.ToSingle(colorKeys[i + 1]), Convert.ToSingle(colorKeys[i + 2]), Convert.ToSingle(colorKeys[i + 3])),
+							Convert.ToSingle(colorKeys[i]));
+						newColorKeys[index] = ck;
 						index++;
 					}
+
+					// in Unity the two properties give copies, so the arrays are filled first and assigned whole.
+					target.alphaKeys = newAlphaKeys;
+					target.colorKeys = newColorKeys;
 					return true;
 				}
 				return false;
@@ -889,7 +903,7 @@ namespace Beamable.Serialization
 
 			public bool SerializeKnownList<TElem>(string key, ref List<TElem> value) where TElem : ISerializable, new()
 			{
-				throw new NotImplementedException(nameof(SerializeKnownList));
+				return SerializeList(key, ref value);
 			}
 			public bool SerializeList<TList>(string key, ref TList value) where TList : IList, new()
 			{
@@ -976,6 +990,15 @@ namespace Beamable.Serialization
 
 			private bool CreateElemType(Type elemType, object data, ref object target)
 			{
+				if (data == null)
+				{
+					// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
+					target = elemType.IsValueType && Nullable.GetUnderlyingType(elemType) == null
+						? Activator.CreateInstance(elemType)
+						: null;
+					return true;
+				}
+
 				IDictionary<string, object> d = data as IDictionary<string, object>;
 				var dataType = data.GetType();
 

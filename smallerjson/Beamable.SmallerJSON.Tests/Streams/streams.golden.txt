@@ -327,7 +327,7 @@ Dictionary<String,Object>{"v":"a\u0008b\u000cc"}  returned=True
 ### string backspace and form feed / load
 "a\u0008b\u000cc"  returned=True
 ### string control characters / ToJson
-{"v":"a<U+0001>b<U+001F>c"}  returned=True
+{"v":"a\u0001b\u001fc"}  returned=True
 ### string control characters / Serialize
 Dictionary<String,Object>{"v":"a\u0001b\u001fc"}  returned=True
 ### string control characters / ToSmallerJson
@@ -415,21 +415,21 @@ Dictionary<String,Object>{"a key":Int32(1)}  returned=True
 ### key with space / load
 Int32(1)  returned=True
 ### key with quote / ToJson
-{"a"key":1}  returned=True
+{"a\"key":1}  returned=True
 ### key with quote / Serialize
 Dictionary<String,Object>{"a\"key":Int32(1)}  returned=True
 ### key with quote / ToSmallerJson
 {"a\"key":1}
 ### key with quote / load
-the JSON that was written does not parse
+Int32(1)  returned=True
 ### key with backslash / ToJson
-{"a\key":1}  returned=True
+{"a\\key":1}  returned=True
 ### key with backslash / Serialize
 Dictionary<String,Object>{"a\\key":Int32(1)}  returned=True
 ### key with backslash / ToSmallerJson
 {"a\\key":1}
 ### key with backslash / load
-Int32(0)  returned=False
+Int32(1)  returned=True
 ### key non ascii / ToJson
 {"cl<U+00E9>":1}  returned=True
 ### key non ascii / Serialize
@@ -535,13 +535,13 @@ Dictionary<String,Object>{"v":Single[][float(0),float(0.5),float(-0.5),float(1)]
 ### Quaternion / load
 Quaternion(0,0.5,-0.5,1)  returned=True
 ### Gradient / ToJson
-THROWS NotSupportedException
+{"v":[[0,1,1,0.5],[0,1,0,0,1,0,0,1]]}  returned=True
 ### Gradient / Serialize
 Dictionary<String,Object>{"v":List<List<Single>>[List<Single>[float(0),float(1),float(1),float(0.5)],List<Single>[float(0),float(1),float(0),float(0),float(1),float(0),float(0),float(1)]]}  returned=True
 ### Gradient / ToSmallerJson
 {"v":[[0,1,1,0.5],[0,1,0,0,1,0,0,1]]}
 ### Gradient / load
-nothing to load
+Gradient(alpha=[0@1 1@0.5],color=[0@Color(1,0,0,1) 1@Color(0,0,1,1)])  returned=True
 ### object / ToJson
 {"v":{"name":"kid","count":3}}  returned=True
 ### object / Serialize
@@ -646,7 +646,7 @@ Dictionary<String,Object>{"v":List<String>["a","b \"quoted\"",null]}  returned=T
 ### list of string / ToSmallerJson
 {"v":["a","b \"quoted\"",null]}
 ### list of string / load
-THROWS NullReferenceException
+List<String>["a","b \"quoted\"",null]  returned=True
 ### list of enum / ToJson
 {"v":[1,2]}  returned=True
 ### list of enum / Serialize
@@ -704,7 +704,7 @@ Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[Dictionary<String,
 ### known list / ToSmallerJson
 {"v":[{"name":"a","count":1},{"name":"b","count":2}]}
 ### known list / load
-THROWS NotImplementedException
+List<Child>[Child("a",1),Child("b",2)]  returned=True
 ### known list empty / ToJson
 {"v":[]}  returned=True
 ### known list empty / Serialize
@@ -712,7 +712,7 @@ Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[]}  returned=True
 ### known list empty / ToSmallerJson
 {"v":[]}
 ### known list empty / load
-THROWS NotImplementedException
+List<Child>[]  returned=True
 ### known list null / ToJson
 {"v":null}  returned=True
 ### known list null / Serialize
@@ -720,7 +720,7 @@ Dictionary<String,Object>{}  returned=False
 ### known list null / ToSmallerJson
 {}
 ### known list null / load
-THROWS NotImplementedException
+List<Child>[Child("before",1)]  returned=False
 ### array of int / ToJson
 {"v":[1,-2,3]}  returned=True
 ### array of int / Serialize
@@ -844,13 +844,13 @@ Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
 ### dictionary of bool / load
 Dictionary<String,Boolean>{"a":true,"b":false}  returned=True
 ### dictionary of string / ToJson
-{"v":{"a":"x","b "quoted"":"y\nz"}}  returned=True
+{"v":{"a":"x","b \"quoted\"":"y\nz"}}  returned=True
 ### dictionary of string / Serialize
 Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
 ### dictionary of string / ToSmallerJson
 {"v":{}}
 ### dictionary of string / load
-the JSON that was written does not parse
+Dictionary<String,String>{"a":"x","b \"quoted\"":"y\u000az"}  returned=True
 ### dictionary of object / ToJson
 {"v":{"a":{"name":"kid","count":1}}}  returned=True
 ### dictionary of object / Serialize
@@ -1172,7 +1172,7 @@ List<Suit>[Suit.Hearts,Suit.Spades]  returned=True
 ### load Color missing
 Color(1,1,1,1)  returned=False
 ### load Color three values
-THROWS ArgumentOutOfRangeException
+Color(1,1,1,1)  returned=False
 ### load Vector2 missing
 Vector2(9,9)  returned=False
 ### load Vector3 two values
@@ -1190,7 +1190,7 @@ JsonString("\"plain\"")  returned=True
 ### list mode kReplace / identifiable list
 List<Entry>[Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kReplace / known list
-THROWS NotImplementedException
+List<Entry>[Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kReplace / array
 Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kReplace / linked list
@@ -1208,7 +1208,7 @@ Child("a",20)  returned=True
 ### list mode kMerge / identifiable list
 List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kMerge / known list
-THROWS NotImplementedException
+List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kMerge / array
 Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kMerge / linked list
@@ -1226,7 +1226,7 @@ Child("a",20)  returned=True
 ### list mode kSoftReplace / identifiable list
 List<Entry>[Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kSoftReplace / known list
-THROWS NotImplementedException
+List<Entry>[Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kSoftReplace / array
 Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kSoftReplace / linked list
@@ -1244,7 +1244,7 @@ Child("a",20)  returned=True
 ### list mode kRead / identifiable list
 List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kRead / known list
-THROWS NotImplementedException
+List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
 ### list mode kRead / array
 Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
 ### list mode kRead / linked list

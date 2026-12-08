@@ -231,6 +231,26 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// Get the index of the first character at or after <paramref name="start"/> that JSON
+		/// does not allow as it is inside a string: the quote, the backslash and the control
+		/// characters below U+0020. Returns the length of the string when there is none.
+		/// </summary>
+		public static int IndexOfQuoteBackslashOrControl(string value, int start)
+		{
+			int length = value.Length;
+			for (int pos = start; pos < length; ++pos)
+			{
+				char c = value[pos];
+				if (c < 32 || c == '"' || c == '\\')
+				{
+					return pos;
+				}
+			}
+
+			return length;
+		}
+
+		/// <summary>
 		/// Get the index of the first character at or after <paramref name="start"/> that is not
 		/// printable ASCII, or the length of the string when there is none. Raw JSON is written
 		/// with those characters escaped, and everything else as it is.

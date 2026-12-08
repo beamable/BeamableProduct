@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
+- Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
 - `beam unity release-shared-code` no longer fails on macOS and Linux when the copy has to create a folder that does not exist yet.
 - `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
 

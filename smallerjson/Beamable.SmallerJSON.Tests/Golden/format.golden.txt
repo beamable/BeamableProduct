@@ -7,11 +7,11 @@
 ### nested
 "{\u000a  \"a\":[\u000a    1,\u000a    2,\u000a    {\u000a      \"b\":null\u000a    }\u000a  ],\u000a  \"c\":{\u000a    \"d\":true\u000a  }\u000a}"
 ### comma inside string
-"{\u000a  \"a\":\"xy\"\u000a}"
+"{\u000a  \"a\":\"x,y\"\u000a}"
 ### brace inside string
-"{\u000a  \"a\":\"{\u000a    x\u000a  }\"\u000a}"
+"{\u000a  \"a\":\"{x}\"\u000a}"
 ### escaped quote inside string
-"{\u000a  \"a\":\"x\\\",\u000a  y\"\u000a}"
+"{\u000a  \"a\":\"x\\\",y\"\u000a}"
 ### already formatted
 "{\u000a  \u000a  \"a\": 1,\u000a  \u000a  \"b\": 2\u000a\u000a}"
 ### tab indent

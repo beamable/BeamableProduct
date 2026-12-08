@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types, so microservices need no changes.
 - Reading and writing content no longer uses reflection to list the fields of a content type each time. The list is built on the first use of a type and reused. The content that is read and written is the same as before.
 
+### Fixed
+
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- Reading a list that holds a `null` through `JsonSerializable` no longer throws.
+
 ## [7.4.0]
 
 ### Added

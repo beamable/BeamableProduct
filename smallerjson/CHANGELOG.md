@@ -30,6 +30,19 @@ This package is versioned on its own. Its version is not tied to the Beamable CL
   the namespace `Beamable.Common.Pooling`. They used to ship inside `Beamable.Common`. Namespaces and behaviour are
   unchanged, and `Beamable.Common` forwards the types to this package.
 - `JsonLog`, where the library reports what it does not throw for. Set its handlers to receive the messages.
+- `Json.ConvertToType<T>(tree)` and `Json.ConvertToType(tree, type)` turn a parsed tree into an instance of a type.
+  It is the second half of `Json.Deserialize<T>`, for JSON that is parsed already.
+- `Json.Populate(json, target)` and `Json.Populate(tree, target)` read a JSON object into an instance that exists
+  already. Fields that the JSON does not have keep their value.
+- `Json.Converters`, with `IJsonTypeConverter` to read and write a type in a way of its own, and
+  `IJsonInstanceFactory` to make the objects of a type that has no constructor without parameters.
+- `JsonStringWriter`, which writes a document from start to end into a `StringBuilder` and takes care of commas and
+  escaping.
+- `Json.EscapeString` and `Json.AppendString`, for code that puts a text into JSON by hand.
+- `Json.Walk(tree, visitor)` and `IJsonTreeVisitor`, to go over a parsed tree in document order.
+- `ArrayDict.TryGetString`, `TryGetLong`, `TryGetDouble`, `TryGetBool`, `TryGetObject` and `TryGetList`.
+- `JsonSerializable.FromJsonArray<T>` reads a document that is an array. `FromJson<T>` only reads an object.
+- `JsonSerializable.ToJson` writes a `Gradient`, in the shape `JsonSerializable.Serialize` already used.
 
 ### Changed
 
@@ -38,11 +51,31 @@ This package is versioned on its own. Its version is not tied to the Beamable CL
   read are the same as before.
 - Strings are written and read in runs of plain characters, in place of one character at a time, and writing a
   string no longer copies it into a `char[]` first. The output is the same as before.
+- `Json.Deserialize<T>` works out once for each type whether it is a semantic type (`IBeamSemanticType<T>`). Before,
+  it looked through the interfaces of the type for every value it read.
+
+### Fixed
+
+These change output, but only where the output was wrong before.
+
+- `Json.FormatJson` no longer removes a comma that is inside a string, no longer breaks a line at a bracket or brace
+  that is inside a string, and reads an escaped quote (`\"`) as part of the string. It also no longer takes time that
+  grows with the square of the length of the document. For a document without such strings the result is the same
+  as before.
+- `JsonSerializable.ToJson` escapes keys, and writes control characters below U+0020 in a string as `\uXXXX`. Before,
+  a key with a quote or a backslash, or a string with a control character, gave a document that does not parse.
+  Characters outside ASCII are still written as they are.
+- Reading a `Gradient` with the load stream works. Before, it never read anything, and it sized the color keys by
+  the number of alpha keys.
+- Reading a `Color` from a value that is not a list of four numbers leaves the color alone. Before, it threw.
+- Reading with `SerializeKnownList` works. Before, it threw `NotImplementedException`.
+- Reading a list or an array that holds a `null` gives null for that element, or zero for a number. Before, it threw
+  `NullReferenceException`.
 
 ### Known issues
 
-These were found while recording the current behaviour for the tests. They are not new, and are not fixed in this
-version, because a fix changes output.
+These were found while recording the current behaviour for the tests. They are not new. They are left as they are in
+this version, because a fix changes output that existing data or code may depend on.
 
 - `Json.Deserialize(byte[])` turns an escaped surrogate pair such as `"\ud83d\ude00"` into six replacement
   characters. `Json.Deserialize(string)` reads it correctly.
@@ -57,16 +90,11 @@ version, because a fix changes output.
 
 In the stream serializers:
 
-- `JsonSerializable.ToJson` does not escape keys, and writes control characters below U+0020 in a string as they are.
-  A key with a quote in it gives a document that does not parse.
 - `JsonSerializable.Serialize`, and with it `ToSmallerJson` and `Copy`, write a dictionary of numbers, booleans or
   strings as an empty dictionary. `ToJson` writes the entries.
-- `JsonSerializable.ToJson` throws `NotSupportedException` for a `Gradient`, for `SerializeILL`, and for an untyped
-  dictionary that is an `ArrayDict` or is null. `JsonSerializable.Serialize` throws `NotImplementedException` for
-  `SerializeNestedJson`.
-- Reading with `SerializeKnownList` throws `NotImplementedException`.
-- Reading a list that holds a `null` throws `NullReferenceException`, as does reading into a `StringBuilder` that is
-  null.
+- `JsonSerializable.ToJson` throws `NotSupportedException` for `SerializeILL`, and for an untyped dictionary that is
+  an `ArrayDict` or is null. `JsonSerializable.Serialize` throws `NotImplementedException` for `SerializeNestedJson`.
+- Reading into a `StringBuilder` that is null throws `NullReferenceException`.
 - Reading a list of lists, or a dictionary of lists, gives an empty result and logs an error.
 - `NaN` and the infinities are written as `NaN` and `Infinity` by `ToJson`, for `float` and `double`. The document
   does not parse.

@@ -26,6 +26,54 @@ var json = Json.Serialize(model, new StringBuilder());
 var pretty = Json.FormatJson(json);
 ```
 
+### More ways in and out
+
+```csharp
+// JSON that is parsed already: turn the tree, or a part of it, into a type.
+var tree = (ArrayDict)Json.Deserialize(json);
+var payload = Json.ConvertToType<Payload>(tree["payload"]);
+
+// Read into an object that exists. Fields the JSON does not have keep their value.
+Json.Populate("{\"volume\":0.5}", settings);
+
+// Read values out of a tree without casting.
+if (tree.TryGetString("id", out var id) && tree.TryGetLong("version", out var version)) { }
+
+// Write a document piece by piece. Commas and escaping are taken care of.
+var writer = new JsonStringWriter();
+writer.BeginObject()
+      .Key("id").Value(id)
+      .Key("tags").BeginArray().Value("a").Value("b").EndArray()
+      .EndObject();
+string body = writer.ToString();
+
+// Put one text into JSON that is built by hand.
+string status = "{\"status\":\"" + Json.EscapeString(text) + "\"}";
+
+// Go over a whole tree, for example to print it with colours.
+Json.Walk(tree, myVisitor);   // an IJsonTreeVisitor
+```
+
+### Your own types
+
+A type that should not be read and written field by field gets a converter:
+
+```csharp
+public class MoneyConverter : IJsonTypeConverter
+{
+    public bool CanConvert(Type type) => type == typeof(Money);
+    public object FromJson(object node, Type type) => Money.Parse((string)node);
+    public object ToJson(object value) => value.ToString();   // a string, a number, a list, an ArrayDict...
+}
+
+Json.Converters.Add(new MoneyConverter());
+```
+
+A type that cannot be made with `new T()` gets an instance factory (`IJsonInstanceFactory`, registered with
+`Json.Converters.AddInstanceFactory`). Its fields are then read as usual.
+
+Register converters and factories once, at startup. They apply to every call on `Json`.
+
 ### Which fields are serialized
 
 `Json` reads and writes fields, never properties. For a plain object, a field takes part when it is
@@ -127,6 +175,7 @@ public class Item : JsonSerializable.ISerializable
 
 string json = JsonSerializable.ToJson(item);
 Item copy = JsonSerializable.FromJson<Item>(json);
+List<Item> many = JsonSerializable.FromJsonArray<Item>("[{\"id\":\"a\"},{\"id\":\"b\"}]");
 ```
 
 No reflection is involved, which is why generated code uses it. `JsonSerializable.Serialize` and `Deserialize` do the
