@@ -67,7 +67,10 @@ public static class LocalStackTemplate
 		// `platform/docs` answer 504, so `oapi generate --host <local>` fails and those APIs can't be called
 		// locally. Only stacks that run every Scala service (`full`, `backend` and what extends them) start them.
 		// "chat" serves object/chatV2.
-		"inventory", "commerce", "payments", "push", "social", "tournaments", "calendars", "trials", "chat"
+		"inventory", "commerce", "payments", "push", "social", "tournaments", "calendars", "trials", "chat",
+		// "legacy" serves legacy-timers, -cloud, -entitlement-defs, -promos, -pvp-defs, -shards and
+		// -launch-message (basic); without it the portal's Timers page times out on /basic/legacy-timers.
+		"legacy"
 	};
 
 	public class Options
