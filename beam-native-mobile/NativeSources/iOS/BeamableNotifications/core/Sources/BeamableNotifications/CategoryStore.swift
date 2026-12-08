@@ -40,7 +40,7 @@ public final class CategoryStore {
 
     /// Register a category built from payload-authored buttons and return the id to stamp on the
     /// notification. Idempotent for an identical button set, because the id is a deterministic hash of
-    /// the buttons — repeated pushes of the same campaign reuse one registration.
+    /// the buttons — repeated pushes of the same journey reuse one registration.
     ///
     /// Returns the built-in `beam_actions` id unchanged when there are no usable buttons, so the caller
     /// can use the result unconditionally.

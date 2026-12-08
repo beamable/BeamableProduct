@@ -4,29 +4,25 @@
  */
 
 import { accountIdPlaceholder } from '@/__generated__/apis/constants';
-import { bundleNamePlaceholder } from '@/__generated__/apis/constants';
 import { customerIdPlaceholder } from '@/__generated__/apis/constants';
 import { DELETE } from '@/constants';
 import { endpointEncoder } from '@/utils/endpointEncoder';
 import { GET } from '@/constants';
 import { makeApiRequest } from '@/utils/makeApiRequest';
-import { nsPlaceholder } from '@/__generated__/apis/constants';
 import { POST } from '@/constants';
 import { PUT } from '@/constants';
 import { realmIdPlaceholder } from '@/__generated__/apis/constants';
 import { segmentIdPlaceholder } from '@/__generated__/apis/constants';
 import { zoneIdPlaceholder } from '@/__generated__/apis/constants';
-import type { ApiBeamoZonesForcedBundlesDeleteZonesResponse } from '@/__generated__/schemas/ApiBeamoZonesForcedBundlesDeleteZonesResponse';
-import type { ApiBeamoZonesForcedBundlesPutZonesResponse } from '@/__generated__/schemas/ApiBeamoZonesForcedBundlesPutZonesResponse';
 import type { ApiCustomersZonesSegmentsAttributesGetZonesResponse } from '@/__generated__/schemas/ApiCustomersZonesSegmentsAttributesGetZonesResponse';
 import type { ApiCustomersZonesSegmentsIconGetZonesResponse } from '@/__generated__/schemas/ApiCustomersZonesSegmentsIconGetZonesResponse';
 import type { ApiCustomersZonesSegmentsJobsGetZonesResponse } from '@/__generated__/schemas/ApiCustomersZonesSegmentsJobsGetZonesResponse';
 import type { CreateSegmentRequest } from '@/__generated__/schemas/CreateSegmentRequest';
 import type { CreateZoneRequest } from '@/__generated__/schemas/CreateZoneRequest';
 import type { EmptyMessage } from '@/__generated__/schemas/EmptyMessage';
+import type { ExplicitListSource } from '@/__generated__/schemas/enums/ExplicitListSource';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
-import type { ListForcedBundlesResponse } from '@/__generated__/schemas/ListForcedBundlesResponse';
 import type { MembershipQueryResponse } from '@/__generated__/schemas/MembershipQueryResponse';
 import type { PromoteZoneRequest } from '@/__generated__/schemas/PromoteZoneRequest';
 import type { PromoteZoneResponse } from '@/__generated__/schemas/PromoteZoneResponse';
@@ -40,6 +36,7 @@ import type { SegmentJobsRequest } from '@/__generated__/schemas/SegmentJobsRequ
 import type { SegmentJobsResponse } from '@/__generated__/schemas/SegmentJobsResponse';
 import type { SegmentMemberCursorPagedResult } from '@/__generated__/schemas/SegmentMemberCursorPagedResult';
 import type { SegmentMembershipQueryRequest } from '@/__generated__/schemas/SegmentMembershipQueryRequest';
+import type { SegmentOverrideEntryCursorPagedResult } from '@/__generated__/schemas/SegmentOverrideEntryCursorPagedResult';
 import type { SegmentOverridesRequest } from '@/__generated__/schemas/SegmentOverridesRequest';
 import type { SegmentOverridesResponse } from '@/__generated__/schemas/SegmentOverridesResponse';
 import type { SegmentPlayerHistoryRequest } from '@/__generated__/schemas/SegmentPlayerHistoryRequest';
@@ -54,95 +51,20 @@ import type { SegmentSetsRequest } from '@/__generated__/schemas/SegmentSetsRequ
 import type { SegmentSetsResponse } from '@/__generated__/schemas/SegmentSetsResponse';
 import type { SegmentState } from '@/__generated__/schemas/enums/SegmentState';
 import type { SegmentTagsResponse } from '@/__generated__/schemas/SegmentTagsResponse';
-import type { SetForcedBundleRequest } from '@/__generated__/schemas/SetForcedBundleRequest';
 import type { SetRealmZoneRequest } from '@/__generated__/schemas/SetRealmZoneRequest';
+import type { SetRealmZoneResponse } from '@/__generated__/schemas/SetRealmZoneResponse';
 import type { SetSegmentIconRequest } from '@/__generated__/schemas/SetSegmentIconRequest';
 import type { SetSegmentStatesRequest } from '@/__generated__/schemas/SetSegmentStatesRequest';
 import type { SetZoneRoleRequest } from '@/__generated__/schemas/SetZoneRoleRequest';
 import type { UpdateSegmentRequest } from '@/__generated__/schemas/UpdateSegmentRequest';
+import type { ZonePropertyTypesRequest } from '@/__generated__/schemas/ZonePropertyTypesRequest';
+import type { ZonePropertyTypesResponse } from '@/__generated__/schemas/ZonePropertyTypesResponse';
+import type { ZonePropertyTypesWriteResponse } from '@/__generated__/schemas/ZonePropertyTypesWriteResponse';
 import type { ZonesResponse } from '@/__generated__/schemas/ZonesResponse';
 import type { ZoneStatsCatalogResponse } from '@/__generated__/schemas/ZoneStatsCatalogResponse';
 import type { ZoneStatsRequest } from '@/__generated__/schemas/ZoneStatsRequest';
 import type { ZoneStatsResponse } from '@/__generated__/schemas/ZoneStatsResponse';
 import type { ZoneView } from '@/__generated__/schemas/ZoneView';
-
-/**
- * @remarks
- * **Authentication:**
- * This method requires a valid bearer token in the `Authorization` header.
- * 
- * @param requester - The `HttpRequester` type to use for the API request.
- * @param customerId - The `customerId` parameter to include in the API request.
- * @param zoneId - The `zoneId` parameter to include in the API request.
- * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
- * 
- */
-export async function beamoGetZonesForcedBundles(requester: HttpRequester, customerId: string, zoneId: string, gamertag?: string): Promise<HttpResponse<ListForcedBundlesResponse>> {
-  let endpoint = "/api/beamo/zones/{customerId}/{zoneId}/forced-bundles".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
-  
-  // Make the API request
-  return makeApiRequest<ListForcedBundlesResponse>({
-    r: requester,
-    e: endpoint,
-    m: GET,
-    g: gamertag,
-    w: true
-  });
-}
-
-/**
- * @remarks
- * **Authentication:**
- * This method requires a valid bearer token in the `Authorization` header.
- * 
- * @param requester - The `HttpRequester` type to use for the API request.
- * @param payload - The `SetForcedBundleRequest` instance to use for the API request
- * @param bundleName - The `bundleName` parameter to include in the API request.
- * @param customerId - The `customerId` parameter to include in the API request.
- * @param ns - The `ns` parameter to include in the API request.
- * @param zoneId - The `zoneId` parameter to include in the API request.
- * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
- * 
- */
-export async function beamoPutZonesForcedBundles(requester: HttpRequester, bundleName: string, customerId: string, ns: string, zoneId: string, payload: SetForcedBundleRequest, gamertag?: string): Promise<HttpResponse<ApiBeamoZonesForcedBundlesPutZonesResponse>> {
-  let endpoint = "/api/beamo/zones/{customerId}/{zoneId}/forced-bundles/{ns}/{bundleName}".replace(bundleNamePlaceholder, endpointEncoder(bundleName)).replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(nsPlaceholder, endpointEncoder(ns)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
-  
-  // Make the API request
-  return makeApiRequest<ApiBeamoZonesForcedBundlesPutZonesResponse, SetForcedBundleRequest>({
-    r: requester,
-    e: endpoint,
-    m: PUT,
-    p: payload,
-    g: gamertag,
-    w: true
-  });
-}
-
-/**
- * @remarks
- * **Authentication:**
- * This method requires a valid bearer token in the `Authorization` header.
- * 
- * @param requester - The `HttpRequester` type to use for the API request.
- * @param bundleName - The `bundleName` parameter to include in the API request.
- * @param customerId - The `customerId` parameter to include in the API request.
- * @param ns - The `ns` parameter to include in the API request.
- * @param zoneId - The `zoneId` parameter to include in the API request.
- * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
- * 
- */
-export async function beamoDeleteZonesForcedBundles(requester: HttpRequester, bundleName: string, customerId: string, ns: string, zoneId: string, gamertag?: string): Promise<HttpResponse<ApiBeamoZonesForcedBundlesDeleteZonesResponse>> {
-  let endpoint = "/api/beamo/zones/{customerId}/{zoneId}/forced-bundles/{ns}/{bundleName}".replace(bundleNamePlaceholder, endpointEncoder(bundleName)).replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(nsPlaceholder, endpointEncoder(ns)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
-  
-  // Make the API request
-  return makeApiRequest<ApiBeamoZonesForcedBundlesDeleteZonesResponse>({
-    r: requester,
-    e: endpoint,
-    m: DELETE,
-    g: gamertag,
-    w: true
-  });
-}
 
 /**
  * @remarks
@@ -330,11 +252,11 @@ export async function customersDeleteZonesRoles(requester: HttpRequester, accoun
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function customersPutRealmsZone(requester: HttpRequester, customerId: string, realmId: string, payload: SetRealmZoneRequest, gamertag?: string): Promise<HttpResponse<EmptyMessage>> {
+export async function customersPutRealmsZone(requester: HttpRequester, customerId: string, realmId: string, payload: SetRealmZoneRequest, gamertag?: string): Promise<HttpResponse<SetRealmZoneResponse>> {
   let endpoint = "/api/customers/{customerId}/realms/{realmId}/zone".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(realmIdPlaceholder, endpointEncoder(realmId));
   
   // Make the API request
-  return makeApiRequest<EmptyMessage, SetRealmZoneRequest>({
+  return makeApiRequest<SetRealmZoneResponse, SetRealmZoneRequest>({
     r: requester,
     e: endpoint,
     m: PUT,
@@ -378,11 +300,14 @@ export async function customersPostZonesPromotion(requester: HttpRequester, cust
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param customerId - ID of the customer.
  * @param zoneId - ID of the destination zone.
+ * @param promotables - Comma-separated promotable types to include: Services, PortalExtensions, Schemas, Bundles
+ * (Microservices names all four, reported as one whole-manifest row). Unknown names are
+ * ignored; omitted means all four parts.
  * @param sourceZoneId - ID of the source zone.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function customersGetZonesPromotion(requester: HttpRequester, customerId: string, zoneId: string, sourceZoneId?: string, gamertag?: string): Promise<HttpResponse<PromoteZoneResponse>> {
+export async function customersGetZonesPromotion(requester: HttpRequester, customerId: string, zoneId: string, promotables?: string, sourceZoneId?: string, gamertag?: string): Promise<HttpResponse<PromoteZoneResponse>> {
   let endpoint = "/api/customers/{customerId}/zones/{zoneId}/promotion".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
   
   // Make the API request
@@ -391,6 +316,7 @@ export async function customersGetZonesPromotion(requester: HttpRequester, custo
     e: endpoint,
     m: GET,
     q: {
+      promotables,
       sourceZoneId
     },
     g: gamertag,
@@ -855,6 +781,56 @@ export async function customersPostZonesSegmentsStats(requester: HttpRequester, 
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
+ * @param customerId - The `customerId` parameter to include in the API request.
+ * @param zoneId - The `zoneId` parameter to include in the API request.
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function customersGetZonesSegmentsPropertyTypes(requester: HttpRequester, customerId: string, zoneId: string, gamertag?: string): Promise<HttpResponse<ZonePropertyTypesResponse>> {
+  let endpoint = "/api/customers/{customerId}/zones/{zoneId}/segments/property-types".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
+  
+  // Make the API request
+  return makeApiRequest<ZonePropertyTypesResponse>({
+    r: requester,
+    e: endpoint,
+    m: GET,
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
+ * @param payload - The `ZonePropertyTypesRequest` instance to use for the API request
+ * @param customerId - The `customerId` parameter to include in the API request.
+ * @param zoneId - The `zoneId` parameter to include in the API request.
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function customersPostZonesSegmentsPropertyTypes(requester: HttpRequester, customerId: string, zoneId: string, payload: ZonePropertyTypesRequest, gamertag?: string): Promise<HttpResponse<ZonePropertyTypesWriteResponse>> {
+  let endpoint = "/api/customers/{customerId}/zones/{zoneId}/segments/property-types".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
+  
+  // Make the API request
+  return makeApiRequest<ZonePropertyTypesWriteResponse, ZonePropertyTypesRequest>({
+    r: requester,
+    e: endpoint,
+    m: POST,
+    p: payload,
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
  * @param payload - The `SegmentJobsRequest` instance to use for the API request
  * @param customerId - The `customerId` parameter to include in the API request.
  * @param zoneId - The `zoneId` parameter to include in the API request.
@@ -1056,6 +1032,41 @@ export async function customersGetZonesSegmentsMembers(requester: HttpRequester,
       cursor,
       limit,
       realmId
+    },
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
+ * @param customerId - The `customerId` parameter to include in the API request.
+ * @param segmentId - The `segmentId` parameter to include in the API request.
+ * @param zoneId - The `zoneId` parameter to include in the API request.
+ * @param cursor - The `cursor` parameter to include in the API request.
+ * @param limit - The `limit` parameter to include in the API request.
+ * @param realmId - The `realmId` parameter to include in the API request.
+ * @param source - The `source` parameter to include in the API request.
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function customersGetZonesSegmentsOverrides(requester: HttpRequester, customerId: string, segmentId: string, zoneId: string, cursor?: string, limit?: number, realmId?: string, source?: ExplicitListSource, gamertag?: string): Promise<HttpResponse<SegmentOverrideEntryCursorPagedResult>> {
+  let endpoint = "/api/customers/{customerId}/zones/{zoneId}/segments/{segmentId}/overrides".replace(customerIdPlaceholder, endpointEncoder(customerId)).replace(segmentIdPlaceholder, endpointEncoder(segmentId)).replace(zoneIdPlaceholder, endpointEncoder(zoneId));
+  
+  // Make the API request
+  return makeApiRequest<SegmentOverrideEntryCursorPagedResult>({
+    r: requester,
+    e: endpoint,
+    m: GET,
+    q: {
+      cursor,
+      limit,
+      realmId,
+      source
     },
     g: gamertag,
     w: true

@@ -2192,7 +2192,7 @@ public class WorkspaceServices
 
 	/// <summary>
 	/// The microservices <paramref name="extension"/> calls that this workspace has. A package.json can name one it
-	/// doesn't (campaigns names CampaignServiceZone), and adding a step for it would only fail.
+	/// doesn't, and adding a step for it would only fail.
 	/// </summary>
 	public IEnumerable<string> CallsOf(string extension) =>
 		calls.TryGetValue(extension, out var c) ? c.Where(s => services.Contains(s, StringComparer.OrdinalIgnoreCase)) : Enumerable.Empty<string>();

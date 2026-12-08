@@ -133,7 +133,7 @@ export default function OfferCard({
 
       {act && <AsyncButton label={actLabel} run={act} />}
 
-      {/* Held but not yet actionable — a store rule or the campaign's own gate. The reasons above
+      {/* Held but not yet actionable — a store rule or the journey's own gate. The reasons above
           say which, and the row stays: the gate is re-checked on every read, so this unlocks by
           itself once the player qualifies. Saying that is the difference between "not yet" and
           "not for you". */}

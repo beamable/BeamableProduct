@@ -3,8 +3,10 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { Dataset } from './Dataset';
+import type { DatasetImportSummary } from './DatasetImportSummary';
+import type { DatasetView } from './DatasetView';
 
 export type ListDatasetsResponse = { 
-  datasets?: Dataset[]; 
+  datasets?: DatasetView[]; 
+  imports?: DatasetImportSummary[]; 
 };

@@ -20,8 +20,8 @@ Android AAR or the iOS xcframework per platform.
   media.
 - iOS Live Activities — countdown, actions, and animated variants, with push-to-start registration
   and a clean fallback on unsupported devices.
-- Deep links and campaign coordinate helpers for notification payloads.
-- Closed-app campaign funnel analytics: `configureAuth` / `clearAuth` write the player auth into
+- Deep links and journey coordinate helpers for notification payloads.
+- Closed-app journey funnel analytics: `configureAuth` / `clearAuth` write the player auth into
   native shared storage so the funnel keeps reporting while the JS runtime is dead, plus
   `trackOfferClicked`.
 - Device-token helpers that adapt to any generated microservice client exposing the device-token

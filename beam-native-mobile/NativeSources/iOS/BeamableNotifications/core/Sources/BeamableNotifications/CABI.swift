@@ -119,7 +119,7 @@ public func bmn_clearAuth() {
 }
 
 /// Emit a **Clicked** funnel event for an in-app offer click. Arg is an
-/// `OfferTrackRequest` JSON carrying the campaign context + the clicked offer.
+/// `OfferTrackRequest` JSON carrying the journey context + the clicked offer.
 @_cdecl("bmn_trackOfferClicked")
 public func bmn_trackOfferClicked(_ requestJson: UnsafePointer<CChar>?) {
     guard let request = JSON.decode(OfferTrackRequest.self, from: cString(requestJson)) else { return }

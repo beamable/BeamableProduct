@@ -17,25 +17,13 @@ export const queryIdPlaceholder = "{queryId}";
 
 export const storageObjectNamePlaceholder = "{storageObjectName}";
 
-export const bundleNamePlaceholder = "{bundleName}";
-
-export const nsPlaceholder = "{ns}";
-
-export const checksumPlaceholder = "{checksum}";
-
-export const tagPlaceholder = "{tag}";
-
-export const customerIdPlaceholder = "{customerId}";
-
-export const realmIdPlaceholder = "{realmId}";
-
 export const viewIdPlaceholder = "{viewId}";
 
 export const pullRequestIdPlaceholder = "{pullRequestId}";
 
-export const campaignIdPlaceholder = "{campaignId}";
+export const customerIdPlaceholder = "{customerId}";
 
-export const versionPlaceholder = "{version}";
+export const realmIdPlaceholder = "{realmId}";
 
 export const gameIdPlaceholder = "{gameId}";
 
@@ -53,9 +41,19 @@ export const partNumberPlaceholder = "{partNumber}";
 
 export const importIdPlaceholder = "{importId}";
 
+export const namePlaceholder = "{name}";
+
+export const journeyIdPlaceholder = "{journeyId}";
+
+export const versionPlaceholder = "{version}";
+
 export const idPlaceholder = "{id}";
 
 export const tokenPlaceholder = "{token}";
+
+export const originIdPlaceholder = "{originId}";
+
+export const grantIdPlaceholder = "{grantId}";
 
 export const playerIdPlaceholder = "{playerId}";
 
@@ -78,7 +76,3 @@ export const accountIdPlaceholder = "{accountId}";
 export const segmentIdPlaceholder = "{segmentId}";
 
 export const objectIdPlaceholder = "{objectId}";
-
-export const grantIdPlaceholder = "{grantId}";
-
-export const originIdPlaceholder = "{originId}";

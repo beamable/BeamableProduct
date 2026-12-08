@@ -665,7 +665,7 @@ public class LocalStackToolchainTests
 	[TestCase("build: scala", "Build Scala", new[] { "build", "scala" })]
 	[TestCase("build: portal deps", "Build portal deps", new[] { "build", "portal" })]
 	[TestCase("portal frontend", "Portal frontend", new[] { "portal" })]
-	[TestCase("portal extension: campaigns", "Portal extension campaigns", new[] { "extensions" })]
+	[TestCase("portal extension: journeys", "Portal extension journeys", new[] { "extensions" })]
 	[TestCase("microservice: CampaignService", "Microservice CampaignService", new[] { "microservices" })]
 	[TestCase("group: player-engagement", "Service group player-engagement", new[] { "microservices", "extensions" })]
 	public void StepsGetALabelAndTagsFromTheirName(string name, string label, string[] tags)
@@ -685,19 +685,19 @@ public class LocalStackToolchainTests
 		var found = new WorkspaceServices
 		{
 			services = new List<string> { "Edited", "CampaignService" },
-			extensions = new List<string> { "campaigns" },
-			groups = new Dictionary<string, string[]> { ["player-engagement"] = new[] { "campaigns" } },
-			calls = new Dictionary<string, List<string>> { ["campaigns"] = new List<string> { "CampaignService" } }
+			extensions = new List<string> { "journeys" },
+			groups = new Dictionary<string, string[]> { ["player-engagement"] = new[] { "journeys" } },
+			calls = new Dictionary<string, List<string>> { ["journeys"] = new List<string> { "CampaignService" } }
 		};
 
 		found.AddTo(steps);
 
-		Assert.That(steps.Select(s => s.name), Is.EqualTo(new[] { "microservice: Edited", "microservice: CampaignService", "portal extension: campaigns" }));
+		Assert.That(steps.Select(s => s.name), Is.EqualTo(new[] { "microservice: Edited", "microservice: CampaignService", "portal extension: journeys" }));
 		Assert.That(steps[0].arguments, Is.EqualTo("mine"));
 		Assert.That(steps[2].dependsOn, Is.EqualTo(new[] { "microservice: CampaignService" }));
 
 		var full = LocalStackStacks.BuiltIn().Resolve("full", new LocalStackConfig { steps = steps }).steps.Select(s => s.name);
-		Assert.That(full, Does.Contain("microservice: CampaignService").And.Contain("portal extension: campaigns"));
+		Assert.That(full, Does.Contain("microservice: CampaignService").And.Contain("portal extension: journeys"));
 	}
 
 	/// <summary>
@@ -1197,10 +1197,10 @@ public class LocalStackToolchainTests
 	public void ExtendsAddsAndExcludesAndExtensionsNarrow()
 	{
 		var stacks = LocalStackStacks.BuiltIn();
-		stacks.Add("campaigns", LocalStackLayer.Shared, "campaigns.json",
-			Def("Campaigns", extends: "full", exclude: new[] { "c# analytics loader" }, extensions: new[] { "player-engagement" }));
+		stacks.Add("journeys", LocalStackLayer.Shared, "journeys.json",
+			Def("Journeys", extends: "full", exclude: new[] { "c# analytics loader" }, extensions: new[] { "player-engagement" }));
 
-		var names = StepNames(stacks.Resolve("campaigns", StackCatalogue()));
+		var names = StepNames(stacks.Resolve("journeys", StackCatalogue()));
 
 		Assert.That(names, Does.Contain("c# gateway").And.Contain("portal frontend"), "inherited from full");
 		Assert.That(names, Does.Not.Contain("c# analytics loader"));
@@ -2085,7 +2085,7 @@ public class LocalStackToolchainTests
 		List<string> Builds(string name) => LocalStackControl.BuildsFor(steps.Single(s => s.name == name), steps, stacks.TagsOf).Select(s => s.name).ToList();
 
 		Assert.That(Builds("c# gateway"), Is.EqualTo(new[] { "build: c# gateway" }));
-		Assert.That(Builds("c# campaign runtime"), Is.EqualTo(new[] { "build: c# campaign runtime" }));
+		Assert.That(Builds("c# journey runtime"), Is.EqualTo(new[] { "build: c# journey runtime" }));
 		Assert.That(Builds("scala: auth"), Is.EqualTo(new[] { "build: scala" }));
 		Assert.That(Builds("portal frontend"), Is.EqualTo(new[] { "build: portal deps" }));
 		Assert.That(Builds("docker: api deps + caddy"), Is.Empty);
@@ -2466,16 +2466,16 @@ public class LocalStackToolchainTests
 		{
 			var runStatePath = Path.Combine(dir.FullName, "local-stack.run.json");
 			var logsDir = Directory.CreateDirectory(Path.Combine(dir.FullName, "run")).FullName;
-			File.WriteAllText(Path.Combine(logsDir, LocalStackRunCommand.SafeName("portal extension: campaigns") + ".err.log"), "boom");
+			File.WriteAllText(Path.Combine(logsDir, LocalStackRunCommand.SafeName("portal extension: journeys") + ".err.log"), "boom");
 			LocalStackBoardIO.Save(LocalStackBoardIO.PathFor(runStatePath), new LocalStackBoardSnapshot
 			{
 				stack = "full", attached = true, runnerPid = Environment.ProcessId, logsDir = logsDir,
-				rows = new List<LocalStackBoardRow> { new LocalStackBoardRow { name = "portal extension: campaigns" }, new LocalStackBoardRow { name = "never started" } }
+				rows = new List<LocalStackBoardRow> { new LocalStackBoardRow { name = "portal extension: journeys" }, new LocalStackBoardRow { name = "never started" } }
 			});
 
 			var state = LocalStackLogsCommand.FromAttachedBoard(runStatePath);
 
-			Assert.That(state.steps.Select(s => s.name), Is.EqualTo(new[] { "portal extension: campaigns" }));
+			Assert.That(state.steps.Select(s => s.name), Is.EqualTo(new[] { "portal extension: journeys" }));
 			Assert.That(File.ReadAllText(state.steps[0].stderrLog), Is.EqualTo("boom"));
 			Assert.That(LocalStackLogsCommand.FromAttachedBoard(Path.Combine(dir.FullName, "elsewhere", "local-stack.run.json")), Is.Null);
 		}
@@ -2575,7 +2575,7 @@ public class LocalStackToolchainTests
 
 	/// <summary>
 	/// Picking the C# hosts brings the Scala services they call: the gateway the login set and the services behind its
-	/// requests, the workers the Scala gateway, the campaign runtime the message rail runtime.
+	/// requests, the workers the Scala gateway, the journey runtime the message rail runtime.
 	/// </summary>
 	[Test]
 	public void The_csharp_hosts_bring_the_scala_services_they_call()
@@ -2586,7 +2586,7 @@ public class LocalStackToolchainTests
 			LocalStackDependencies.Missing(catalogue.Where(s => names.Contains(s.name)).ToList(), catalogue, stacks.TagsOf, true).Select(m => m.name).ToList();
 
 		Assert.That(Missing("c# gateway"), Is.SupersetOf(new[] { "scala: auth", "scala: account", "scala: gateway", "scala: content", "scala: notification", "scala: session", "scala: stats" }));
-		Assert.That(Missing("c# campaign runtime"), Does.Contain("scala: gateway").And.Contain("c# message rail runtime"));
+		Assert.That(Missing("c# journey runtime"), Does.Contain("scala: gateway").And.Contain("c# message rail runtime"));
 		Assert.That(Missing("c# segmentation runtime"), Does.Contain("scala: notification").And.Contain("c# gateway"));
 		Assert.That(Missing("c# analytics loader"), Does.Contain("c# gateway"));
 	}
@@ -2627,7 +2627,7 @@ public class LocalStackToolchainTests
 
 		var names = StepNames(stacks.Resolve("gw", config));
 		Assert.That(names, Does.Contain("build: c# gateway").And.Contain("build: portal deps").And.Contain("build: scala"));
-		Assert.That(names, Does.Not.Contain("build: c# campaign runtime"));
+		Assert.That(names, Does.Not.Contain("build: c# journey runtime"));
 		Assert.That(StepNames(stacks.Resolve("gw:no-build", config)), Has.None.StartsWith("build:"));
 		Assert.That(StepNames(stacks.Resolve("gw-prebuilt", config)), Does.Not.Contain("build: c# gateway"));
 	}
@@ -2690,10 +2690,10 @@ public class LocalStackToolchainTests
 		var workspace = new WorkspaceServices
 		{
 			services = new List<string> { "CampaignService" },
-			calls = new Dictionary<string, List<string>> { ["campaigns"] = new List<string> { "CampaignServiceZone", "campaignservice" } }
+			calls = new Dictionary<string, List<string>> { ["journeys"] = new List<string> { "CampaignServiceZone", "campaignservice" } }
 		};
 
-		Assert.That(workspace.CallsOf("campaigns"), Is.EqualTo(new[] { "campaignservice" }));
+		Assert.That(workspace.CallsOf("journeys"), Is.EqualTo(new[] { "campaignservice" }));
 	}
 
 	/// <summary>

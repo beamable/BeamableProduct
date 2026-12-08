@@ -104,7 +104,7 @@ public indirect enum JSONValue: Codable, Equatable {
 
 /// Completes a remote push's deep-link value into a full, openable URL before it is surfaced
 /// to engine code, so every consumer receives a ready-to-route link rather than a schemeless
-/// fragment. Remote campaigns often carry the link as a schemeless value (`"details/55"`) or
+/// fragment. Remote journeys often carry the link as a schemeless value (`"details/55"`) or
 /// with the app scheme prepended to the *key* (`"myapp://deeplink": "details/55"`); both should
 /// resolve to `myapp://details/55`. The scheme is taken from the key when present, else from the
 /// app's first `CFBundleURLSchemes` entry in `Info.plist`; when neither is available the value is
@@ -174,9 +174,9 @@ public extension Dictionary where Key == String, Value == JSONValue {
     }
 }
 
-// MARK: - Campaign intent-data schema
+// MARK: - Journey intent-data schema
 
-/// A single offer carried by a campaign notification. `customData` is free-form
+/// A single offer carried by a journey notification. `customData` is free-form
 /// (the spec's generic `T`), so it travels as an opaque JSON object and is typed only at
 /// the engine/SDK layer. `value` is `string|number` on the wire, kept as a `JSONValue`.
 public struct NotificationOffer: Codable, Equatable {
@@ -194,12 +194,12 @@ public struct NotificationOffer: Codable, Equatable {
 }
 
 /// The canonical notification intent-data schema, parsed out of a notification's
-/// `userInfo`. Per Decision Q3 the nested objects (`offers`, `campaignData`) arrive as
+/// `userInfo`. Per Decision Q3 the nested objects (`offers`, `journeyData`) arrive as
 /// JSON-encoded **strings** even on iOS, so this parser un-stringifies them. Scalar
 /// fields are plain strings. All fields are optional — a notification is only treated as
-/// part of a tracked campaign when both `campaignId` and `nodeId` are present.
-public struct CampaignIntentData: Codable, Equatable {
-    public var campaignId: String?
+/// part of a tracked journey when both `journeyId` and `nodeId` are present.
+public struct JourneyIntentData: Codable, Equatable {
+    public var journeyId: String?
     public var nodeId: String?
     public var gamerTag: String?
     public var accountId: String?
@@ -209,12 +209,12 @@ public struct CampaignIntentData: Codable, Equatable {
     /// The per-recipient message-rail join key, carried on the push as `beam_outreach`.
     public var outreachId: String?
     /// The send's coordinates, carried on the push as `trackId`
-    /// ("campaign:{campaign}:{version}:{node}").
+    /// ("journey:{journey}:{version}:{node}").
     public var trackId: String?
     public var offers: [NotificationOffer]?
-    public var campaignData: [String: JSONValue]?
+    public var journeyData: [String: JSONValue]?
 
-    public init(campaignId: String? = nil,
+    public init(journeyId: String? = nil,
                 nodeId: String? = nil,
                 gamerTag: String? = nil,
                 accountId: String? = nil,
@@ -223,8 +223,8 @@ public struct CampaignIntentData: Codable, Equatable {
                 outreachId: String? = nil,
                 trackId: String? = nil,
                 offers: [NotificationOffer]? = nil,
-                campaignData: [String: JSONValue]? = nil) {
-        self.campaignId = campaignId
+                journeyData: [String: JSONValue]? = nil) {
+        self.journeyId = journeyId
         self.nodeId = nodeId
         self.gamerTag = gamerTag
         self.accountId = accountId
@@ -233,20 +233,20 @@ public struct CampaignIntentData: Codable, Equatable {
         self.outreachId = outreachId
         self.trackId = trackId
         self.offers = offers
-        self.campaignData = campaignData
+        self.journeyData = journeyData
     }
 
-    /// True when this notification belongs to a tracked campaign: both
-    /// `campaignId` and `nodeId` are present and non-empty.
-    public var isTrackedCampaign: Bool {
-        guard let c = campaignId, !c.isEmpty, let n = nodeId, !n.isEmpty else { return false }
+    /// True when this notification belongs to a tracked journey: both
+    /// `journeyId` and `nodeId` are present and non-empty.
+    public var isTrackedJourney: Bool {
+        guard let c = journeyId, !c.isEmpty, let n = nodeId, !n.isEmpty else { return false }
         return true
     }
 
     /// Has enough context to authenticate + route a native funnel POST: a realm
-    /// scope (`cidPid`) and a `gamerTag`, in addition to being a tracked campaign.
+    /// scope (`cidPid`) and a `gamerTag`, in addition to being a tracked journey.
     public var canEmitFunnel: Bool {
-        guard isTrackedCampaign else { return false }
+        guard isTrackedJourney else { return false }
         guard let scope = cidPid, scope.contains("."),
               let tag = gamerTag, !tag.isEmpty else { return false }
         return true
@@ -262,21 +262,21 @@ public struct CampaignIntentData: Codable, Equatable {
 }
 
 public extension Dictionary where Key == String, Value == JSONValue {
-    /// Parse the campaign intent-data schema out of a notification's `userInfo`.
-    /// Nested `offers`/`campaignData` are accepted both as JSON-encoded strings (the
+    /// Parse the journey intent-data schema out of a notification's `userInfo`.
+    /// Nested `offers`/`journeyData` are accepted both as JSON-encoded strings (the
     /// canonical wire format per Decision Q3) and — defensively — as already-decoded
     /// objects/arrays, since locally-scheduled notifications may carry real nested values.
-    var bmnCampaignIntent: CampaignIntentData {
-        var intent = CampaignIntentData()
-        intent.campaignId = self["campaignId"]?.stringValue
+    var bmnJourneyIntent: JourneyIntentData {
+        var intent = JourneyIntentData()
+        intent.journeyId = self["journeyId"]?.stringValue
         intent.nodeId = self["nodeId"]?.stringValue
         intent.gamerTag = self["gamerTag"]?.stringValue
         intent.accountId = self["accountId"]?.stringValue
         intent.cidPid = self["cidPid"]?.stringValue
         intent.deeplink = bmnDeepLink
         // Attribution stamp written by the message rail (PushMessageRailService.WriteIntentData).
-        // Echoed back verbatim on the funnel so the campaign runtime can attribute the stage to the
-        // exact recipient and send node; absent on a push that came from outside a campaign.
+        // Echoed back verbatim on the funnel so the journey runtime can attribute the stage to the
+        // exact recipient and send node; absent on a push that came from outside a journey.
         // The push spells it `beam_outreach`; engine code handing back an intent object uses the
         // field name, so both are accepted (mirrors Android's KEY_OUTREACH_ID/_ALT).
         intent.outreachId = self["beam_outreach"]?.stringValue ?? self["outreachId"]?.stringValue
@@ -285,12 +285,12 @@ public extension Dictionary where Key == String, Value == JSONValue {
         if let offers = self["offers"] {
             intent.offers = JSONValue.bmnDecodeStringified([NotificationOffer].self, from: offers)
         }
-        if let campaignData = self["campaignData"] {
-            switch campaignData {
-            case .object(let o): intent.campaignData = o
+        if let journeyData = self["journeyData"] {
+            switch journeyData {
+            case .object(let o): intent.journeyData = o
             case .string(let s):
                 if let obj = JSON.decode([String: JSONValue].self, from: s) {
-                    intent.campaignData = obj
+                    intent.journeyData = obj
                 }
             default: break
             }
@@ -332,11 +332,11 @@ public struct NotificationData: Codable, Equatable {
     /// Set when this notification launched the app (cold start).
     public var wasLaunch: Bool?
 
-    // MARK: Campaign intent-data — additive. Lifted out of `userInfo` and surfaced
+    // MARK: Journey intent-data — additive. Lifted out of `userInfo` and surfaced
     // to engines alongside the existing fields. All optional, so the synthesized Codable
     // uses `encodeIfPresent` and omits them when absent — keeping the existing JSON shape
-    // (no new keys appear for non-campaign notifications) for backward compatibility.
-    public var campaignId: String?
+    // (no new keys appear for non-journey notifications) for backward compatibility.
+    public var journeyId: String?
     public var nodeId: String?
     public var gamerTag: String?
     public var accountId: String?
@@ -346,8 +346,8 @@ public struct NotificationData: Codable, Equatable {
     public var trackId: String?
     /// Parsed offers (un-stringified from the wire format).
     public var offers: [NotificationOffer]?
-    /// Parsed free-form campaign data (un-stringified).
-    public var campaignData: [String: JSONValue]?
+    /// Parsed free-form journey data (un-stringified).
+    public var journeyData: [String: JSONValue]?
 
     /// Free-form payload (remote `aps` siblings or local `userInfo`).
     public var userInfo: [String: JSONValue]
@@ -359,7 +359,7 @@ public struct NotificationData: Codable, Equatable {
                 deepLink: String? = nil,
                 actionId: String? = nil,
                 wasLaunch: Bool? = nil,
-                campaignId: String? = nil,
+                journeyId: String? = nil,
                 nodeId: String? = nil,
                 gamerTag: String? = nil,
                 accountId: String? = nil,
@@ -367,7 +367,7 @@ public struct NotificationData: Codable, Equatable {
                 outreachId: String? = nil,
                 trackId: String? = nil,
                 offers: [NotificationOffer]? = nil,
-                campaignData: [String: JSONValue]? = nil,
+                journeyData: [String: JSONValue]? = nil,
                 userInfo: [String: JSONValue] = [:]) {
         self.id = id
         self.title = title
@@ -376,7 +376,7 @@ public struct NotificationData: Codable, Equatable {
         self.deepLink = deepLink
         self.actionId = actionId
         self.wasLaunch = wasLaunch
-        self.campaignId = campaignId
+        self.journeyId = journeyId
         self.nodeId = nodeId
         self.gamerTag = gamerTag
         self.accountId = accountId
@@ -384,17 +384,17 @@ public struct NotificationData: Codable, Equatable {
         self.outreachId = outreachId
         self.trackId = trackId
         self.offers = offers
-        self.campaignData = campaignData
+        self.journeyData = journeyData
         self.userInfo = userInfo
     }
 
-    /// The campaign intent view of this notification.
-    public var campaignIntent: CampaignIntentData {
-        CampaignIntentData(campaignId: campaignId, nodeId: nodeId, gamerTag: gamerTag,
+    /// The journey intent view of this notification.
+    public var journeyIntent: JourneyIntentData {
+        JourneyIntentData(journeyId: journeyId, nodeId: nodeId, gamerTag: gamerTag,
                            accountId: accountId, cidPid: cidPid,
                            deeplink: deepLink ?? userInfo.bmnDeepLink,
                            outreachId: outreachId, trackId: trackId,
-                           offers: offers, campaignData: campaignData)
+                           offers: offers, journeyData: journeyData)
     }
 }
 
@@ -579,29 +579,29 @@ public struct FunnelEvent: Codable, Equatable {
     /// The stage LABEL (`FunnelType.label`: Sent | Received | Opened | Clicked), emitted as the
     /// `funnelType` param. The event name on the wire is `eventName`, never this.
     public var funnelType: String
-    public var campaignId: String
+    public var journeyId: String
     public var nodeId: String
     public var gamerTag: String?
     public var accountId: String?
     public var cidPid: String?
     public var deeplink: String?
-    /// The push's attribution stamp, echoed back verbatim. Together these are what let the campaign
+    /// The push's attribution stamp, echoed back verbatim. Together these are what let the journey
     /// runtime count this stage against the send node that produced the push; both are absent when
-    /// the funnel wasn't triggered by a campaign push.
+    /// the funnel wasn't triggered by a journey push.
     public var outreachId: String?
     public var trackId: String?
     /// The offer(s) this event concerns (omitted when none). Stage events (Sent/Received/Opened)
     /// carry every offer the push held; Clicked carries only the concerned offer. Emitted
     /// as a single `offerData` JSON-array column so any offer shape survives intact.
     public var offers: [NotificationOffer]?
-    /// Free-form campaign metadata carried by the push (omitted when absent). Emitted on every
-    /// stage as a stringified-JSON `campaignData` column.
-    public var campaignData: [String: JSONValue]?
+    /// Free-form journey metadata carried by the push (omitted when absent). Emitted on every
+    /// stage as a stringified-JSON `journeyData` column.
+    public var journeyData: [String: JSONValue]?
     /// Timestamp the event was observed (seconds since 1970).
     public var timestamp: Double
 
     public init(funnelType: String,
-                campaignId: String,
+                journeyId: String,
                 nodeId: String,
                 gamerTag: String? = nil,
                 accountId: String? = nil,
@@ -610,10 +610,10 @@ public struct FunnelEvent: Codable, Equatable {
                 outreachId: String? = nil,
                 trackId: String? = nil,
                 offers: [NotificationOffer]? = nil,
-                campaignData: [String: JSONValue]? = nil,
+                journeyData: [String: JSONValue]? = nil,
                 timestamp: Double = Date().timeIntervalSince1970) {
         self.funnelType = funnelType
-        self.campaignId = campaignId
+        self.journeyId = journeyId
         self.nodeId = nodeId
         self.gamerTag = gamerTag
         self.accountId = accountId
@@ -622,7 +622,7 @@ public struct FunnelEvent: Codable, Equatable {
         self.outreachId = outreachId
         self.trackId = trackId
         self.offers = offers
-        self.campaignData = campaignData
+        self.journeyData = journeyData
         self.timestamp = timestamp
     }
 
@@ -636,13 +636,13 @@ public struct FunnelEvent: Codable, Equatable {
     /// Stable identity for replay dedup. The same Received event can be enqueued twice
     /// — once by the NSE safety-timer persist and once by `emit`'s own persist-on-failure —
     /// which would otherwise replay (and double-count) the same funnel stage. Keyed on the
-    /// campaign coordinates + funnel stage + gamerTag + the specific offer it concerns (so
-    /// distinct Clicked events for different offers of the same campaign are NOT
+    /// journey coordinates + funnel stage + gamerTag + the specific offer it concerns (so
+    /// distinct Clicked events for different offers of the same journey are NOT
     /// collapsed). `gamerTag` is included so an offline account-switch on a shared device
     /// doesn't collapse two players' otherwise-identical events.
     /// Deliberately excludes `timestamp`, which differs between the two enqueue paths.
     public var dedupKey: String {
-        [funnelType, campaignId, nodeId, gamerTag ?? "", offers?.first?.itemId ?? ""].joined(separator: "|")
+        [funnelType, journeyId, nodeId, gamerTag ?? "", offers?.first?.itemId ?? ""].joined(separator: "|")
     }
 }
 
@@ -665,7 +665,7 @@ public struct FunnelResult: Codable, Equatable {
 }
 
 /// The device-reported funnel stages. No `converted`: the platform concludes a conversion when
-/// the player meets a campaign objective, and ignores any a device reports.
+/// the player meets a journey objective, and ignores any a device reports.
 ///
 /// The raw value is the analytics event NAME (`e`) the platform watches. Every platform-emitted
 /// name lives in the reserved `beam_` namespace, so an authored game event can never collide with
@@ -700,13 +700,13 @@ public enum FunnelType: String, CaseIterable {
     }
 }
 
-/// Engine-facing request for the offer-tracking helpers. Carries the campaign
+/// Engine-facing request for the offer-tracking helpers. Carries the journey
 /// context that arrived in the notification's intent data so an in-app offer click
-/// can be attributed back to the originating campaign. The `offer` is the single offer the
+/// can be attributed back to the originating journey. The `offer` is the single offer the
 /// user acted on. `gamerTag`/`accountId`/`cidPid` are optional here because the helper
 /// falls back to the persisted `AuthConfig` (cid/pid) when the caller omits the scope.
 public struct OfferTrackRequest: Codable, Equatable {
-    public var campaignId: String
+    public var journeyId: String
     public var nodeId: String
     public var gamerTag: String?
     public var accountId: String?
@@ -714,12 +714,12 @@ public struct OfferTrackRequest: Codable, Equatable {
     public var deeplink: String?
     /// The attribution stamp the caller read off the notification that started this flow. Optional:
     /// without it the funnel still records in the warehouse, it just can't be attributed to a
-    /// campaign send node (so the portal's funnel counters won't move).
+    /// journey send node (so the portal's funnel counters won't move).
     public var outreachId: String?
     public var trackId: String?
     public var offer: NotificationOffer?
 
-    public init(campaignId: String,
+    public init(journeyId: String,
                 nodeId: String,
                 gamerTag: String? = nil,
                 accountId: String? = nil,
@@ -728,7 +728,7 @@ public struct OfferTrackRequest: Codable, Equatable {
                 outreachId: String? = nil,
                 trackId: String? = nil,
                 offer: NotificationOffer? = nil) {
-        self.campaignId = campaignId
+        self.journeyId = journeyId
         self.nodeId = nodeId
         self.gamerTag = gamerTag
         self.accountId = accountId
@@ -739,14 +739,14 @@ public struct OfferTrackRequest: Codable, Equatable {
         self.offer = offer
     }
 
-    /// Convert to a `CampaignIntentData`, filling scope from the persisted auth config when
+    /// Convert to a `JourneyIntentData`, filling scope from the persisted auth config when
     /// the caller didn't supply it (cid/pid → cidPid).
-    public func intent(fallbackAuth: AuthConfig?) -> CampaignIntentData {
+    public func intent(fallbackAuth: AuthConfig?) -> JourneyIntentData {
         var resolvedCidPid = cidPid
         if resolvedCidPid == nil, let cid = fallbackAuth?.cid, let pid = fallbackAuth?.pid {
             resolvedCidPid = "\(cid).\(pid)"
         }
-        return CampaignIntentData(campaignId: campaignId,
+        return JourneyIntentData(journeyId: journeyId,
                                   nodeId: nodeId,
                                   gamerTag: gamerTag,
                                   accountId: accountId,
@@ -755,7 +755,7 @@ public struct OfferTrackRequest: Codable, Equatable {
                                   outreachId: outreachId,
                                   trackId: trackId,
                                   offers: offer.map { [$0] },
-                                  campaignData: nil)
+                                  journeyData: nil)
     }
 }
 

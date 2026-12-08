@@ -117,8 +117,8 @@ public static class LocalStackLiveness
 	private static readonly string[] StackImages =
 	{
 		"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
-		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableCampaignRuntime",
-		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader"
+		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
+		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
 	};
 
 	/// <summary>Tolerance when comparing a live process's start time to the recorded one (clock/rounding slack).</summary>

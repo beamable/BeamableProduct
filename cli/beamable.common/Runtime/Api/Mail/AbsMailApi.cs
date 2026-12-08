@@ -98,7 +98,7 @@ namespace Beamable.Common.Api.Mail
 			{
 				foreach (var mail in clause?.content ?? new List<MailMessage>())
 				{
-					// Only campaign mail is worth remembering; ordinary game mail carries nothing to report.
+					// Only journey mail is worth remembering; ordinary game mail carries nothing to report.
 					if (mail?.metadata == null || !mail.metadata.ContainsKey(OutreachKey)) continue;
 
 					if (_attributed.Count >= MaxRememberedAttributions && !_attributed.ContainsKey(mail.id))
@@ -118,7 +118,7 @@ namespace Beamable.Common.Api.Mail
 		}
 
 		/// <summary>
-		/// Reports an Opened for every mail this update moved to Read that carries campaign attribution.
+		/// Reports an Opened for every mail this update moved to Read that carries journey attribution.
 		/// <para>Email and in-game have no handset to echo engagement back the way push does, so for
 		/// in-game mail this client report IS the Opened signal. It is emitted on the state transition
 		/// rather than on display, so the client's count and the server's Unread -> Read agree.</para>
@@ -146,7 +146,7 @@ namespace Beamable.Common.Api.Mail
 				try
 				{
 					// Same shape as what the push SDKs send, so platform ingest needs no change: the
-					// campaign consumer keys on the reserved stage name + outreachId.
+					// journey consumer keys on the reserved stage name + outreachId.
 					var analytics = Provider.GetService<IBeamAnalyticsService>();
 					analytics.SendAnalyticsEvent(
 						analytics.BuildRequest(new MailOpenedFunnelEvent(outreachId, trackId, mail.id)));
@@ -158,7 +158,7 @@ namespace Beamable.Common.Api.Mail
 			}
 		}
 
-		/// <summary>Wire keys the message rail stamps onto campaign mail metadata.</summary>
+		/// <summary>Wire keys the message rail stamps onto journey mail metadata.</summary>
 		private const string OutreachKey = "beam_outreach";
 
 		private const string TrackIdKey = "trackId";
@@ -522,7 +522,7 @@ namespace Beamable.Common.Api.Mail
 		public MailRewards rewards;
 
 		/// <summary>
-		/// Opaque per-message metadata set by whoever sent the mail. A campaign message rail stamps its
+		/// Opaque per-message metadata set by whoever sent the mail. A journey message rail stamps its
 		/// attribution here (<c>beam_outreach</c> / <c>trackId</c>), which is what lets
 		/// <see cref="AbsMailApi.Update"/> report an Opened for it.
 		/// Null when the sender set none, which is the normal case for ordinary game mail.

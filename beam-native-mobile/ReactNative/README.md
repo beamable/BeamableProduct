@@ -1,7 +1,7 @@
 # @beamable/notifications-react-native
 
 Cross-platform Beamable **push notifications** for React Native — local + remote (FCM/APNs),
-deep links, rich media, closed-app analytics, and campaign offer funnel tracking. One
+deep links, rich media, closed-app analytics, and journey offer funnel tracking. One
 package; autolinking selects the Android AAR or the iOS xcframework per platform.
 
 ## Install
@@ -72,7 +72,7 @@ const { token } = await BeamNotifications.registerForRemote(); // Promise<{ toke
 
 const sub = BeamNotifications.addListener('notificationOpened', (n) => {
   const url = BeamNotifications.deepLinkFromNotification(n); // full deep-link URL, or null
-  const { campaignId, nodeId } = BeamNotifications.campaignCoordsFromNotification(n);
+  const { journeyId, nodeId } = BeamNotifications.journeyCoordsFromNotification(n);
   // …route / attribute…
 });
 // later: sub.remove();

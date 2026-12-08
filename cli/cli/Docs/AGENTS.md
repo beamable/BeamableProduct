@@ -59,12 +59,14 @@ If the AI agent cannot reach Beamable tools:
 Load a skill before attempting complex tasks:
 - `beam-initialize-project` — set up a new workspace
 - `beam-manage-service` — create, configure, and remove microservices with storage/federation
-- `beam-message-rail-federation` — build a message rail: deliver a campaign's push/email/in-game messages and report the per-recipient funnel result
-- `beam-campaign-api` — use the Campaign HTTP API: author and publish a campaign graph, drive its lifecycle, read the send funnel
+- `beam-message-rail-federation` — build a message rail: deliver a journey's push/email/in-game messages and report the per-recipient funnel result
+- `beam-journey-api` — use the Journey HTTP API: author and publish a journey graph, drive its lifecycle, read the send funnel
 - `beam-offer-federation` — build a virtual offer provider (resolve, deliver, undo the offers Beamable grants) and use the player/operator offer routes
 - `beam-diagnose-project` — troubleshoot common local dev issues
 - `beam-build-and-deploy` — Docker build and cloud deployment
+- `beam-bundles` — publish marketplace bundles, and acquire, install, override and update them on zones
 - `beam-create-portal-extension` — portal UI extensions
+- `beam-journey-node` — write a journey node type for the Journey Node Editor: describe/decode/encode and the Inspector for one node kind, replacing the built-in one by priority
 - `beam-login-auth` — authentication flows
 - `beam-content-types` — create and manage content types
 - `beam-content-workflow` — content sync and publish workflows

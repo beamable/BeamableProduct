@@ -13,8 +13,8 @@ import { POST } from '@/constants';
 import { PUT } from '@/constants';
 import type { ApiDatasetsDeleteDatasetResponse } from '@/__generated__/schemas/ApiDatasetsDeleteDatasetResponse';
 import type { CreateDatasetRequest } from '@/__generated__/schemas/CreateDatasetRequest';
-import type { Dataset } from '@/__generated__/schemas/Dataset';
 import type { DatasetTransferTargetResponse } from '@/__generated__/schemas/DatasetTransferTargetResponse';
+import type { DatasetView } from '@/__generated__/schemas/DatasetView';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
 import type { ListDatasetsResponse } from '@/__generated__/schemas/ListDatasetsResponse';
@@ -53,11 +53,11 @@ export async function datasetsGet(requester: HttpRequester, gamertag?: string): 
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsPost(requester: HttpRequester, payload: CreateDatasetRequest, gamertag?: string): Promise<HttpResponse<Dataset>> {
+export async function datasetsPost(requester: HttpRequester, payload: CreateDatasetRequest, gamertag?: string): Promise<HttpResponse<DatasetView>> {
   let endpoint = "/api/datasets";
   
   // Make the API request
-  return makeApiRequest<Dataset, CreateDatasetRequest>({
+  return makeApiRequest<DatasetView, CreateDatasetRequest>({
     r: requester,
     e: endpoint,
     m: POST,
@@ -77,11 +77,11 @@ export async function datasetsPost(requester: HttpRequester, payload: CreateData
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsGetByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<Dataset>> {
+export async function datasetsGetByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<DatasetView>> {
   let endpoint = "/api/datasets/{datasetId}".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
-  return makeApiRequest<Dataset>({
+  return makeApiRequest<DatasetView>({
     r: requester,
     e: endpoint,
     m: GET,
@@ -101,11 +101,11 @@ export async function datasetsGetByDatasetId(requester: HttpRequester, datasetId
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsPatchByDatasetId(requester: HttpRequester, datasetId: string, payload: UpdateDatasetRequest, gamertag?: string): Promise<HttpResponse<Dataset>> {
+export async function datasetsPatchByDatasetId(requester: HttpRequester, datasetId: string, payload: UpdateDatasetRequest, gamertag?: string): Promise<HttpResponse<DatasetView>> {
   let endpoint = "/api/datasets/{datasetId}".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
-  return makeApiRequest<Dataset, UpdateDatasetRequest>({
+  return makeApiRequest<DatasetView, UpdateDatasetRequest>({
     r: requester,
     e: endpoint,
     m: PATCH,
@@ -172,11 +172,11 @@ export async function datasetsGetTransferTargetByDatasetId(requester: HttpReques
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsPutIdentityByDatasetId(requester: HttpRequester, datasetId: string, payload: SetDatasetIdentityRequest, gamertag?: string): Promise<HttpResponse<Dataset>> {
+export async function datasetsPutIdentityByDatasetId(requester: HttpRequester, datasetId: string, payload: SetDatasetIdentityRequest, gamertag?: string): Promise<HttpResponse<DatasetView>> {
   let endpoint = "/api/datasets/{datasetId}/identity".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
-  return makeApiRequest<Dataset, SetDatasetIdentityRequest>({
+  return makeApiRequest<DatasetView, SetDatasetIdentityRequest>({
     r: requester,
     e: endpoint,
     m: PUT,
@@ -196,11 +196,11 @@ export async function datasetsPutIdentityByDatasetId(requester: HttpRequester, d
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsDeleteIdentityByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<Dataset>> {
+export async function datasetsDeleteIdentityByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<DatasetView>> {
   let endpoint = "/api/datasets/{datasetId}/identity".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
-  return makeApiRequest<Dataset>({
+  return makeApiRequest<DatasetView>({
     r: requester,
     e: endpoint,
     m: DELETE,

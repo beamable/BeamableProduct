@@ -126,7 +126,7 @@ class PushFirebaseService : FirebaseMessagingService() {
             badge = data["badge"]?.toIntOrNull(),
             category = data["category"],
             // Payload-authored action buttons (raw JSON array string). Rendered when the push names no
-            // registered category, so a campaign's own button labels work with no app-side setup.
+            // registered category, so a journey's own button labels work with no app-side setup.
             buttons = data[ActionButtons.KEY_BUTTONS]
         ).let {
             // A 0 id would overwrite itself repeatedly; give data pushes a stable

@@ -104,10 +104,10 @@ public:
     void ClearAuth();
 
     /// Emit a "beam_clicked" funnel event for an offer the player acted on, attributed back to the
-    /// originating campaign. `RequestJson` is the canonical OfferTrackRequest:
-    /// {"campaignId":"","nodeId":"","gamerTag":"","accountId":"","cidPid":"","deeplink":"","offer":{...}}.
+    /// originating journey. `RequestJson` is the canonical OfferTrackRequest:
+    /// {"journeyId":"","nodeId":"","gamerTag":"","accountId":"","cidPid":"","deeplink":"","offer":{...}}.
     /// There is deliberately no conversion counterpart: the platform concludes a conversion when
-    /// the player meets a campaign objective, and ignores any a device reports.
+    /// the player meets a journey objective, and ignores any a device reports.
     UFUNCTION(BlueprintCallable, Category = "Notifications")
     void TrackOfferClicked(const FString& RequestJson);
 

@@ -56,7 +56,7 @@ PORTAL_URL="${PORTAL_URL:-http://localhost:4950}"  # portal UI (Vite dev server)
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:5000}"
 
 # What to run. Space-separated beam ids.
-SERVICES=(${SERVICES:-CampaignService})
+SERVICES=(${SERVICES:-PushMessageRailService})
 EXTENSIONS=(${EXTENSIONS:-sample})
 
 # Freshly-built local CLI (net10.0). Built by this script unless --no-build.

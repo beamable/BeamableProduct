@@ -38,10 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beam local run <stack>:remote-ms` sets up a shared AWS tunnel on macOS and Linux. Microservices deployed to Fargate with `beam deploy release` can call back to the stack. Their logs reach the local portal. Requires AWS access and BeamableAPI's `remote-ms.json`. Use `--dry-run` to check prerequisites. Override defaults with `remoteMsRoleArn`, `remoteMsSettingsParameter`, and `remoteMsName`.
 - `beam portal --console` opens the new Portal signed in as the CLI user. Use `--portal-url` to target another deployment.
 - Implement `IMessageRailFederation<T>` for push, email, or in-game campaign delivery and user registration. The contract supports per-player results, provider batch limits via `maxBatchSize`, and retriable rejections via `OverCapacityStatus`.
-- `MailMessage.metadata` and the generated mail models carry campaign attribution (`beam_outreach` and `trackId`). Ordinary mail leaves it null.
-- `AbsMailApi` reports `beam_opened` when campaign mail is marked read, using `outreachId` and including `trackId` when present. Tracking failures leave the read state intact.
+- `MailMessage.metadata` and the generated mail models carry journey attribution (`beam_outreach` and `trackId`). Ordinary mail leaves it null.
+- `AbsMailApi` reports `beam_opened` when journey mail is marked read, using `outreachId` and including `trackId` when present. Tracking failures leave the read state intact.
 - In `MessageRailSendResponse.params`, use `MessageRailContract.DeliveryModeKey` with `DeliveryDurable` to record `Delivered` alongside `Sent` for messages that need no separate receipt.
-- Campaign publishing uses `IFederatedMessageRail<T>.CheckMessageRailConfig()` to catch missing or invalid provider configuration. An unreadable configuration returns `UNKNOWN` and allows publishing.
+- Journey publishing uses `IFederatedMessageRail<T>.CheckMessageRailConfig()` to catch missing or invalid provider configuration. An unreadable configuration returns `UNKNOWN` and allows publishing.
 - `beam local logs --forward` sends OpenTelemetry severity so Loki can classify lines without a level keyword.
 - `beam project run` binds generated zone Portal extension clients to `BeamZoneSdk`, matching `generate-portal-extension-clients`.
 

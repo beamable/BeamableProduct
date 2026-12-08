@@ -3,11 +3,19 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
+import type { SourceArchiveSize } from './SourceArchiveSize';
+
 export type BundleRelease = { 
   bundleName?: string; 
   checksum?: string; 
-  comment?: string | null; 
+  compatibleSince?: Record<string, bigint | string>; 
+  images?: Record<string, string>; 
+  irreversibleDataChange?: boolean; 
   publishedAt?: Date; 
-  publishedByAccountId?: bigint | string | null; 
+  publishedBy?: string | null; 
+  sourceArchives?: Record<string, SourceArchiveSize>; 
   version?: bigint | string; 
+  yanked?: boolean; 
+  yankedAt?: Date | null; 
+  yankedBy?: string | null; 
 };

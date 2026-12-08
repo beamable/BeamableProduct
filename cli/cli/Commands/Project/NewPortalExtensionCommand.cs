@@ -67,7 +67,7 @@ public class NewPortalExtensionCommand : AppCommand<NewPortalExtensionCommandArg
 		AddOption(new Option<string[]>(
 				aliases: new string[] { "--site" },
 				getDefaultValue: Array.Empty<string>,
-				description: "The id of a site to mount into (repeat for several), e.g. --site campaign-offer. The mount shows in every instance of the site. Omit for page extensions (they mount into extension-page). Run 'portal extension list-extension-options' to see the sites"),
+				description: "The id of a site to mount into (repeat for several), e.g. --site journey-offer. The mount shows in every instance of the site. Omit for page extensions (they mount into extension-page). Run 'portal extension list-extension-options' to see the sites"),
 			binder: (args, i) => args.sites = i);
 
 		AddOption(new Option<string>(

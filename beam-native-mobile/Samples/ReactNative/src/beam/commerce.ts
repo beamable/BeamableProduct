@@ -1,7 +1,7 @@
 /**
  * App-specific bindings for **buying a virtual offer**.
  *
- * A campaign offer is a storefront listing, and a virtual listing is bought with soft currency
+ * A journey offer is a storefront listing, and a virtual listing is bought with soft currency
  * through the platform's commerce service:
  *
  * ```
@@ -39,7 +39,7 @@ function requireBeam() {
  * The id commerce knows a listing by: `"{listingSymbol}:{storeSymbol}"`.
  *
  * The platform splits on `:` and treats the store half as optional — omitting it searches every
- * store — so it is only appended when the campaign offer actually carries one.
+ * store — so it is only appended when the journey offer actually carries one.
  */
 export function purchaseIdFor(listingSymbol: string, storeSymbol?: string | null): string {
   return storeSymbol ? `${listingSymbol}:${storeSymbol}` : listingSymbol;
@@ -48,7 +48,7 @@ export function purchaseIdFor(listingSymbol: string, storeSymbol?: string | null
 /**
  * Buys a listing directly, spending the player's currency.
  *
- * **Not used by the offer path, deliberately.** Claiming a campaign offer IS its purchase — the
+ * **Not used by the offer path, deliberately.** Claiming a journey offer IS its purchase — the
  * provider spends on the player's behalf — so calling this before a claim would charge them twice.
  * This stays as the plain direct-commerce binding, for a storefront screen that has no grant behind
  * it.

@@ -126,6 +126,17 @@ public class PortalExtensionObserver
 
 	public string MetadataPath => Path.Combine(AppFilesPath, "assets", "metadata.json");
 
+	/// <summary>The error of the most recent build, or null when it succeeded (or none ran yet).</summary>
+	public string LatestBuildError
+	{
+		get
+		{
+			if (_buildHistory == null || _buildHistory.Count == 0) return null;
+			var latest = _buildHistory.GetFirst();
+			return latest.IsError ? latest.ErrorMessage : null;
+		}
+	}
+
 	public List<string> FileExtensions = new List<string>();
 
 	public void CancelDiscovery()
