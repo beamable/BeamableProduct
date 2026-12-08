@@ -46,8 +46,11 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-latest
     # Values from the build reach the shell only through env, never through ${{ }} in a script.
+    # VERSION is the dotted release version (UPM packages, env-default.json, the CLI's --version output).
+    # PACKAGE_VERSION is the NuGet package version, whose suffix uses dashes (installing and downloading packages).
     env:
       VERSION: ${{ needs.nuget.outputs.version }}
+      PACKAGE_VERSION: ${{ needs.nuget.outputs.packageVersion }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -111,7 +114,7 @@ jobs:
             </packageSources>
           </configuration>
           EOF
-          dotnet tool install --global Beamable.Tools --version "$VERSION" --configfile "$RUNNER_TEMP/release-nuget.config"
+          dotnet tool install --global Beamable.Tools --version "$PACKAGE_VERSION" --configfile "$RUNNER_TEMP/release-nuget.config"
           INSTALLED=$(beam --version | tail -n 1)
           echo "Installed CLI: $INSTALLED"
           if [[ "$INSTALLED" != "$VERSION"* ]]; then
@@ -125,7 +128,7 @@ jobs:
           ENVIRONMENT: ${{ needs.nuget.outputs.buildEnv }}
 
       - name: Apply Nuget Version
-        run: jq --arg nextVersion "$VERSION" '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
+        run: jq --arg nextVersion "$PACKAGE_VERSION" '.nugetPackageVersion = $nextVersion' ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json > localtmpfile && mv localtmpfile ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
 
       - name: Review Unity version-default file
         run: |
@@ -144,7 +147,7 @@ jobs:
 
       - name: Skip Nuget Code Copy (dry run)
         if: ${{ inputs.dryRun }}
-        run: echo "::notice::Dry run - skipped 'Copy Nuget Code Over', because version $VERSION is not on nuget.org."
+        run: echo "::notice::Dry run - skipped 'Copy Nuget Code Over', because package version $PACKAGE_VERSION (release $VERSION) is not on nuget.org."
 
       - name: Prepare Unity Samples
         run: sh ./../../../build/bin/prepare-samples.sh

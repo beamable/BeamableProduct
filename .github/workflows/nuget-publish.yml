@@ -59,8 +59,11 @@ on:
         description: The resolved commit SHA that was built.
         value: ${{ jobs.resolve.outputs.sha }}
       version:
-        description: The package version.
+        description: The release version from beam version construct, for example 0.0.0-PREVIEW.NIGHTLY-202612080000. Used for tags, UPM packages and the CLI's informational version.
         value: ${{ jobs.build.outputs.VERSION }}
+      packageVersion:
+        description: The NuGet package version, with dots in the suffix changed to dashes, for example 0.0.0-PREVIEW-NIGHTLY-202612080000. Use it to install or download the packages.
+        value: ${{ jobs.build.outputs.PACKAGE_VERSION }}
       buildEnv:
         description: dev, staging or prod.
         value: ${{ jobs.build.outputs.BUILD_ENV }}
@@ -170,6 +173,7 @@ jobs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
       VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+      PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
       BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
       DOTNET_VERSIONS: ${{ steps.toolchain.outputs.dotnet }}
       NODE_VERSION: ${{ steps.toolchain.outputs.node }}
@@ -401,9 +405,15 @@ jobs:
           VERSION=$(jq -r '.data.versionString // empty' version.txt)
           VERSION_PREFIX=$(jq -r '.data.versionPrefix // empty' version.txt)
           VERSION_SUFFIX=$(jq -r '.data.versionSuffix // empty' version.txt)
+          # Packages are versioned with the suffix's dots changed to dashes (as build/bin/release-nuget.sh did),
+          # so 0.0.0-PREVIEW.NIGHTLY-<ts> is packed as 0.0.0-PREVIEW-NIGHTLY-<ts>. Pack, install and download
+          # all use PACKAGE_VERSION; VERSION stays dotted for tags, UPM and the informational version.
+          PACKAGE_SUFFIX=$(echo "$VERSION_SUFFIX" | tr . -)
+          PACKAGE_VERSION="$VERSION_PREFIX${PACKAGE_SUFFIX:+-$PACKAGE_SUFFIX}"
           if ! [[ "$VERSION_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || ! [[ "$VERSION_SUFFIX" =~ ^[0-9A-Za-z.-]*$ ]] \
             || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+            || ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] \
             || ! [[ "$BUILD_ENV" =~ ^(dev|staging|prod)$ ]]; then
             echo "::error::beam version construct returned an unexpected version. See version.txt."
             cat version.txt
@@ -412,6 +422,8 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           echo "VERSION_PREFIX=$VERSION_PREFIX" >> "$GITHUB_OUTPUT"
           echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_SUFFIX=$PACKAGE_SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
           echo "BUILD_ENV=$BUILD_ENV" >> "$GITHUB_OUTPUT"
 
       - name: review version
@@ -419,11 +431,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.VERSION }}
           VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
           VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
           BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
         run: |
           echo "version=$VERSION"
           echo "version prefix=$VERSION_PREFIX"
           echo "version suffix=$VERSION_SUFFIX"
+          echo "package version=$PACKAGE_VERSION"
           echo "build-env=$BUILD_ENV"
 
       # The collector is built and compressed here (also on dry runs, to validate it), but uploaded to AWS only
@@ -451,13 +465,13 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
           VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
-          VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+          PACKAGE_SUFFIX: ${{ steps.version.outputs.PACKAGE_SUFFIX }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
         run: |
           set -euo pipefail
-          SUFFIX=$(echo "$VERSION_SUFFIX" | tr . -)
           PACK_ARGS=(--configuration Release "/p:VersionPrefix=$VERSION_PREFIX" "/p:InformationalVersion=$VERSION")
-          if [ -n "$SUFFIX" ]; then
-            PACK_ARGS+=("--version-suffix=$SUFFIX")
+          if [ -n "$PACKAGE_SUFFIX" ]; then
+            PACK_ARGS+=("--version-suffix=$PACKAGE_SUFFIX")
           fi
           dotnet pack ./build/LocalBuild/LocalBuild.sln --output ./build-output "${PACK_ARGS[@]}"
           shopt -s nullglob
@@ -467,6 +481,10 @@ jobs:
             exit 1
           fi
           ls -l "${PACKAGES[@]}"
+          if ! [ -f "./build-output/Beamable.Tools.$PACKAGE_VERSION.nupkg" ]; then
+            echo "::error::Expected Beamable.Tools.$PACKAGE_VERSION.nupkg, which later jobs install."
+            exit 1
+          fi
 
       - name: Upload Nuget Packages
         uses: actions/upload-artifact@v6

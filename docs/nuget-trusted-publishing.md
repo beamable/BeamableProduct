@@ -28,6 +28,12 @@ NuGet and AWS are used only when a new version is actually published. Merging a 
 
 Every value that comes from the dispatch inputs or from the built commit, such as the `commit` input, the ref, and the version, reaches shell scripts only through environment variables, never through `${{ }}` inside a script. The `build` job also rejects any version string that isn't a plain semantic version, so later jobs only receive safe values.
 
+**Two spellings of the version.** `beam version construct` returns a dotted suffix, for example `0.0.0-PREVIEW.NIGHTLY-202612080000`. Packages are packed with the suffix's dots changed to dashes, `0.0.0-PREVIEW-NIGHTLY-202612080000`, as nuget.org versions always have been. `nuget-publish.yml` outputs both:
+- `version` (dotted) is used for the `cli-<version>` release tag, the UPM package versions, `env-default.json`, and the CLI's `--version` output.
+- `packageVersion` (dashed) is used for anything that installs or downloads a package: `dotnet tool install` in the `unity` job, and `nugetPackageVersion` in Unity's `versions-default.json`.
+
+For a production release without a suffix, the two are the same.
+
 Do the setup steps in order. Until step 5, the old key still exists, so reverting the workflow change brings back API-key publishing.
 
 ## 1. Create the trusted publishing policy (nuget.org admin)
@@ -104,8 +110,8 @@ The NuGet login is first exercised by the first real release in item 3 below. If
 5. Run **Release Custom SDK and CLI** with `dryRun=true`. Check that:
    - `build` uploads both `nuget-packages` and `unity-packages`;
    - `build` installs Go, because `setup.sh` needs Go 1.24 whenever the tree has `otel-collector/`;
-   - in `unity`, **Restore Unity Packages from the build** reports Commands bindings, and **Install CLI** installs the version that was built, from the run's own packages only, not `0.0.123`;
-   - **Review Unity SDK Files** shows that version in `env-default.json` and in both `package.json` files.
+   - in `unity`, **Restore Unity Packages from the build** reports Commands bindings, and **Install CLI** installs the package version that was built (dashed suffix), from the run's own packages only, not `0.0.123`;
+   - **Review Unity SDK Files** shows the dotted version in `env-default.json` and in both `package.json` files, and **Review Unity version-default file** shows the dashed package version in `nugetPackageVersion`.
 
    Then run it with `dryRun=false` from `main`. Check the same NuGet steps, and check that the `unity` job publishes the UPM packages.
 
