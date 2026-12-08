@@ -2,9 +2,7 @@
 #define BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
 #endif
 
-using Beamable.Common;
 using Beamable.Common.Pooling;
-using Beamable.Common.Spew;
 using Beamable.Serialization.SmallerJSON;
 using System;
 using System.Collections;
@@ -52,7 +50,7 @@ namespace Beamable.Serialization
 			public bool isLoading { get { return !isSaving; } }
 			public bool HasKey(string key) { return curDict.ContainsKey(key); }
 			public object GetValue(string key) { return curDict[key]; }
-			public void SetValue(string key, object value) { BeamableLogger.LogError("Set value called on load"); }
+			public void SetValue(string key, object value) { JsonLog.Error("Set value called on load"); }
 
 			public ListMode Mode { get { return mode; } }
 
@@ -440,7 +438,7 @@ namespace Beamable.Serialization
 						return true;
 					}
 
-					BeamableLogger.LogWarning("DateTime could not deserialize: " + tmp + "  " + string.Join(",", formats) + "\n" + new StackTrace());
+					JsonLog.Warning("DateTime could not deserialize: " + tmp + "  " + string.Join(",", formats) + "\n" + new StackTrace());
 					return false;
 				}
 				return false;
@@ -623,7 +621,7 @@ namespace Beamable.Serialization
 			{
 				if (value == null)
 				{
-					BeamableLogger.LogError("Cannot deserialize into null value when type doesn't conform to new()");
+					JsonLog.Error("Cannot deserialize into null value when type doesn't conform to new()");
 					return false;
 				}
 				return InternalSerialize<T>(key, ref value);
@@ -640,7 +638,7 @@ namespace Beamable.Serialization
 				var list = entry as T;
 				if (list == null && entry != null)
 				{
-					BeamableLogger.LogError(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
 				}
 				return list;
 			}
@@ -971,7 +969,7 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					BeamableLogger.LogError(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
 					return false;
 				}
 			}
@@ -998,7 +996,7 @@ namespace Beamable.Serialization
 							}
 							else
 							{
-								NetMsgLogger.LogFormat("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+								JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
 								return false;
 							}
 						}
@@ -1006,7 +1004,7 @@ namespace Beamable.Serialization
 
 					if (JsonSerializable.IsPartial(d))
 					{
-						NetMsgLogger.LogFormat("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+						JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
 						return false;
 					}
 
@@ -1045,7 +1043,7 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					BeamableLogger.LogErrorFormat("List derserialization error, type {0} != type {1}", elemType, data.GetType());
+					JsonLog.Error(string.Format("List derserialization error, type {0} != type {1}", elemType, data.GetType()));
 					return false;
 				}
 			}
@@ -1081,7 +1079,7 @@ namespace Beamable.Serialization
 				}
 				catch (MissingMethodException)
 				{
-					BeamableLogger.LogErrorFormat("Derserialization error, type {0} has no empty constructor.", type);
+					JsonLog.Error(string.Format("Derserialization error, type {0} has no empty constructor.", type));
 					return null;
 				}
 			}

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        This project produces nothing that ships. It exists to fail the build.
+
+        In Unity, the files under Beamable.SmallerJSON/Streams are not compiled into the
+        Beamable.SmallerJSON assembly. They are compiled into the Common assembly
+        (Unity.Beamable.Runtime.Common), which only references Beamable.SmallerJSON. So they can use
+        the public API of the files under Runtime, and nothing else.
+
+        The dotnet build of the package cannot see that rule, because there everything is one
+        assembly. This project compiles the Streams files the way Unity does: on their own, in C# 8,
+        against the built library. An internal member of the library used from Streams is a compile
+        error here, long before it would be one in Unity.
+    -->
+    <PropertyGroup>
+        <IsPackable>false</IsPackable>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion>8</LangVersion>
+        <AssemblyName>Beamable.SmallerJSON.UnityLayoutCheck</AssemblyName>
+        <DefineConstants>$(DefineConstants);BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES</DefineConstants>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <!-- every type compiled here also exists in the referenced library. That is the point. -->
+        <NoWarn>$(NoWarn);CS0436;1591</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="../Beamable.SmallerJSON/Streams/**/*.cs" LinkBase="Streams" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj">
+            <SetTargetFramework>TargetFramework=netstandard2.0</SetTargetFramework>
+        </ProjectReference>
+        <ProjectReference Include="..\..\microservice\unityEngineStubs\unityenginestubs.csproj" />
+    </ItemGroup>
+
+</Project>

@@ -129,6 +129,10 @@ jobs:
       - name: Test (netstandard2.0 build of the library)
         # this is the build Unity and Beamable.Common use. The test project is built again against it.
         run: dotnet test --configuration Release smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+      - name: Check the Unity layout
+        # in Unity the files under Streams are compiled into the Common assembly, so they may only
+        # use the public API of the rest of the library. This project compiles them that way.
+        run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
       - name: Build benchmarks
         # the benchmarks are not run here; this only keeps them compiling.
         run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.Benchmarks

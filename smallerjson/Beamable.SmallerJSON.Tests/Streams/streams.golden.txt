@@ -1,0 +1,1261 @@
+### bool true / ToJson
+{"v":true}  returned=True
+### bool true / Serialize
+Dictionary<String,Object>{"v":true}  returned=True
+### bool true / ToSmallerJson
+{"v":true}
+### bool true / load
+true  returned=True
+### bool false / ToJson
+{"v":false}  returned=True
+### bool false / Serialize
+Dictionary<String,Object>{"v":false}  returned=True
+### bool false / ToSmallerJson
+{"v":false}
+### bool false / load
+false  returned=True
+### bool? null / ToJson
+{"v":null}  returned=True
+### bool? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### bool? null / ToSmallerJson
+{"v":null}
+### bool? null / load
+null  returned=True
+### bool? true / ToJson
+{"v":true}  returned=True
+### bool? true / Serialize
+Dictionary<String,Object>{"v":true}  returned=True
+### bool? true / ToSmallerJson
+{"v":true}
+### bool? true / load
+true  returned=True
+### int zero / ToJson
+{"v":0}  returned=True
+### int zero / Serialize
+Dictionary<String,Object>{"v":Int32(0)}  returned=True
+### int zero / ToSmallerJson
+{"v":0}
+### int zero / load
+Int32(0)  returned=True
+### int negative / ToJson
+{"v":-5}  returned=True
+### int negative / Serialize
+Dictionary<String,Object>{"v":Int32(-5)}  returned=True
+### int negative / ToSmallerJson
+{"v":-5}
+### int negative / load
+Int32(-5)  returned=True
+### int max / ToJson
+{"v":2147483647}  returned=True
+### int max / Serialize
+Dictionary<String,Object>{"v":Int32(2147483647)}  returned=True
+### int max / ToSmallerJson
+{"v":2147483647}
+### int max / load
+Int32(2147483647)  returned=True
+### int min / ToJson
+{"v":-2147483648}  returned=True
+### int min / Serialize
+Dictionary<String,Object>{"v":Int32(-2147483648)}  returned=True
+### int min / ToSmallerJson
+{"v":-2147483648}
+### int min / load
+Int32(-2147483648)  returned=True
+### int? null / ToJson
+{"v":null}  returned=True
+### int? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### int? null / ToSmallerJson
+{"v":null}
+### int? null / load
+null  returned=True
+### int? value / ToJson
+{"v":7}  returned=True
+### int? value / Serialize
+Dictionary<String,Object>{"v":Int32(7)}  returned=True
+### int? value / ToSmallerJson
+{"v":7}
+### int? value / load
+Int32(7)  returned=True
+### long max / ToJson
+{"v":9223372036854775807}  returned=True
+### long max / Serialize
+Dictionary<String,Object>{"v":Int64(9223372036854775807)}  returned=True
+### long max / ToSmallerJson
+{"v":9223372036854775807}
+### long max / load
+Int64(9223372036854775807)  returned=True
+### long min / ToJson
+{"v":-9223372036854775808}  returned=True
+### long min / Serialize
+Dictionary<String,Object>{"v":Int64(-9223372036854775808)}  returned=True
+### long min / ToSmallerJson
+{"v":-9223372036854775808}
+### long min / load
+Int64(-9223372036854775808)  returned=True
+### long? null / ToJson
+{"v":null}  returned=True
+### long? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### long? null / ToSmallerJson
+{"v":null}
+### long? null / load
+null  returned=True
+### long? value / ToJson
+{"v":-7}  returned=True
+### long? value / Serialize
+Dictionary<String,Object>{"v":Int64(-7)}  returned=True
+### long? value / ToSmallerJson
+{"v":-7}
+### long? value / load
+Int64(-7)  returned=True
+### ulong small / ToJson
+{"v":12}  returned=True
+### ulong small / Serialize
+Dictionary<String,Object>{"v":UInt64(12)}  returned=True
+### ulong small / ToSmallerJson
+{"v":12}
+### ulong small / load
+UInt64(12)  returned=True
+### ulong above long max / ToJson
+{"v":9223372036854775808}  returned=True
+### ulong above long max / Serialize
+Dictionary<String,Object>{"v":UInt64(9223372036854775808)}  returned=True
+### ulong above long max / ToSmallerJson
+{"v":9223372036854775808}
+### ulong above long max / load
+UInt64(9223372036854775808)  returned=True
+### ulong max / ToJson
+{"v":18446744073709551615}  returned=True
+### ulong max / Serialize
+Dictionary<String,Object>{"v":UInt64(18446744073709551615)}  returned=True
+### ulong max / ToSmallerJson
+{"v":18446744073709551615}
+### ulong max / load
+THROWS OverflowException
+### ulong? null / ToJson
+{"v":null}  returned=True
+### ulong? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### ulong? null / ToSmallerJson
+{"v":null}
+### ulong? null / load
+null  returned=True
+### ulong? value / ToJson
+{"v":7}  returned=True
+### ulong? value / Serialize
+Dictionary<String,Object>{"v":UInt64(7)}  returned=True
+### ulong? value / ToSmallerJson
+{"v":7}
+### ulong? value / load
+UInt64(7)  returned=True
+### float whole / ToJson
+{"v":2}  returned=True
+### float whole / Serialize
+Dictionary<String,Object>{"v":float(2)}  returned=True
+### float whole / ToSmallerJson
+{"v":2}
+### float whole / load
+float(2)  returned=True
+### float fraction / ToJson
+{"v":1.5}  returned=True
+### float fraction / Serialize
+Dictionary<String,Object>{"v":float(1.5)}  returned=True
+### float fraction / ToSmallerJson
+{"v":1.5}
+### float fraction / load
+float(1.5)  returned=True
+### float tenth / ToJson
+{"v":0.1}  returned=True
+### float tenth / Serialize
+Dictionary<String,Object>{"v":float(0.1)}  returned=True
+### float tenth / ToSmallerJson
+{"v":0.1}
+### float tenth / load
+float(0.1)  returned=True
+### float max / ToJson
+{"v":3.4028235E+38}  returned=True
+### float max / Serialize
+Dictionary<String,Object>{"v":float(3.4028235E+38)}  returned=True
+### float max / ToSmallerJson
+{"v":3.4028235E+38}
+### float max / load
+float(3.4028235E+38)  returned=True
+### float NaN / ToJson
+{"v":NaN}  returned=True
+### float NaN / Serialize
+Dictionary<String,Object>{"v":float(NaN)}  returned=True
+### float NaN / ToSmallerJson
+{"v":NaN}
+### float NaN / load
+the JSON that was written does not parse
+### float infinity / ToJson
+{"v":Infinity}  returned=True
+### float infinity / Serialize
+Dictionary<String,Object>{"v":float(Infinity)}  returned=True
+### float infinity / ToSmallerJson
+{"v":Infinity}
+### float infinity / load
+the JSON that was written does not parse
+### float? null / ToJson
+{"v":null}  returned=True
+### float? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### float? null / ToSmallerJson
+{"v":null}
+### float? null / load
+null  returned=True
+### float? value / ToJson
+{"v":-0.25}  returned=True
+### float? value / Serialize
+Dictionary<String,Object>{"v":float(-0.25)}  returned=True
+### float? value / ToSmallerJson
+{"v":-0.25}
+### float? value / load
+float(-0.25)  returned=True
+### double whole / ToJson
+{"v":2}  returned=True
+### double whole / Serialize
+Dictionary<String,Object>{"v":double(2)}  returned=True
+### double whole / ToSmallerJson
+{"v":2}
+### double whole / load
+double(2)  returned=True
+### double tenth / ToJson
+{"v":0.1}  returned=True
+### double tenth / Serialize
+Dictionary<String,Object>{"v":double(0.1)}  returned=True
+### double tenth / ToSmallerJson
+{"v":0.1}
+### double tenth / load
+double(0.1)  returned=True
+### double large / ToJson
+{"v":1E+300}  returned=True
+### double large / Serialize
+Dictionary<String,Object>{"v":double(1E+300)}  returned=True
+### double large / ToSmallerJson
+{"v":1E+300}
+### double large / load
+double(1E+300)  returned=True
+### double small / ToJson
+{"v":1E-300}  returned=True
+### double small / Serialize
+Dictionary<String,Object>{"v":double(1E-300)}  returned=True
+### double small / ToSmallerJson
+{"v":1E-300}
+### double small / load
+double(1E-300)  returned=True
+### double NaN / ToJson
+{"v":NaN}  returned=True
+### double NaN / Serialize
+Dictionary<String,Object>{"v":double(NaN)}  returned=True
+### double NaN / ToSmallerJson
+THROWS CannotSerializeException
+### double NaN / load
+the JSON that was written does not parse
+### double negative infinity / ToJson
+{"v":-Infinity}  returned=True
+### double negative infinity / Serialize
+Dictionary<String,Object>{"v":double(-Infinity)}  returned=True
+### double negative infinity / ToSmallerJson
+THROWS CannotSerializeException
+### double negative infinity / load
+the JSON that was written does not parse
+### double? null / ToJson
+{"v":null}  returned=True
+### double? null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### double? null / ToSmallerJson
+{"v":null}
+### double? null / load
+null  returned=True
+### double? value / ToJson
+{"v":3.25}  returned=True
+### double? value / Serialize
+Dictionary<String,Object>{"v":double(3.25)}  returned=True
+### double? value / ToSmallerJson
+{"v":3.25}
+### double? value / load
+double(3.25)  returned=True
+### string null / ToJson
+{"v":null}  returned=True
+### string null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### string null / ToSmallerJson
+{"v":null}
+### string null / load
+null  returned=True
+### string empty / ToJson
+{"v":""}  returned=True
+### string empty / Serialize
+Dictionary<String,Object>{"v":""}  returned=True
+### string empty / ToSmallerJson
+{"v":""}
+### string empty / load
+""  returned=True
+### string plain / ToJson
+{"v":"hello world"}  returned=True
+### string plain / Serialize
+Dictionary<String,Object>{"v":"hello world"}  returned=True
+### string plain / ToSmallerJson
+{"v":"hello world"}
+### string plain / load
+"hello world"  returned=True
+### string quote and backslash / ToJson
+{"v":"say \"hi\" \\ there"}  returned=True
+### string quote and backslash / Serialize
+Dictionary<String,Object>{"v":"say \"hi\" \\ there"}  returned=True
+### string quote and backslash / ToSmallerJson
+{"v":"say \"hi\" \\ there"}
+### string quote and backslash / load
+"say \"hi\" \\ there"  returned=True
+### string line breaks and tab / ToJson
+{"v":"a\nb\rc\td"}  returned=True
+### string line breaks and tab / Serialize
+Dictionary<String,Object>{"v":"a\u000ab\u000dc\u0009d"}  returned=True
+### string line breaks and tab / ToSmallerJson
+{"v":"a\nb\rc\td"}
+### string line breaks and tab / load
+"a\u000ab\u000dc\u0009d"  returned=True
+### string backspace and form feed / ToJson
+{"v":"a\bb\fc"}  returned=True
+### string backspace and form feed / Serialize
+Dictionary<String,Object>{"v":"a\u0008b\u000cc"}  returned=True
+### string backspace and form feed / ToSmallerJson
+{"v":"a\bb\fc"}
+### string backspace and form feed / load
+"a\u0008b\u000cc"  returned=True
+### string control characters / ToJson
+{"v":"a<U+0001>b<U+001F>c"}  returned=True
+### string control characters / Serialize
+Dictionary<String,Object>{"v":"a\u0001b\u001fc"}  returned=True
+### string control characters / ToSmallerJson
+{"v":"a\u0001b\u001fc"}
+### string control characters / load
+"a\u0001b\u001fc"  returned=True
+### string slash / ToJson
+{"v":"a/b"}  returned=True
+### string slash / Serialize
+Dictionary<String,Object>{"v":"a/b"}  returned=True
+### string slash / ToSmallerJson
+{"v":"a/b"}
+### string slash / load
+"a/b"  returned=True
+### string non ascii / ToJson
+{"v":"caf<U+00E9> <U+4E2D><U+6587>"}  returned=True
+### string non ascii / Serialize
+Dictionary<String,Object>{"v":"caf\u00e9 \u4e2d\u6587"}  returned=True
+### string non ascii / ToSmallerJson
+{"v":"caf\u00e9 \u4e2d\u6587"}
+### string non ascii / load
+"caf\u00e9 \u4e2d\u6587"  returned=True
+### string emoji / ToJson
+{"v":"x<U+D83D><U+DE00>y"}  returned=True
+### string emoji / Serialize
+Dictionary<String,Object>{"v":"x\ud83d\ude00y"}  returned=True
+### string emoji / ToSmallerJson
+{"v":"x\ud83d\ude00y"}
+### string emoji / load
+"x\ud83d\ude00y"  returned=True
+### string that looks like json / ToJson
+{"v":"{\"a\":[1,2]}"}  returned=True
+### string that looks like json / Serialize
+Dictionary<String,Object>{"v":"{\"a\":[1,2]}"}  returned=True
+### string that looks like json / ToSmallerJson
+{"v":"{\"a\":[1,2]}"}
+### string that looks like json / load
+"{\"a\":[1,2]}"  returned=True
+### StringBuilder null / ToJson
+{"v":null}  returned=True
+### StringBuilder null / Serialize
+THROWS NullReferenceException
+### StringBuilder null / ToSmallerJson
+THROWS NullReferenceException
+### StringBuilder null / load
+null  returned=True
+### StringBuilder text / ToJson
+{"v":"built \"text\""}  returned=True
+### StringBuilder text / Serialize
+Dictionary<String,Object>{"v":"built \"text\""}  returned=True
+### StringBuilder text / ToSmallerJson
+{"v":"built \"text\""}
+### StringBuilder text / load
+THROWS NullReferenceException
+### StringBuilder into existing / ToJson
+{"v":"new"}  returned=True
+### StringBuilder into existing / Serialize
+Dictionary<String,Object>{"v":"new"}  returned=True
+### StringBuilder into existing / ToSmallerJson
+{"v":"new"}
+### StringBuilder into existing / load
+StringBuilder("oldnew")  returned=True
+### Guid empty / ToJson
+{"v":"00000000-0000-0000-0000-000000000000"}  returned=True
+### Guid empty / Serialize
+Dictionary<String,Object>{"v":Guid(00000000-0000-0000-0000-000000000000)}  returned=True
+### Guid empty / ToSmallerJson
+{"v":{"_a":0,"_b":0,"_c":0,"_d":0,"_e":0,"_f":0,"_g":0,"_h":0,"_i":0,"_j":0,"_k":0}}
+### Guid empty / load
+Guid(00000000-0000-0000-0000-000000000000)  returned=True
+### Guid value / ToJson
+{"v":"0f8fad5b-d9cb-469f-a165-70867728950e"}  returned=True
+### Guid value / Serialize
+Dictionary<String,Object>{"v":Guid(0f8fad5b-d9cb-469f-a165-70867728950e)}  returned=True
+### Guid value / ToSmallerJson
+{"v":{"_a":261074267,"_b":-9781,"_c":18079,"_d":161,"_e":101,"_f":112,"_g":134,"_h":119,"_i":40,"_j":149,"_k":14}}
+### Guid value / load
+Guid(0f8fad5b-d9cb-469f-a165-70867728950e)  returned=True
+### key with space / ToJson
+{"a key":1}  returned=True
+### key with space / Serialize
+Dictionary<String,Object>{"a key":Int32(1)}  returned=True
+### key with space / ToSmallerJson
+{"a key":1}
+### key with space / load
+Int32(1)  returned=True
+### key with quote / ToJson
+{"a"key":1}  returned=True
+### key with quote / Serialize
+Dictionary<String,Object>{"a\"key":Int32(1)}  returned=True
+### key with quote / ToSmallerJson
+{"a\"key":1}
+### key with quote / load
+the JSON that was written does not parse
+### key with backslash / ToJson
+{"a\key":1}  returned=True
+### key with backslash / Serialize
+Dictionary<String,Object>{"a\\key":Int32(1)}  returned=True
+### key with backslash / ToSmallerJson
+{"a\\key":1}
+### key with backslash / load
+Int32(0)  returned=False
+### key non ascii / ToJson
+{"cl<U+00E9>":1}  returned=True
+### key non ascii / Serialize
+Dictionary<String,Object>{"cl\u00e9":Int32(1)}  returned=True
+### key non ascii / ToSmallerJson
+{"cl\u00e9":1}
+### key non ascii / load
+Int32(1)  returned=True
+### key empty / ToJson
+{"":1}  returned=True
+### key empty / Serialize
+Dictionary<String,Object>{"":Int32(1)}  returned=True
+### key empty / ToSmallerJson
+{"":1}
+### key empty / load
+Int32(1)  returned=True
+### DateTime utc / ToJson
+{"v":"2024-02-29T13:45:59.1230000Z"}  returned=True
+### DateTime utc / Serialize
+Dictionary<String,Object>{"v":"2024-02-29T13:45:59.1230000Z"}  returned=True
+### DateTime utc / ToSmallerJson
+{"v":"2024-02-29T13:45:59.1230000Z"}
+### DateTime utc / load
+DateTime(2024-02-29T13:45:59.1230000 utc, kind=Local)  returned=True
+### DateTime unspecified / ToJson
+{"v":"2001-01-02T03:04:05.0000000"}  returned=True
+### DateTime unspecified / Serialize
+Dictionary<String,Object>{"v":"2001-01-02T03:04:05.0000000"}  returned=True
+### DateTime unspecified / ToSmallerJson
+{"v":"2001-01-02T03:04:05.0000000"}
+### DateTime unspecified / load
+DateTime(2001-01-02T03:04:05.0000000 kind=Unspecified)  returned=True
+### DateTime min / ToJson
+{"v":"0001-01-01T00:00:00.0000000"}  returned=True
+### DateTime min / Serialize
+Dictionary<String,Object>{"v":"0001-01-01T00:00:00.0000000"}  returned=True
+### DateTime min / ToSmallerJson
+{"v":"0001-01-01T00:00:00.0000000"}
+### DateTime min / load
+DateTime(0001-01-01T00:00:00.0000000 kind=Unspecified)  returned=True
+### DateTime with format / ToJson
+{"v":"2024-02-29"}  returned=True
+### DateTime with format / Serialize
+Dictionary<String,Object>{"v":"2024-02-29"}  returned=True
+### DateTime with format / ToSmallerJson
+{"v":"2024-02-29"}
+### DateTime with format / load
+DateTime(2024-02-29T00:00:00.0000000 kind=Unspecified)  returned=True
+### DateTime with two formats / ToJson
+{"v":"2024/02/29 13:45"}  returned=True
+### DateTime with two formats / Serialize
+Dictionary<String,Object>{"v":"2024/02/29 13:45"}  returned=True
+### DateTime with two formats / ToSmallerJson
+{"v":"2024/02/29 13:45"}
+### DateTime with two formats / load
+DateTime(2024-02-29T13:45:00.0000000 kind=Unspecified)  returned=True
+### Rect / ToJson
+{"v":[1.5,-2,30,40.25]}  returned=True
+### Rect / Serialize
+Dictionary<String,Object>{"v":Single[][float(1.5),float(-2),float(30),float(40.25)]}  returned=True
+### Rect / ToSmallerJson
+{"v":[1.5,-2,30,40.25]}
+### Rect / load
+Rect(1.5,-2,30,40.25)  returned=True
+### Vector2 / ToJson
+{"v":[1.5,-2]}  returned=True
+### Vector2 / Serialize
+Dictionary<String,Object>{"v":Single[][float(1.5),float(-2)]}  returned=True
+### Vector2 / ToSmallerJson
+{"v":[1.5,-2]}
+### Vector2 / load
+Vector2(1.5,-2)  returned=True
+### Vector3 / ToJson
+{"v":[1.5,-2,0.10000000149011612]}  returned=True
+### Vector3 / Serialize
+Dictionary<String,Object>{"v":Single[][float(1.5),float(-2),float(0.1)]}  returned=True
+### Vector3 / ToSmallerJson
+{"v":[1.5,-2,0.1]}
+### Vector3 / load
+Vector3(1.5,-2,0.1)  returned=True
+### Vector4 / ToJson
+{"v":[1.5,-2,0.10000000149011612,4]}  returned=True
+### Vector4 / Serialize
+Dictionary<String,Object>{"v":Single[][float(1.5),float(-2),float(0.1),float(4)]}  returned=True
+### Vector4 / ToSmallerJson
+{"v":[1.5,-2,0.1,4]}
+### Vector4 / load
+Vector4(1.5,-2,0.1,4)  returned=True
+### Color / ToJson
+{"v":[0.25,0.5,0.75,1]}  returned=True
+### Color / Serialize
+Dictionary<String,Object>{"v":Single[][float(0.25),float(0.5),float(0.75),float(1)]}  returned=True
+### Color / ToSmallerJson
+{"v":[0.25,0.5,0.75,1]}
+### Color / load
+Color(0.25,0.5,0.75,1)  returned=True
+### Quaternion / ToJson
+{"v":[0,0.5,-0.5,1]}  returned=True
+### Quaternion / Serialize
+Dictionary<String,Object>{"v":Single[][float(0),float(0.5),float(-0.5),float(1)]}  returned=True
+### Quaternion / ToSmallerJson
+{"v":[0,0.5,-0.5,1]}
+### Quaternion / load
+Quaternion(0,0.5,-0.5,1)  returned=True
+### Gradient / ToJson
+THROWS NotSupportedException
+### Gradient / Serialize
+Dictionary<String,Object>{"v":List<List<Single>>[List<Single>[float(0),float(1),float(1),float(0.5)],List<Single>[float(0),float(1),float(0),float(0),float(1),float(0),float(0),float(1)]]}  returned=True
+### Gradient / ToSmallerJson
+{"v":[[0,1,1,0.5],[0,1,0,0,1,0,0,1]]}
+### Gradient / load
+nothing to load
+### object / ToJson
+{"v":{"name":"kid","count":3}}  returned=True
+### object / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"name":"kid","count":Int32(3)}}  returned=True
+### object / ToSmallerJson
+{"v":{"name":"kid","count":3}}
+### object / load
+Child("kid",3)  returned=True
+### object null / ToJson
+{"v":null}  returned=True
+### object null / Serialize
+Dictionary<String,Object>{}  returned=False
+### object null / ToSmallerJson
+{}
+### object null / load
+null  returned=True
+### object into existing / ToJson
+{"v":{"name":"kid","count":3}}  returned=True
+### object into existing / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"name":"kid","count":Int32(3)}}  returned=True
+### object into existing / ToSmallerJson
+{"v":{"name":"kid","count":3}}
+### object into existing / load
+Child("kid",3)  returned=True
+### object with objects / ToJson
+{"v":{"title":"top","child":{"name":"only","count":1},"children":[{"name":"a","count":1},{"name":"b","count":2}],"scores":{"x":1,"y":2}}}  returned=True
+### object with objects / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"title":"top","child":Dictionary<String,Object>{"name":"only","count":Int32(1)},"children":List<Dictionary<String,Object>>[Dictionary<String,Object>{"name":"a","count":Int32(1)},Dictionary<String,Object>{"name":"b","count":Int32(2)}],"scores":Dictionary<String,Object>{}}}  returned=True
+### object with objects / ToSmallerJson
+{"v":{"title":"top","child":{"name":"only","count":1},"children":[{"name":"a","count":1},{"name":"b","count":2}],"scores":{}}}
+### object with objects / load
+Parent("top",Child("only",1),List<Child>[Child("a",1),Child("b",2)],Dictionary<String,Int32>{"x":Int32(1),"y":Int32(2)})  returned=True
+### object with nothing set / ToJson
+{"v":{"title":null,"child":null,"children":null,"scores":null}}  returned=True
+### object with nothing set / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"title":null,"scores":null}}  returned=True
+### object with nothing set / ToSmallerJson
+{"v":{"title":null,"scores":null}}
+### object with nothing set / load
+Parent(null,null,null,null)  returned=True
+### inline object / ToJson
+{"v":{"name":"kid","count":3}}  returned=True
+### inline object / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"name":"kid","count":Int32(3)}}  returned=True
+### inline object / ToSmallerJson
+{"v":{"name":"kid","count":3}}
+### inline object / load
+Child("kid",3)  returned=True
+### inline object null / ToJson
+{"v":null}  returned=True
+### inline object null / Serialize
+Dictionary<String,Object>{}  returned=False
+### inline object null / ToSmallerJson
+{}
+### inline object null / load
+null  returned=False
+  LOG error: Cannot deserialize into null value when type doesn't conform to new()
+### list of int / ToJson
+{"v":[1,-2,3]}  returned=True
+### list of int / Serialize
+Dictionary<String,Object>{"v":List<Int32>[Int32(1),Int32(-2),Int32(3)]}  returned=True
+### list of int / ToSmallerJson
+{"v":[1,-2,3]}
+### list of int / load
+List<Int32>[Int32(1),Int32(-2),Int32(3)]  returned=True
+### list of long / ToJson
+{"v":[1,9223372036854775807]}  returned=True
+### list of long / Serialize
+Dictionary<String,Object>{"v":List<Int64>[Int64(1),Int64(9223372036854775807)]}  returned=True
+### list of long / ToSmallerJson
+{"v":[1,9223372036854775807]}
+### list of long / load
+List<Int64>[Int64(1),Int64(9223372036854775807)]  returned=True
+### list of float / ToJson
+{"v":[1,0.5]}  returned=True
+### list of float / Serialize
+Dictionary<String,Object>{"v":List<Single>[float(1),float(0.5)]}  returned=True
+### list of float / ToSmallerJson
+{"v":[1,0.5]}
+### list of float / load
+List<Single>[float(1),float(0.5)]  returned=True
+### list of double / ToJson
+{"v":[1,0.5]}  returned=True
+### list of double / Serialize
+Dictionary<String,Object>{"v":List<Double>[double(1),double(0.5)]}  returned=True
+### list of double / ToSmallerJson
+{"v":[1,0.5]}
+### list of double / load
+List<Double>[double(1),double(0.5)]  returned=True
+### list of bool / ToJson
+{"v":[true,false]}  returned=True
+### list of bool / Serialize
+Dictionary<String,Object>{"v":List<Boolean>[true,false]}  returned=True
+### list of bool / ToSmallerJson
+{"v":[true,false]}
+### list of bool / load
+List<Boolean>[true,false]  returned=True
+### list of string / ToJson
+{"v":["a","b \"quoted\"",null]}  returned=True
+### list of string / Serialize
+Dictionary<String,Object>{"v":List<String>["a","b \"quoted\"",null]}  returned=True
+### list of string / ToSmallerJson
+{"v":["a","b \"quoted\"",null]}
+### list of string / load
+THROWS NullReferenceException
+### list of enum / ToJson
+{"v":[1,2]}  returned=True
+### list of enum / Serialize
+Dictionary<String,Object>{"v":List<Suit>[Suit.Hearts,Suit.Spades]}  returned=True
+### list of enum / ToSmallerJson
+{"v":[1,2]}
+### list of enum / load
+List<Suit>[Suit.Hearts,Suit.Spades]  returned=True
+### list of object / ToJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}  returned=True
+### list of object / Serialize
+Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[Dictionary<String,Object>{"name":"a","count":Int32(1)},Dictionary<String,Object>{"name":"b","count":Int32(2)}]}  returned=True
+### list of object / ToSmallerJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}
+### list of object / load
+List<Child>[Child("a",1),Child("b",2)]  returned=True
+### list of list / ToJson
+{"v":[[1,2],[]]}  returned=True
+### list of list / Serialize
+Dictionary<String,Object>{"v":List<List<Int32>>[List<Int32>[Int32(1),Int32(2)],List<Int32>[]]}  returned=True
+### list of list / ToSmallerJson
+{"v":[[1,2],[]]}
+### list of list / load
+List<List<Int32>>[]  returned=True
+  LOG error: List derserialization error, type System.Collections.Generic.List`1[System.Int32] != type System.Collections.Generic.List`1[System.Object]
+  LOG error: List derserialization error, type System.Collections.Generic.List`1[System.Int32] != type System.Collections.Generic.List`1[System.Object]
+### list empty / ToJson
+{"v":[]}  returned=True
+### list empty / Serialize
+Dictionary<String,Object>{"v":List<Int32>[]}  returned=True
+### list empty / ToSmallerJson
+{"v":[]}
+### list empty / load
+List<Int32>[]  returned=True
+### list null / ToJson
+{"v":null}  returned=True
+### list null / Serialize
+Dictionary<String,Object>{}  returned=False
+### list null / ToSmallerJson
+{}
+### list null / load
+List<Int32>[Int32(9)]  returned=False
+### list into existing / ToJson
+{"v":[1,2]}  returned=True
+### list into existing / Serialize
+Dictionary<String,Object>{"v":List<Int32>[Int32(1),Int32(2)]}  returned=True
+### list into existing / ToSmallerJson
+{"v":[1,2]}
+### list into existing / load
+List<Int32>[Int32(1),Int32(2)]  returned=True
+### known list / ToJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}  returned=True
+### known list / Serialize
+Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[Dictionary<String,Object>{"name":"a","count":Int32(1)},Dictionary<String,Object>{"name":"b","count":Int32(2)}]}  returned=True
+### known list / ToSmallerJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}
+### known list / load
+THROWS NotImplementedException
+### known list empty / ToJson
+{"v":[]}  returned=True
+### known list empty / Serialize
+Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[]}  returned=True
+### known list empty / ToSmallerJson
+{"v":[]}
+### known list empty / load
+THROWS NotImplementedException
+### known list null / ToJson
+{"v":null}  returned=True
+### known list null / Serialize
+Dictionary<String,Object>{}  returned=False
+### known list null / ToSmallerJson
+{}
+### known list null / load
+THROWS NotImplementedException
+### array of int / ToJson
+{"v":[1,-2,3]}  returned=True
+### array of int / Serialize
+Dictionary<String,Object>{"v":Int32[][Int32(1),Int32(-2),Int32(3)]}  returned=True
+### array of int / ToSmallerJson
+{"v":[1,-2,3]}
+### array of int / load
+Int32[][Int32(1),Int32(-2),Int32(3)]  returned=True
+### array of long / ToJson
+{"v":[1,-9223372036854775808]}  returned=True
+### array of long / Serialize
+Dictionary<String,Object>{"v":Int64[][Int64(1),Int64(-9223372036854775808)]}  returned=True
+### array of long / ToSmallerJson
+{"v":[1,-9223372036854775808]}
+### array of long / load
+Int64[][Int64(1),Int64(-9223372036854775808)]  returned=True
+### array of float / ToJson
+{"v":[1,0.5]}  returned=True
+### array of float / Serialize
+Dictionary<String,Object>{"v":Single[][float(1),float(0.5)]}  returned=True
+### array of float / ToSmallerJson
+{"v":[1,0.5]}
+### array of float / load
+Single[][float(1),float(0.5)]  returned=True
+### array of double / ToJson
+{"v":[1,0.5]}  returned=True
+### array of double / Serialize
+Dictionary<String,Object>{"v":Double[][double(1),double(0.5)]}  returned=True
+### array of double / ToSmallerJson
+{"v":[1,0.5]}
+### array of double / load
+Double[][double(1),double(0.5)]  returned=True
+### array of bool / ToJson
+{"v":[true,false]}  returned=True
+### array of bool / Serialize
+Dictionary<String,Object>{"v":Boolean[][true,false]}  returned=True
+### array of bool / ToSmallerJson
+{"v":[true,false]}
+### array of bool / load
+Boolean[][true,false]  returned=True
+### array of string / ToJson
+{"v":["a","b\nc"]}  returned=True
+### array of string / Serialize
+Dictionary<String,Object>{"v":String[]["a","b\u000ac"]}  returned=True
+### array of string / ToSmallerJson
+{"v":["a","b\nc"]}
+### array of string / load
+String[]["a","b\u000ac"]  returned=True
+### array of object / ToJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}  returned=True
+### array of object / Serialize
+Dictionary<String,Object>{"v":List<Dictionary<String,Object>>[Dictionary<String,Object>{"name":"a","count":Int32(1)},Dictionary<String,Object>{"name":"b","count":Int32(2)}]}  returned=True
+### array of object / ToSmallerJson
+{"v":[{"name":"a","count":1},{"name":"b","count":2}]}
+### array of object / load
+Child[][Child("a",1),Child("b",2)]  returned=True
+### array of array / ToJson
+{"v":[[1,2],[]]}  returned=True
+### array of array / Serialize
+Dictionary<String,Object>{"v":Int32[][][Int32[][Int32(1),Int32(2)],Int32[][]]}  returned=True
+### array of array / ToSmallerJson
+{"v":[[1,2],[]]}
+### array of array / load
+Int32[][][null,null]  returned=True
+  LOG error: List derserialization error, type System.Int32[] != type System.Collections.Generic.List`1[System.Object]
+  LOG error: List derserialization error, type System.Int32[] != type System.Collections.Generic.List`1[System.Object]
+### array empty / ToJson
+{"v":[]}  returned=True
+### array empty / Serialize
+Dictionary<String,Object>{"v":Int32[][]}  returned=True
+### array empty / ToSmallerJson
+{"v":[]}
+### array empty / load
+Int32[][]  returned=True
+### array null / ToJson
+{"v":null}  returned=True
+### array null / Serialize
+Dictionary<String,Object>{}  returned=False
+### array null / ToSmallerJson
+{}
+### array null / load
+Int32[][Int32(9)]  returned=False
+### dictionary of int / ToJson
+{"v":{"a":1,"b":-2}}  returned=True
+### dictionary of int / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of int / ToSmallerJson
+{"v":{}}
+### dictionary of int / load
+Dictionary<String,Int32>{"a":Int32(1),"b":Int32(-2)}  returned=True
+### dictionary of long / ToJson
+{"v":{"a":9223372036854775807}}  returned=True
+### dictionary of long / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of long / ToSmallerJson
+{"v":{}}
+### dictionary of long / load
+Dictionary<String,Int64>{"a":Int64(9223372036854775807)}  returned=True
+### dictionary of float / ToJson
+{"v":{"a":0.5}}  returned=True
+### dictionary of float / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of float / ToSmallerJson
+{"v":{}}
+### dictionary of float / load
+Dictionary<String,Single>{"a":float(0.5)}  returned=True
+### dictionary of double / ToJson
+{"v":{"a":0.5}}  returned=True
+### dictionary of double / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of double / ToSmallerJson
+{"v":{}}
+### dictionary of double / load
+Dictionary<String,Double>{"a":double(0.5)}  returned=True
+### dictionary of bool / ToJson
+{"v":{"a":true,"b":false}}  returned=True
+### dictionary of bool / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of bool / ToSmallerJson
+{"v":{}}
+### dictionary of bool / load
+Dictionary<String,Boolean>{"a":true,"b":false}  returned=True
+### dictionary of string / ToJson
+{"v":{"a":"x","b "quoted"":"y\nz"}}  returned=True
+### dictionary of string / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary of string / ToSmallerJson
+{"v":{}}
+### dictionary of string / load
+the JSON that was written does not parse
+### dictionary of object / ToJson
+{"v":{"a":{"name":"kid","count":1}}}  returned=True
+### dictionary of object / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"a":Dictionary<String,Object>{"name":"kid","count":Int32(1)}}}  returned=True
+### dictionary of object / ToSmallerJson
+{"v":{"a":{"name":"kid","count":1}}}
+### dictionary of object / load
+Dictionary<String,Child>{"a":Child("kid",1)}  returned=True
+### dictionary of list / ToJson
+{"v":{"a":[1,2]}}  returned=True
+### dictionary of list / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"a":List<Int32>[Int32(1),Int32(2)]}}  returned=True
+### dictionary of list / ToSmallerJson
+{"v":{"a":[1,2]}}
+### dictionary of list / load
+Dictionary<String,List<Int32>>{}  returned=True
+  LOG error: List derserialization error, type System.Collections.Generic.List`1[System.Int32] != type System.Collections.Generic.List`1[System.Object]
+### dictionary empty / ToJson
+{"v":{}}  returned=True
+### dictionary empty / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary empty / ToSmallerJson
+{"v":{}}
+### dictionary empty / load
+Dictionary<String,Int32>{}  returned=True
+### dictionary null / ToJson
+{"v":null}  returned=True
+### dictionary null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### dictionary null / ToSmallerJson
+{"v":null}
+### dictionary null / load
+null  returned=False
+### dictionary into existing / ToJson
+{"v":{"a":1}}  returned=True
+### dictionary into existing / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### dictionary into existing / ToSmallerJson
+{"v":{}}
+### dictionary into existing / load
+Dictionary<String,Int32>{"a":Int32(1)}  returned=True
+### typed dictionary of long / ToJson
+{"v":{"a":1,"b":2}}  returned=True
+### typed dictionary of long / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### typed dictionary of long / ToSmallerJson
+{"v":{}}
+### typed dictionary of long / load
+SortedDictionary<String,Int64>{"a":Int64(1),"b":Int64(2)}  returned=True
+### typed dictionary of string / ToJson
+{"v":{"a":"x","b":"y"}}  returned=True
+### typed dictionary of string / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### typed dictionary of string / ToSmallerJson
+{"v":{}}
+### typed dictionary of string / load
+SortedDictionary<String,String>{"a":"x","b":"y"}  returned=True
+### typed dictionary of object / ToJson
+{"v":{"a":{"name":"kid","count":1}}}  returned=True
+### typed dictionary of object / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"a":Dictionary<String,Object>{"name":"kid","count":Int32(1)}}}  returned=True
+### typed dictionary of object / ToSmallerJson
+{"v":{"a":{"name":"kid","count":1}}}
+### typed dictionary of object / load
+SortedDictionary<String,Child>{"a":Child("kid",1)}  returned=True
+### typed dictionary null / ToJson
+{"v":null}  returned=True
+### typed dictionary null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### typed dictionary null / ToSmallerJson
+{"v":null}
+### typed dictionary null / load
+null  returned=False
+### untyped dictionary / ToJson
+{"v":{"text":"x","whole":1,"fraction":1.5,"flag":true,"nothing":null,"list":[1,"two",false],"nested":{"inner":"y"}}}  returned=True
+### untyped dictionary / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{"text":"x","whole":Int64(1),"fraction":double(1.5),"flag":true,"nothing":null,"list":List<Object>[Int64(1),"two",false],"nested":Dictionary<String,Object>{"inner":"y"}}}  returned=True
+### untyped dictionary / ToSmallerJson
+{"v":{"text":"x","whole":1,"fraction":1.5,"flag":true,"nothing":null,"list":[1,"two",false],"nested":{"inner":"y"}}}
+### untyped dictionary / load
+ArrayDict{"text":"x","whole":Int64(1),"fraction":double(1.5),"flag":true,"nothing":null,"list":List<Object>[Int64(1),"two",false],"nested":ArrayDict{"inner":"y"}}  returned=True
+### untyped dictionary as ArrayDict / ToJson
+THROWS NotSupportedException
+### untyped dictionary as ArrayDict / Serialize
+Dictionary<String,Object>{"v":ArrayDict{"b":Int64(2),"a":ArrayDict{"inner":Int64(1)}}}  returned=True
+### untyped dictionary as ArrayDict / ToSmallerJson
+{"v":{"b":2,"a":{"inner":1}}}
+### untyped dictionary as ArrayDict / load
+nothing to load
+### untyped dictionary empty / ToJson
+{"v":{}}  returned=True
+### untyped dictionary empty / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
+### untyped dictionary empty / ToSmallerJson
+{"v":{}}
+### untyped dictionary empty / load
+ArrayDict{}  returned=True
+### untyped dictionary null / ToJson
+THROWS NotSupportedException
+### untyped dictionary null / Serialize
+Dictionary<String,Object>{"v":null}  returned=True
+### untyped dictionary null / ToSmallerJson
+{"v":null}
+### untyped dictionary null / load
+nothing to load
+### nested json from text / ToJson
+{"v":{"a":1,"b":[true,null,"x"]}}  returned=True
+### nested json from text / Serialize
+THROWS NotImplementedException
+### nested json from text / ToSmallerJson
+THROWS NotImplementedException
+### nested json from text / load
+JsonString("{\"a\":1,\"b\":[true,null,\"x\"]}")  returned=True
+### nested json from text with spaces / ToJson
+{"v":{ "a" : 1 }}  returned=True
+### nested json from text with spaces / Serialize
+THROWS NotImplementedException
+### nested json from text with spaces / ToSmallerJson
+THROWS NotImplementedException
+### nested json from text with spaces / load
+JsonString("{\"a\":1}")  returned=True
+### nested json array / ToJson
+{"v":[1,2]}  returned=True
+### nested json array / Serialize
+THROWS NotImplementedException
+### nested json array / ToSmallerJson
+THROWS NotImplementedException
+### nested json array / load
+JsonString("[1,2]")  returned=True
+### nested json number / ToJson
+{"v":12}  returned=True
+### nested json number / Serialize
+THROWS NotImplementedException
+### nested json number / ToSmallerJson
+THROWS NotImplementedException
+### nested json number / load
+JsonString("12")  returned=True
+### nested json from value / ToJson
+{"v":{"a":1}}  returned=True
+### nested json from value / Serialize
+THROWS NotImplementedException
+### nested json from value / ToSmallerJson
+THROWS NotImplementedException
+### nested json from value / load
+JsonString("{\"a\":1}")  returned=True
+### nested json from serializable / ToJson
+{"v":{"name":"kid","count":3}}  returned=True
+### nested json from serializable / Serialize
+THROWS NotImplementedException
+### nested json from serializable / ToSmallerJson
+THROWS NotImplementedException
+### nested json from serializable / load
+JsonString("{\"name\":\"kid\",\"count\":3}")  returned=True
+### nested json null / ToJson
+{}  returned=True
+### nested json null / Serialize
+THROWS NotImplementedException
+### nested json null / ToSmallerJson
+THROWS NotImplementedException
+### nested json null / load
+null  returned=True
+### linked list / ToJson
+THROWS NotSupportedException
+### linked list / Serialize
+Dictionary<String,Object>{"v":Dictionary<String,Object>[][Dictionary<String,Object>{"id":Int64(1),"label":"a"},Dictionary<String,Object>{"id":Int64(2),"label":"b"}]}  returned=True
+### linked list / ToSmallerJson
+{"v":[{"id":1,"label":"a"},{"id":2,"label":"b"}]}
+### linked list / load
+nothing to load
+### linked list empty / ToJson
+THROWS NotSupportedException
+### linked list empty / Serialize
+Dictionary<String,Object>{}  returned=False
+### linked list empty / ToSmallerJson
+{}
+### linked list empty / load
+nothing to load
+### linked list null / ToJson
+THROWS NotSupportedException
+### linked list null / Serialize
+Dictionary<String,Object>{}  returned=False
+### linked list null / ToSmallerJson
+{}
+### linked list null / load
+nothing to load
+### enum / ToJson
+{"v":"Spades"}  returned=True
+### enum / Serialize
+Dictionary<String,Object>{"v":"Spades"}  returned=True
+### enum / ToSmallerJson
+{"v":"Spades"}
+### enum / load
+Suit.Spades  returned=True
+### enum default / ToJson
+{"v":"Clubs"}  returned=True
+### enum default / Serialize
+Dictionary<String,Object>{"v":"Clubs"}  returned=True
+### enum default / ToSmallerJson
+{"v":"Clubs"}
+### enum default / load
+Suit.Clubs  returned=True
+### enum flags / ToJson
+{"v":"Read, Admin"}  returned=True
+### enum flags / Serialize
+Dictionary<String,Object>{"v":"Read, Admin"}  returned=True
+### enum flags / ToSmallerJson
+{"v":"Read, Admin"}
+### enum flags / load
+Access.Read, Admin  returned=True
+### enum with converters / ToJson
+{"v":"hearts"}  returned=True
+### enum with converters / Serialize
+Dictionary<String,Object>{"v":"hearts"}  returned=True
+### enum with converters / ToSmallerJson
+{"v":"hearts"}
+### enum with converters / load
+Suit.Hearts  returned=True
+### bitfield / ToJson
+{"v":5}  returned=True
+### bitfield / Serialize
+Dictionary<String,Object>{"v":Int32(5)}  returned=True
+### bitfield / ToSmallerJson
+{"v":5}
+### bitfield / load
+Access.Read, Admin  returned=True
+### bitfield none / ToJson
+{"v":0}  returned=True
+### bitfield none / Serialize
+Dictionary<String,Object>{"v":Int32(0)}  returned=True
+### bitfield none / ToSmallerJson
+{"v":0}
+### bitfield none / load
+Access.None  returned=True
+### set value / ToJson
+{"v":"text"}  returned=True
+### set value / Serialize
+Dictionary<String,Object>{"v":"text"}  returned=True
+### set value / ToSmallerJson
+{"v":"text"}
+### set value / load
+"text"  returned=True
+### load missing key int
+Int32(9)  returned=False
+### load missing key string
+"before"  returned=False
+### load missing key object
+Child("before",1)  returned=False
+### load missing key list
+List<Int32>[Int32(9)]  returned=False
+### load missing key dictionary
+Dictionary<String,Int32>{"before":Int32(9)}  returned=False
+### load null into int
+Int32(0)  returned=True
+### load null into string
+null  returned=True
+### load null into int?
+null  returned=True
+### load null into object
+null  returned=True
+### load null into list
+List<Int32>[Int32(9)]  returned=False
+### load fraction into int
+Int32(2)  returned=True
+### load too large into int
+THROWS OverflowException
+### load text into int
+Int32(12)  returned=True
+### load text into int not a number
+THROWS FormatException
+### load text into long
+Int64(12)  returned=True
+### load text into double
+double(1.5)  returned=True
+### load text into bool
+true  returned=True
+### load number into bool
+true  returned=True
+### load number into string
+"12"  returned=True
+### load bool into string
+"True"  returned=True
+### load whole into float
+float(2)  returned=True
+### load whole into double
+double(2)  returned=True
+### load negative into ulong
+THROWS OverflowException
+### load text into Guid not a guid
+Guid(00000000-0000-0000-0000-000000000000)  returned=False
+### load text into DateTime not a date
+DateTime(2000-01-01T00:00:00.0000000 kind=Utc)  returned=False
+  LOG warning: DateTime could not deserialize: nope  O
+### load number into object
+Child("before",1)  returned=False
+  LOG error: Could not match data (v) to field: Beamable.SmallerJSON.Tests.Streams.Child != System.Int64
+### load list into object
+Child("before",1)  returned=False
+  LOG error: Could not match data (v) to field: Beamable.SmallerJSON.Tests.Streams.Child != System.Collections.Generic.List`1[System.Object]
+### load object into list
+List<Int32>[Int32(9)]  returned=False
+  LOG error: Could not match data (v) to field: System.Collections.IList != Beamable.Serialization.SmallerJSON.ArrayDict
+### load text list into int list
+List<Int32>[]  returned=True
+  LOG error: List derserialization error, type System.Int32 != type System.String
+  LOG error: List derserialization error, type System.Int32 != type System.String
+### load mixed list into int list
+List<Int32>[Int32(1),Int32(2),Int32(1)]  returned=True
+### load enum by name
+Suit.Hearts  returned=True
+### load enum by number
+Suit.Spades  returned=False
+### load enum unknown name
+Suit.Hearts  returned=False
+  LOG error: Could not parse enum : v diamonds
+### load enum list by name
+List<Suit>[Suit.Hearts,Suit.Spades]  returned=True
+### load enum list by number
+List<Suit>[Suit.Hearts,Suit.Spades]  returned=True
+### load Color missing
+Color(1,1,1,1)  returned=False
+### load Color three values
+THROWS ArgumentOutOfRangeException
+### load Vector2 missing
+Vector2(9,9)  returned=False
+### load Vector3 two values
+Vector3(9,9,9)  returned=False
+### load Rect whole numbers
+Rect(1,2,3,4)  returned=True
+### load Gradient missing
+Gradient(alpha=null,color=null)  returned=False
+### load partial object into null
+null  returned=False
+### load nested json from object
+JsonString("{\"a\":[1,{\"b\":null}]}")  returned=True
+### load nested json from text
+JsonString("\"plain\"")  returned=True
+### list mode kReplace / identifiable list
+List<Entry>[Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
+### list mode kReplace / known list
+THROWS NotImplementedException
+### list mode kReplace / array
+Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
+### list mode kReplace / linked list
+LinkedList<PooledEntry>[PooledEntry(2,"two changed"),PooledEntry(3,"three")]  returned=True
+### list mode kReplace / plain list
+List<Int32>[Int32(2),Int32(3)]  returned=True
+### list mode kReplace / list of objects without id
+List<Child>[Child("b",2)]  returned=True
+### list mode kReplace / dictionary
+Dictionary<String,Int32>{"b":Int32(20),"c":Int32(3)}  returned=True
+### list mode kReplace / dictionary of objects
+Dictionary<String,Child>{"b":Child(null,20),"c":Child("c",0)}  returned=True
+### list mode kReplace / object
+Child("a",20)  returned=True
+### list mode kMerge / identifiable list
+List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
+### list mode kMerge / known list
+THROWS NotImplementedException
+### list mode kMerge / array
+Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
+### list mode kMerge / linked list
+LinkedList<PooledEntry>[PooledEntry(1,"one"),PooledEntry(2,"two changed"),PooledEntry(3,"three")]  returned=True
+### list mode kMerge / plain list
+List<Int32>[Int32(2),Int32(3)]  returned=True
+### list mode kMerge / list of objects without id
+List<Child>[Child("b",2)]  returned=True
+### list mode kMerge / dictionary
+Dictionary<String,Int32>{"a":Int32(1),"b":Int32(20),"c":Int32(3)}  returned=True
+### list mode kMerge / dictionary of objects
+Dictionary<String,Child>{"a":Child("a",1),"b":Child("b",20),"c":Child("c",0)}  returned=True
+### list mode kMerge / object
+Child("a",20)  returned=True
+### list mode kSoftReplace / identifiable list
+List<Entry>[Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
+### list mode kSoftReplace / known list
+THROWS NotImplementedException
+### list mode kSoftReplace / array
+Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
+### list mode kSoftReplace / linked list
+LinkedList<PooledEntry>[PooledEntry(2,"two changed"),PooledEntry(3,"three")]  returned=True
+### list mode kSoftReplace / plain list
+List<Int32>[Int32(2),Int32(3)]  returned=True
+### list mode kSoftReplace / list of objects without id
+List<Child>[Child("b",2)]  returned=True
+### list mode kSoftReplace / dictionary
+Dictionary<String,Int32>{"b":Int32(20),"c":Int32(3)}  returned=True
+### list mode kSoftReplace / dictionary of objects
+Dictionary<String,Child>{"b":Child(null,20),"c":Child("c",0)}  returned=True
+### list mode kSoftReplace / object
+Child("a",20)  returned=True
+### list mode kRead / identifiable list
+List<Entry>[Entry(1,"one",10),Entry(2,"two changed",20),Entry(3,"three",30)]  returned=True
+### list mode kRead / known list
+THROWS NotImplementedException
+### list mode kRead / array
+Entry[][Entry(2,"two changed",0),Entry(3,"three",30)]  returned=True
+### list mode kRead / linked list
+LinkedList<PooledEntry>[PooledEntry(2,"two changed"),PooledEntry(3,"three")]  returned=True
+### list mode kRead / plain list
+List<Int32>[Int32(2),Int32(3)]  returned=True
+### list mode kRead / list of objects without id
+List<Child>[Child("b",2)]  returned=True
+### list mode kRead / dictionary
+Dictionary<String,Int32>{"b":Int32(20),"c":Int32(3)}  returned=True
+### list mode kRead / dictionary of objects
+Dictionary<String,Child>{"b":Child(null,20),"c":Child("c",0)}  returned=True
+### list mode kRead / object
+Child("a",20)  returned=True

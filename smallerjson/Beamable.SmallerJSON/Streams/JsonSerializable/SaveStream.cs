@@ -2,7 +2,7 @@
 #define BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
 #endif
 
-using Beamable.Common;
+using Beamable.Serialization.SmallerJSON;
 using Beamable.Common.Pooling;
 using System;
 using System.Collections;
@@ -315,7 +315,7 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					BeamableLogger.LogError("Cannot serialize LinkedList<T> of non JsonSerializable types");
+					JsonLog.Error("Cannot serialize LinkedList<T> of non JsonSerializable types");
 					return false;
 				}
 			}

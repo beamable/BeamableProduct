@@ -126,6 +126,8 @@ The CLI makes use of the `/cli/beamable.common` and `/cli/beamable.server.common
 
 SmallerJSON, the JSON library, is the one piece of shared code that does not live in `/cli/beamable.common`. It has its own project, version and release in `/smallerjson` (see `/smallerjson/README.md`). The same `CopyCodeToUnity` target copies its source into `client/Packages/com.beamable/Common/Runtime/SmallerJSON`.
 
+The package also holds `JsonSerializable` and the pools it uses, in `/smallerjson/Beamable.SmallerJSON/Streams`. In Unity those files are still part of the Common assembly, in `Common/Runtime/JsonSerializable` and `Common/Runtime/Pooling`, so they may only use the public API of the rest of the package; `dotnet build smallerjson/Beamable.SmallerJSON.UnityLayoutCheck` checks that. `DiffStream.cs`, `MessagePackStream.cs` and `OptionalJsonString.cs` stay in `/cli/beamable.common/Runtime/JsonSerializable` and are copied into the same Unity folder.
+
 The package also holds the type model (`/smallerjson/Beamable.SmallerJSON/Runtime/TypeModel`): the code that finds the serialized fields of a type and keeps the answer. The rules for content types are in `/cli/beamable.common/Runtime/Content/ContentFieldConvention.cs`. If you change those rules, or the rules in `UnityFieldConvention`, expect the parity test in `/cli/tests/ContentFieldModelTests` or the golden files in `/smallerjson/Beamable.SmallerJSON.Tests/Golden` to fail; both exist to make such a change visible.
 
 
@@ -238,6 +240,8 @@ First, some of the code is copied directly from the `/cli/beamable.common` and `
 | ---------------------------------------------------- | ------------------------------------------ |
 | `client/Packages/com.beamable/Common/Runtime`        | `cli/beamable.common/Runtime`              |
 | `client/Packages/com.beamable/Common/Runtime/SmallerJSON` | `smallerjson/Beamable.SmallerJSON/Runtime` |
+| `client/Packages/com.beamable/Common/Runtime/JsonSerializable` | `smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable` and `cli/beamable.common/Runtime/JsonSerializable` |
+| `client/Packages/com.beamable/Common/Runtime/Pooling` | `smallerjson/Beamable.SmallerJSON/Streams/Pooling` |
 | `client/Packages/com.beamable.server/Runtime/Common` | `cli/beamable.server.common/Runtime`       |
 | `client/Packages/com.beamable.server/SharedRuntime/` | `cli/beamable.server.common/SharedRuntime` |
 

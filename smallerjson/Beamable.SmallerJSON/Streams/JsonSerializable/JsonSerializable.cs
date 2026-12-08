@@ -34,7 +34,7 @@
 // List<T> supports merge operations, give the T has a field called id used to identify which
 // objects are new or changed in the list.
 
-using Beamable.Common;
+using Beamable.Serialization.SmallerJSON;
 using Beamable.Common.Pooling;
 using System;
 using System.Collections;
@@ -235,7 +235,7 @@ namespace Beamable.Serialization
 				{
 					throw new ArgumentException($"given JSON is not valid type=[{typeof(T).FullName}] json=[{json}]");
 				}
-				BeamableLogger.LogError($"Could not deserialize json into type {typeof(T).FullName}: {json}");
+				JsonLog.Error($"Could not deserialize json into type {typeof(T).FullName}: {json}");
 				return default;
 			}
 			else
@@ -354,7 +354,7 @@ namespace Beamable.Serialization
 						}
 						catch (Exception e)
 						{
-							BeamableLogger.LogError("Could not parse enum : " + key + " " + asString + "\n" + e.Message);
+							JsonLog.Error("Could not parse enum : " + key + " " + asString + "\n" + e.Message);
 						}
 					}
 					else

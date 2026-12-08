@@ -127,6 +127,11 @@ jobs:
       - name: Test (netstandard2.0 build of the library)
         run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
 
+      # In Unity the files under Streams are compiled into the Common assembly. This fails when
+      # they use something that is not public in the rest of the library.
+      - name: Check the Unity layout
+        run: dotnet build --configuration Release ./smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+
       # VersionPrefix only reaches the referenced unityenginestubs project, because the SmallerJSON
       # project sets its Version explicitly. It makes the packed dependency read
       # "Beamable.UnityEngine >= UnityEngineStubsMinVersion", a version that exists on nuget.org.

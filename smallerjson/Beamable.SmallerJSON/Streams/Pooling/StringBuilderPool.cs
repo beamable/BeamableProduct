@@ -1,3 +1,4 @@
+using Beamable.Serialization.SmallerJSON;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -146,14 +147,14 @@ namespace Beamable.Common.Pooling
 			{
 				get
 				{
-					BeamableLogger.Assert(Active);
+					JsonLog.Assert(Active);
 					return mBuilder; // If inactive, state of builder is undefined.
 				}
 			}
 
 			public void Dispose()
 			{
-				BeamableLogger.Assert(Active);
+				JsonLog.Assert(Active);
 				if (!Active)
 					return;
 

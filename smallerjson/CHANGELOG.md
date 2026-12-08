@@ -24,6 +24,12 @@ This package is versioned on its own. Its version is not tied to the Beamable CL
 - `Json.TypeModels`, the cache `Json` reads its field lists from. Use `Prewarm` to build models ahead of time, and
   `Register` to give a type a model of your own.
 - The package has two builds, `netstandard2.0` and `net8.0`, with the same public API.
+- `JsonSerializable` and the types nested in it (`ISerializable`, `IStreamSerializer`, `LoadStream`, `SaveStream`,
+  `JsonSaveStream`, `DeleteStream`, `TypeLookupFactory<T>`, `ISerializableFactory`, `ListMode`), `ISerializableExtension`
+  and `JsonString`, in the namespace `Beamable.Serialization`, and the pools `ClassPool<T>` and `StringBuilderPool`, in
+  the namespace `Beamable.Common.Pooling`. They used to ship inside `Beamable.Common`. Namespaces and behaviour are
+  unchanged, and `Beamable.Common` forwards the types to this package.
+- `JsonLog`, where the library reports what it does not throw for. Set its handlers to receive the messages.
 
 ### Changed
 
@@ -48,3 +54,21 @@ version, because a fix changes output.
   `InvalidOperationException` for them.
 - `float.NaN` and the float infinities are written as `NaN` and `Infinity`, which is not JSON. The `double` ones throw
   `CannotSerializeException`.
+
+In the stream serializers:
+
+- `JsonSerializable.ToJson` does not escape keys, and writes control characters below U+0020 in a string as they are.
+  A key with a quote in it gives a document that does not parse.
+- `JsonSerializable.Serialize`, and with it `ToSmallerJson` and `Copy`, write a dictionary of numbers, booleans or
+  strings as an empty dictionary. `ToJson` writes the entries.
+- `JsonSerializable.ToJson` throws `NotSupportedException` for a `Gradient`, for `SerializeILL`, and for an untyped
+  dictionary that is an `ArrayDict` or is null. `JsonSerializable.Serialize` throws `NotImplementedException` for
+  `SerializeNestedJson`.
+- Reading with `SerializeKnownList` throws `NotImplementedException`.
+- Reading a list that holds a `null` throws `NullReferenceException`, as does reading into a `StringBuilder` that is
+  null.
+- Reading a list of lists, or a dictionary of lists, gives an empty result and logs an error.
+- `NaN` and the infinities are written as `NaN` and `Infinity` by `ToJson`, for `float` and `double`. The document
+  does not parse.
+- A `ulong` above `long.MaxValue` is read through a `double`, so it can come back as a different number, and
+  reading `ulong.MaxValue` throws `OverflowException`.

@@ -19,6 +19,10 @@
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
 
+        <!-- the stream serializers under Streams read and write Vector2, Color, Rect and the other
+             Unity value types. Outside Unity those types come from the UnityEngine stubs. -->
+        <DefineConstants>$(DefineConstants);BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES</DefineConstants>
+
         <AssemblyName>Beamable.SmallerJSON</AssemblyName>
         <RootNamespace>Beamable.Serialization.SmallerJSON</RootNamespace>
         <OutputType>Library</OutputType>
@@ -37,8 +41,8 @@
             netstandard2.0 is what Unity and Beamable.Common use. net8.0 exists so that the code
             in the Modern folder can use APIs that netstandard2.0 does not have.
 
-            Everything under Runtime is also compiled by Unity, from source, so it must stay
-            C# 8. The netstandard2.0 build enforces that. The Modern folder is compiled only for
+            Everything under Runtime and Streams is also compiled by Unity, from source, so it must
+            stay C# 8. The netstandard2.0 build enforces that. The Modern folder is compiled only for
             net8.0 and may use a newer language version.
         -->
         <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
@@ -71,6 +75,10 @@
     <ItemGroup Label="Pack: source code">
         <!-- the Unity SDK vendors this source; see the CopyCodeToUnity target in beamable.common.csproj -->
         <None Include="Runtime/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+        <!-- In Unity the stream serializers and the pools are compiled into the Common assembly,
+             at the paths they have always had. -->
+        <None Include="Streams/JsonSerializable/**/*.cs" PackagePath="content/sourceCode/Runtime/JsonSerializable" Pack="True" />
+        <None Include="Streams/Pooling/**/*.cs" PackagePath="content/sourceCode/Runtime/Pooling" Pack="True" />
     </ItemGroup>
 
     <ItemGroup>

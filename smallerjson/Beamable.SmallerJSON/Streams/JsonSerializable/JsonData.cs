@@ -1,22 +1,7 @@
-using Beamable.Common.Content;
 using System.Text;
 
 namespace Beamable.Serialization
 {
-	public class OptionalJsonString : Optional<JsonString>
-	{
-		public OptionalJsonString()
-		{
-			
-		}
-
-		public OptionalJsonString(JsonString value)
-		{
-			Value = value;
-			HasValue = true;
-		}
-	}
-	
 	/// <summary>
 	/// Represents a nested string of json that may be saved to json with the JsonSerializable type. 
 	/// </summary>

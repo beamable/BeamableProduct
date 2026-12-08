@@ -106,6 +106,47 @@ Beamable's content serializer works this way: `Beamable.Common` has a `ContentFi
 
 A convention is asked once for each type, so it may be slow, but it must give the same answer every time.
 
+## The stream serializers
+
+The package also holds `JsonSerializable` (namespace `Beamable.Serialization`), the serializer behind the classes that
+are generated from the Beamable OpenAPI documents. A class says how it is written and read in one method, and the
+same method serves both directions:
+
+```csharp
+public class Item : JsonSerializable.ISerializable
+{
+    public string id;
+    public int amount;
+
+    public void Serialize(JsonSerializable.IStreamSerializer s)
+    {
+        s.Serialize("id", ref id);
+        s.Serialize("amount", ref amount);
+    }
+}
+
+string json = JsonSerializable.ToJson(item);
+Item copy = JsonSerializable.FromJson<Item>(json);
+```
+
+No reflection is involved, which is why generated code uses it. `JsonSerializable.Serialize` and `Deserialize` do the
+same with a dictionary in place of text, `TypeLookupFactory<T>` reads a list of mixed sub types by their `type` field,
+and `JsonString` carries a piece of JSON through unparsed. `ClassPool<T>` and `StringBuilderPool`
+(namespace `Beamable.Common.Pooling`) are the pools the streams use.
+
+### Log messages
+
+The library has no logger. When it meets something it does not throw for, such as a value in the JSON whose type
+does not match the field, it reports it through `JsonLog`:
+
+```csharp
+JsonLog.ErrorHandler = message => myLogger.Error(message);
+JsonLog.WarningHandler = message => myLogger.Warning(message);
+```
+
+A handler that is not set drops the message (in the Unity editor it goes to the console). `Beamable.Common` sets the
+handlers to its `BeamableLogProvider`, unless you set them first.
+
 ## Repository layout
 
 | Path | What |
@@ -113,8 +154,10 @@ A convention is asked once for each type, so it may be slow, but it must give th
 | `Beamable.SmallerJSON/Runtime/` | The source. This folder is also copied into the Unity SDK. |
 | `Beamable.SmallerJSON/Runtime/TypeModel/` | The type model: which fields a type has, and how to reach them. |
 | `Beamable.SmallerJSON/Runtime/Internal/JsonScan.cs` | The scanning loops of the parsers and the serializer. |
+| `Beamable.SmallerJSON/Streams/` | `JsonSerializable` and the pools. In Unity these files are part of the Common assembly; see below. |
 | `Beamable.SmallerJSON/Modern/` | Code for net8.0 and later only. Never copied to Unity. |
 | `Beamable.SmallerJSON.Tests/` | NUnit tests. |
+| `Beamable.SmallerJSON.UnityLayoutCheck/` | Compiles `Streams/` the way Unity does. Ships nothing; it exists to fail the build. |
 | `Beamable.SmallerJSON.Benchmarks/` | BenchmarkDotNet benchmarks. Not packed, not part of CI gating. |
 | `benchmarks/BASELINE.md` | Recorded benchmark results, and how to run the benchmarks. |
 | `Directory.Build.props` | The package version (`SmallerJsonVersion`). |
@@ -131,8 +174,8 @@ The package holds two builds of the library:
 Both builds have the same public API; `dotnet pack` fails when they do not (`EnablePackageValidation`). Today they
 also run the same code, because the `Modern` folder holds nothing but a marker.
 
-Everything under `Runtime/` must stay compatible with C# 8 and `netstandard2.0`, because the Unity SDK compiles the
-same files from source. The `netstandard2.0` build enforces that.
+Everything under `Runtime/` and `Streams/` must stay compatible with C# 8 and `netstandard2.0`, because the Unity
+SDK compiles the same files from source. The `netstandard2.0` build enforces that.
 
 ### Where to do performance work
 
@@ -157,8 +200,28 @@ The Unity SDK (`com.beamable`) does not reference the NuGet package. It vendors 
 - During local development, `dev.sh` copies the files straight from this folder through
   `beam unity release-shared-code ... --extra-source`.
 
-A new file in `Runtime/` needs its `.meta` file committed in `client/` after the first `dev.sh` run, like any other
-shared file.
+The files under `Streams/` go to a different place. They are packed and copied to
+`Common/Runtime/JsonSerializable` and `Common/Runtime/Pooling`, where they have always been, and Unity compiles them
+into the Common assembly (`Unity.Beamable.Runtime.Common`), not into `Beamable.SmallerJSON`. A game's own assembly
+that implements `JsonSerializable.ISerializable` references Common, so it keeps compiling.
+
+| In this folder | In the Unity SDK | Unity assembly |
+|---|---|---|
+| `Runtime/` | `Common/Runtime/SmallerJSON/` | `Beamable.SmallerJSON` |
+| `Streams/JsonSerializable/` | `Common/Runtime/JsonSerializable/` | `Unity.Beamable.Runtime.Common` |
+| `Streams/Pooling/` | `Common/Runtime/Pooling/` | `Unity.Beamable.Runtime.Common` |
+
+This has one consequence for the code: **a file under `Streams/` may use only the public API of the files under
+`Runtime/`.** In the dotnet build both are one assembly and the compiler would allow an `internal` member; in Unity
+it is a compile error. The project `Beamable.SmallerJSON.UnityLayoutCheck` compiles `Streams/` on its own against
+the built library, so the mistake shows up here:
+
+```bash
+dotnet build smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+```
+
+A new file in `Runtime/` or `Streams/` needs its `.meta` file committed in `client/` after the first `dev.sh` run,
+like any other shared file.
 
 ## Tests
 
@@ -173,12 +236,16 @@ A test run uses the `net8.0` build of the library. To test the `netstandard2.0` 
 dotnet test smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
 ```
 
-Both runs must pass. The pull request build and the release workflow run both.
+Both runs must pass. The pull request build and the release workflow run both, and build the layout check.
 
 The files `Golden/*.golden.txt` in the test project record what the library produces for a large set of inputs:
 parsing from a string and from bytes, writing values and objects, reading into types, and the order of callbacks.
 They do not say what the output should be; they make sure a change that is meant to keep the output the same does so.
 Some recorded outputs are known to be wrong (see the notes in `CHANGELOG.md`), and are recorded all the same.
+
+`Streams/streams.golden.txt` does the same for the stream serializers: one value for every method of
+`IStreamSerializer`, written as JSON, written as a dictionary, and read back, then the same for data that does not
+match the field and for every list mode.
 
 When a change to the output is intended, write the files again and review the diff:
 
