@@ -124,6 +124,8 @@ To develop within the CLI, it is important to know how to execute the CLI. There
 
 The CLI makes use of the `/cli/beamable.common` and `/cli/beamable.server.common` folders, which are source-shared with the Unity SDK. When those projects are built, there are custom msbuild targets that will copy the code into the `/client/Packages/` sub folders into the Unity SDK. If you see errors during the build from the target, `CopyCodeToUnity`, something with this flow has gone wrong. 
 
+SmallerJSON, the JSON library, is the one piece of shared code that does not live in `/cli/beamable.common`. It has its own project, version and release in `/smallerjson` (see `/smallerjson/README.md`). The same `CopyCodeToUnity` target copies its source into `client/Packages/com.beamable/Common/Runtime/SmallerJSON`.
+
 
 
 #### Running CLI via Dotnet
@@ -233,6 +235,7 @@ First, some of the code is copied directly from the `/cli/beamable.common` and `
 | Package Path                                         | Copied From                                |
 | ---------------------------------------------------- | ------------------------------------------ |
 | `client/Packages/com.beamable/Common/Runtime`        | `cli/beamable.common/Runtime`              |
+| `client/Packages/com.beamable/Common/Runtime/SmallerJSON` | `smallerjson/Beamable.SmallerJSON/Runtime` |
 | `client/Packages/com.beamable.server/Runtime/Common` | `cli/beamable.server.common/Runtime`       |
 | `client/Packages/com.beamable.server/SharedRuntime/` | `cli/beamable.server.common/SharedRuntime` |
 

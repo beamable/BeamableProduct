@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
-namespace tests.JsonTests;
+namespace Beamable.SmallerJSON.Tests;
 
 // Regression coverage for the JsonUtility -> SmallerJSON deserializer swap (commit 74dcc190e3).
 // Unity's JsonUtility.FromJson<T> never leaves reference fields null: missing strings become "",

@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <PackageId>Beamable.SmallerJSON</PackageId>
+        <Authors>Beamable Team</Authors>
+        <Company>Beamable</Company>
+        <PackageTags>Beamable;JSON;Serialization;Unity;Games</PackageTags>
+        <PackageProjectUrl>https://beamable.com</PackageProjectUrl>
+        <PackageReleaseNotes>https://github.com/beamable/BeamableProduct/blob/main/smallerjson/CHANGELOG.md</PackageReleaseNotes>
+        <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+        <PackageIcon>icon.jpg</PackageIcon>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <Description>
+            SmallerJSON is the small, allocation-conscious JSON parser and serializer used by the
+            Beamable Unity SDK and Beamable C# Microservices. It follows Unity's serialization
+            rules (public fields and [SerializeField] privates) and works in plain C# projects.
+        </Description>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);1591</NoWarn>
+
+        <AssemblyName>Beamable.SmallerJSON</AssemblyName>
+        <RootNamespace>Beamable.Serialization.SmallerJSON</RootNamespace>
+        <OutputType>Library</OutputType>
+
+        <!--
+            The version is set explicitly from smallerjson/Directory.Build.props, so that the
+            VersionPrefix / version-suffix that build/bin/release-nuget.sh passes to the whole
+            LocalBuild solution does not change it. A global -p:PackageVersion (dev.sh, PR builds)
+            still overrides the package version, which is what local 0.0.123.N builds need.
+        -->
+        <Version>$(SmallerJsonVersion)</Version>
+
+        <PackageOutputPath>./nupkg</PackageOutputPath>
+        <LangVersion>8</LangVersion>
+        <TargetFramework>netstandard2.0</TargetFramework>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath=""/>
+        <None Include="$(MSBuildThisFileDirectory)/../../icon.jpg" Pack="true" PackagePath=""/>
+        <None Include="$(MSBuildThisFileDirectory)/../README.md" Pack="true" PackagePath=""/>
+
+        <!-- SerializeField and ISerializationCallbackReceiver come from the UnityEngine stubs. -->
+        <ProjectReference Include="..\..\microservice\unityEngineStubs\unityenginestubs.csproj" />
+    </ItemGroup>
+
+    <ItemGroup Label="Pack: source code">
+        <!-- the Unity SDK vendors this source; see the CopyCodeToUnity target in beamable.common.csproj -->
+        <None Include="Runtime/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Beamable.SmallerJSON.Tests" />
+        <InternalsVisibleTo Include="Beamable.SmallerJSON.Benchmarks" />
+    </ItemGroup>
+
+</Project>

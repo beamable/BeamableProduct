@@ -302,6 +302,133 @@ DefaultImporter:
 
 	#endregion
 
+	#region extra sources
+
+	[Test]
+	public void CopyProject_ExtraSource_LandsUnderItsRelativeDestination()
+	{
+		var mainSrc = Path.Combine(_root, "src/main");
+		var extraSrc = Path.Combine(_root, "src/extra/Runtime");
+		var target = Path.Combine(_root, "unity/Common");
+		WriteFileAt(Path.Combine(mainSrc, "Runtime/Api/AliasHelper.cs"));
+		WriteFileAt(Path.Combine(extraSrc, "SmallerJSON.cs"));
+		WriteFileAt(Path.Combine(extraSrc, "Nested/Deep.cs"));
+		Directory.CreateDirectory(target);
+
+		try
+		{
+			var result = UnityProjectUtil.CopyProject(mainSrc, target, null, new[]
+			{
+				new UnityProjectUtil.ExtraSource { srcFolder = extraSrc, relativeDst = "Runtime/SmallerJSON" }
+			});
+
+			Assert.That(result.filesCopied, Is.EqualTo(3));
+			Assert.That(File.Exists(Path.Combine(target, "Runtime/Api/AliasHelper.cs")), Is.True);
+			Assert.That(File.Exists(Path.Combine(target, "Runtime/SmallerJSON/SmallerJSON.cs")), Is.True);
+			Assert.That(File.Exists(Path.Combine(target, "Runtime/SmallerJSON/SmallerJSON.cs.meta")), Is.True);
+			Assert.That(File.Exists(Path.Combine(target, "Runtime/SmallerJSON/Nested/Deep.cs")), Is.True);
+			Assert.That(File.Exists(Path.Combine(target, "Runtime/SmallerJSON/Nested.meta")), Is.True,
+				"a folder that only an extra source created still needs a meta file");
+		}
+		finally
+		{
+			ClearReadOnly(target);
+		}
+	}
+
+	[Test]
+	public void CopyProject_ExtraSource_KeepsTheGuidTheFileHadInTheMainSource()
+	{
+		// before: the file lives inside the main source folder.
+		var beforeSrc = Path.Combine(_root, "before/main");
+		var beforeTarget = Path.Combine(_root, "before/unity/Common");
+		WriteFileAt(Path.Combine(beforeSrc, "Runtime/SmallerJSON/SmallerJSON.cs"));
+		Directory.CreateDirectory(beforeTarget);
+
+		// after: the same file moved out to its own project, and is copied in as an extra source.
+		var afterSrc = Path.Combine(_root, "after/main");
+		var afterExtraSrc = Path.Combine(_root, "after/smallerjson/Runtime");
+		var afterTarget = Path.Combine(_root, "after/unity/Common");
+		Directory.CreateDirectory(afterSrc);
+		WriteFileAt(Path.Combine(afterExtraSrc, "SmallerJSON.cs"));
+		Directory.CreateDirectory(afterTarget);
+
+		try
+		{
+			UnityProjectUtil.CopyProject(beforeSrc, beforeTarget);
+			UnityProjectUtil.CopyProject(afterSrc, afterTarget, null, new[]
+			{
+				new UnityProjectUtil.ExtraSource { srcFolder = afterExtraSrc, relativeDst = "Runtime/SmallerJSON" }
+			});
+
+			Assert.That(ReadGuid(Path.Combine(afterTarget, "Runtime/SmallerJSON/SmallerJSON.cs.meta")),
+				Is.EqualTo(ReadGuid(Path.Combine(beforeTarget, "Runtime/SmallerJSON/SmallerJSON.cs.meta"))));
+		}
+		finally
+		{
+			ClearReadOnly(beforeTarget);
+			ClearReadOnly(afterTarget);
+		}
+	}
+
+	[Test]
+	public void ParseExtraSources_SplitsOnTheLastEqualsSign()
+	{
+		var srcFolder = Path.Combine(_root, "a=b");
+		Directory.CreateDirectory(srcFolder);
+
+		var parsed = cli.UnityCommands.ReleaseSharedUnityCodeCommand.ParseExtraSources(new[] { $"{srcFolder}=Runtime/SmallerJSON" });
+
+		Assert.That(parsed.Count, Is.EqualTo(1));
+		Assert.That(parsed[0].srcFolder, Is.EqualTo(srcFolder));
+		Assert.That(parsed[0].relativeDst, Is.EqualTo("Runtime/SmallerJSON"));
+	}
+
+	[TestCase("no-separator")]
+	[TestCase("=Runtime/SmallerJSON")]
+	[TestCase("some/folder=")]
+	public void ParseExtraSources_RejectsMalformedEntries(string entry)
+	{
+		Assert.Throws<cli.CliException>(() => cli.UnityCommands.ReleaseSharedUnityCodeCommand.ParseExtraSources(new[] { entry }));
+	}
+
+	[Test]
+	public void ParseExtraSources_RejectsASourceFolderThatDoesNotExist()
+	{
+		var missing = Path.Combine(_root, "does-not-exist");
+		Assert.Throws<cli.CliException>(() => cli.UnityCommands.ReleaseSharedUnityCodeCommand.ParseExtraSources(new[] { $"{missing}=Runtime/SmallerJSON" }));
+	}
+
+	private static void WriteFileAt(string path)
+	{
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		File.WriteAllText(path, "// source");
+	}
+
+	/// <summary>
+	/// CopyProject marks what it writes as read only, which would stop the test teardown from deleting it.
+	/// </summary>
+	private static void ClearReadOnly(string folder)
+	{
+		if (!Directory.Exists(folder))
+		{
+			return;
+		}
+
+		File.SetAttributes(folder, FileAttributes.Normal);
+		foreach (var directory in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories))
+		{
+			File.SetAttributes(directory, FileAttributes.Normal);
+		}
+
+		foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+		{
+			File.SetAttributes(file, FileAttributes.Normal);
+		}
+	}
+
+	#endregion
+
 	#region helpers
 
 	/// <summary>
