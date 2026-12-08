@@ -108,12 +108,39 @@ namespace Beamable.Serialization.SmallerJSON
 			return (T)Deserialize(json, typeof(T));
 		}
 
+		// a switch for tests and for finding the cause of a difference: with false,
+		// Deserialize(string, Type) parses the whole document into the tree before it makes
+		// the first object, as it did before.
+		internal static bool ReadTypedInOnePass = true;
+
 		/// <summary>
 		/// Deserialize JSON into a concrete type (runtime type overload).
 		/// </summary>
 		public static object Deserialize(string json, Type targetType)
 		{
 			if (json == null) return null;
+			if (targetType == null) throw new ArgumentNullException(nameof(targetType));
+
+			// objects, lists, arrays and dictionaries of the usual kinds are filled while the
+			// text is read. Everything else is parsed into the tree first, as below, value by
+			// value. See StringBasedParser.ParseValueAs.
+			if (ReadTypedInOnePass)
+			{
+				try
+				{
+					using (var parser = new StringBasedParser(json))
+					{
+						return parser.ParseValueAs(targetType);
+					}
+				}
+				catch (Exception)
+				{
+					// a value did not fit its field. When the text is broken further on, the
+					// tree says so before any value is looked at, and the result is the default
+					// of the type and not an exception. So the tree decides: the text is read
+					// again below, which ends in the same exception when the text is whole.
+				}
+			}
 
 			// First parse into SmallerJSON's object model (ArrayDict/List/primitives).
 			object root;
@@ -606,6 +633,8 @@ namespace Beamable.Serialization.SmallerJSON
 					switch (nextToken)
 					{
 						case TOKEN.NONE:
+						// a colon is not consumed by NextToken, so as a value it would be read forever.
+						case TOKEN.COLON:
 							_scratch.Drop(stackStart);
 							return null;
 						case TOKEN.COMMA:
@@ -1343,6 +1372,10 @@ namespace Beamable.Serialization.SmallerJSON
 				// which fields are written, and in which order, is decided once for each type.
 				// See UnityFieldConvention for the rules.
 				SerializedFieldModel[] fields = TypeModels.Get(obj.GetType()).FieldArray;
+
+				// a converter may claim any type, a number included, so a field may only write
+				// itself while there is none.
+				bool fieldsMayWrite = Converters.ConverterCount == 0;
 				builder.Append('{');
 				for (int i = 0; i < fields.Length; i++)
 				{
@@ -1354,6 +1387,11 @@ namespace Beamable.Serialization.SmallerJSON
 
 					// the name is written as it is, without escaping.
 					builder.Append('"').Append(field.SerializedName).Append("\":");
+					if (fieldsMayWrite && field.TryAppend(obj, builder))
+					{
+						continue;
+					}
+
 					SerializeValue(field.GetValue(obj), builder);
 				}
 
@@ -1415,7 +1453,7 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 		
-		private static class ObjectMapper
+		internal static class ObjectMapper
 		{
 			// NOTE: We cannot reference Beamable.Common.Semantics directly from this folder.
 			// We detect semantic types via reflection by interface full name instead
@@ -1472,7 +1510,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// Dictionaries (only generic Dictionary<string, TValue> supported here)
 				if (typeof(IDictionary).IsAssignableFrom(targetType) && targetType.IsGenericType)
 				{
-					var genArgs = targetType.GetGenericArguments();
+					var genArgs = GetGenericArguments(targetType);
 					if (genArgs.Length == 2 && genArgs[0] == typeof(string) && node is ArrayDict dictNode)
 					{
 						var valueType = genArgs[1];
@@ -1500,7 +1538,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// Lists
 				if (typeof(IList).IsAssignableFrom(targetType) && node is IList listNode)
 				{
-					var elemType = targetType.IsGenericType ? targetType.GetGenericArguments()[0] : typeof(object);
+					var elemType = targetType.IsGenericType ? GetGenericArguments(targetType)[0] : typeof(object);
 					var list = (IList)Activator.CreateInstance(targetType);
 					foreach (var elem in listNode)
 					{
@@ -1556,7 +1594,7 @@ namespace Beamable.Serialization.SmallerJSON
 			/// nested [Serializable] class => default-constructed instance with its own fields defaulted,
 			/// value types => their zero value. Anything without a usable parameterless ctor => null.
 			/// </summary>
-			private static object CreateJsonUtilityDefault(Type type, int depth)
+			internal static object CreateJsonUtilityDefault(Type type, int depth)
 			{
 				if (type == null) return null;
 				type = Nullable.GetUnderlyingType(type) ?? type;
@@ -1574,7 +1612,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 				// Nested serializable class: instantiate and recursively default its serializable fields.
 				if (type.IsClass && !type.IsAbstract && depth < MaxDefaultDepth &&
-				    type.GetConstructor(Type.EmptyTypes) != null)
+				    HasDefaultConstructor(type))
 				{
 					var model = TypeModels.Get(type);
 					var instance = CreateInstance(model);
@@ -1595,7 +1633,7 @@ namespace Beamable.Serialization.SmallerJSON
 			/// <see cref="IJsonInstanceFactory"/> when there is one for the type, and with the
 			/// constructor without parameters otherwise.
 			/// </summary>
-			private static object CreateInstance(SerializedTypeModel model)
+			internal static object CreateInstance(SerializedTypeModel model)
 			{
 				if (Converters.InstanceFactoryCount > 0 && Converters.TryCreateInstance(model.Type, out var made))
 				{
@@ -1665,6 +1703,169 @@ namespace Beamable.Serialization.SmallerJSON
 				return !TryGetSemanticPrimitiveType(type, out _);
 			}
 
+			/// <summary>
+			/// How a JSON object and a JSON array are read into a type, worked out once for the
+			/// type. It answers what <see cref="ConvertToType"/> would do with an
+			/// <see cref="ArrayDict"/> or a list for that type, so that the parser can do the
+			/// same without making the ArrayDict or the list first.
+			/// </summary>
+			internal sealed class ReadShape
+			{
+				public const byte ParseFirst = 0;
+				public const byte PlainObject = 1;
+				public const byte StringDictionary = 2;
+				public const byte List = 3;
+				public const byte Array = 4;
+
+				/// <summary>The type, or the inner type of a nullable.</summary>
+				public Type Type;
+
+				/// <summary>What to do with a JSON object: <see cref="PlainObject"/>, <see cref="StringDictionary"/> or <see cref="ParseFirst"/>.</summary>
+				public byte ForObject;
+
+				/// <summary>What to do with a JSON array: <see cref="List"/>, <see cref="Array"/> or <see cref="ParseFirst"/>.</summary>
+				public byte ForArray;
+
+				/// <summary>The type of the values of the dictionary.</summary>
+				public Type ValueType;
+
+				/// <summary>The type of the elements of the list or the array.</summary>
+				public Type ElementType;
+			}
+
+			private static readonly ConcurrentDictionary<Type, ReadShape> ReadShapes = new ConcurrentDictionary<Type, ReadShape>();
+			private static readonly ArrayDict SampleObjectNode = new ArrayDict();
+			private static readonly List<object> SampleArrayNode = new List<object>();
+
+			/// <summary>
+			/// Get the <see cref="ReadShape"/> of a type, or null when a converter reads the type.
+			/// </summary>
+			internal static ReadShape GetReadShape(Type targetType)
+			{
+				if (!ReadShapes.TryGetValue(targetType, out var shape))
+				{
+					shape = BuildReadShape(targetType);
+					ReadShapes[targetType] = shape;
+				}
+
+				// converters come and go, so this is asked every time.
+				if (Converters.ConverterCount > 0 && Converters.TryGetConverter(shape.Type, out _))
+				{
+					return null;
+				}
+
+				return shape;
+			}
+
+			// each test here stands for one branch of ConvertToType, in the order of that
+			// method. A type that takes one of the less common branches is left to that method.
+			private static ReadShape BuildReadShape(Type targetType)
+			{
+				var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+				var shape = new ReadShape { Type = type };
+				if (TryGetSemanticPrimitiveType(type, out _)
+				    || type.IsEnum
+				    || type.IsAbstract
+				    || type.IsInterface
+				    || type.IsPointer
+				    || type.IsGenericTypeDefinition
+				    || type == typeof(string)
+				    || type == typeof(bool)
+				    || type == typeof(long)
+				    || type == typeof(int)
+				    || type == typeof(double)
+				    || type == typeof(float)
+				    || type == typeof(decimal))
+				{
+					return shape;
+				}
+
+				bool isDictionary = typeof(IDictionary).IsAssignableFrom(type);
+				bool isList = typeof(IList).IsAssignableFrom(type);
+
+				if (!type.IsInstanceOfType(SampleObjectNode))
+				{
+					if (isDictionary)
+					{
+						var arguments = type.IsGenericType ? GetGenericArguments(type) : null;
+						if (!isList && !type.IsArray && arguments != null && arguments.Length == 2 && arguments[0] == typeof(string))
+						{
+							shape.ForObject = ReadShape.StringDictionary;
+							shape.ValueType = arguments[1];
+						}
+					}
+					else if (!isList && !type.IsArray)
+					{
+						shape.ForObject = ReadShape.PlainObject;
+					}
+				}
+
+				if (!type.IsInstanceOfType(SampleArrayNode) && !isDictionary)
+				{
+					if (type.IsArray)
+					{
+						if (type.GetArrayRank() == 1 && !type.GetElementType().IsPointer)
+						{
+							shape.ForArray = ReadShape.Array;
+							shape.ElementType = type.GetElementType();
+						}
+					}
+					else if (isList)
+					{
+						shape.ForArray = ReadShape.List;
+						shape.ElementType = type.IsGenericType ? GetGenericArguments(type)[0] : typeof(object);
+					}
+				}
+
+				return shape;
+			}
+
+			// what reflection said about a type the last time it was asked. These used to be
+			// asked again for every list, every dictionary, every missing field and every
+			// semantic value that was read.
+			private static readonly ConcurrentDictionary<Type, Type[]> GenericArgumentsOfTypes = new ConcurrentDictionary<Type, Type[]>();
+			private static readonly ConcurrentDictionary<Type, bool> TypesWithDefaultConstructor = new ConcurrentDictionary<Type, bool>();
+			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticStringConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
+			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticLongConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
+
+			private static Type[] GetGenericArguments(Type type)
+			{
+				if (!GenericArgumentsOfTypes.TryGetValue(type, out var arguments))
+				{
+					arguments = type.GetGenericArguments();
+					GenericArgumentsOfTypes[type] = arguments;
+				}
+
+				return arguments;
+			}
+
+			private static bool HasDefaultConstructor(Type type)
+			{
+				if (!TypesWithDefaultConstructor.TryGetValue(type, out var has))
+				{
+					has = type.GetConstructor(Type.EmptyTypes) != null;
+					TypesWithDefaultConstructor[type] = has;
+				}
+
+				return has;
+			}
+
+			/// <summary>
+			/// Get the public constructor of a semantic type that takes one string, or one long.
+			/// </summary>
+			/// <returns>null when the type has no such constructor</returns>
+			private static System.Reflection.ConstructorInfo GetSemanticConstructor(Type semanticType, Type parameterType)
+			{
+				var cache = parameterType == typeof(string) ? SemanticStringConstructors : SemanticLongConstructors;
+				if (!cache.TryGetValue(semanticType, out var constructor))
+				{
+					constructor = semanticType.GetConstructor(new[] { parameterType });
+					cache[semanticType] = constructor;
+				}
+
+				return constructor;
+			}
+
 			// what was worked out for each type: the primitive type of a semantic type, or null
 			// for a type that is not one. Looking through the interfaces of a type is slow, and it
 			// used to happen for every value that was read.
@@ -1698,7 +1899,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// and preserve formatting (leading zeros etc) or validate (ServiceName).
 				if (node is string s)
 				{
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor != null) return stringCtor.Invoke(new object[] { s });
 
 					if (primitiveType == typeof(long))
@@ -1709,7 +1910,7 @@ namespace Beamable.Serialization.SmallerJSON
 							throw new FormatException($"Cannot parse '{s}' as long for semantic type [{semanticType.FullName}].");
 						}
 
-						var longCtor = semanticType.GetConstructor(new[] { typeof(long) });
+						var longCtor = GetSemanticConstructor(semanticType, typeof(long));
 						if (longCtor != null) return longCtor.Invoke(new object[] { parsed });
 					}
 
@@ -1721,11 +1922,11 @@ namespace Beamable.Serialization.SmallerJSON
 				if (primitiveType == typeof(long))
 				{
 					var l = Convert.ToInt64(node, System.Globalization.CultureInfo.InvariantCulture);
-					var longCtor = semanticType.GetConstructor(new[] { typeof(long) });
+					var longCtor = GetSemanticConstructor(semanticType, typeof(long));
 					if (longCtor != null) return longCtor.Invoke(new object[] { l });
 
 					// Some semantic types might only expose ctor(string); allow numeric -> string as fallback.
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor != null) return stringCtor.Invoke(new object[] { l.ToString(System.Globalization.CultureInfo.InvariantCulture) });
 
 					throw new MissingMethodException($"Semantic type [{semanticType.FullName}] must have ctor(long) or ctor(string).");
@@ -1734,7 +1935,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// If semantic primitive is string, coerce to string
 				if (primitiveType == typeof(string))
 				{
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor == null)
 						throw new MissingMethodException($"Semantic type [{semanticType.FullName}] must have ctor(string).");
 

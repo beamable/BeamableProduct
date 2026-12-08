@@ -21,6 +21,14 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 		private Dictionary<string, SerializedFieldModel> _bySerializedName;
 
 		/// <summary>
+		/// true when an object of this type can be filled while its JSON is read, member by
+		/// member: each field is read from one name only, no two fields are read from the same
+		/// name, and there are few enough fields to keep track of in one 64-bit number.
+		/// When it is false, the JSON object is parsed first and the fields look their values up.
+		/// </summary>
+		internal readonly bool CanBeReadInOnePass;
+
+		/// <summary>
 		/// The type this model describes.
 		/// </summary>
 		public Type Type { get; }
@@ -84,9 +92,37 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 			AllFieldArray = all.Count == 0 ? NoFields : all.ToArray();
 			FieldArray = notIgnored.Count == all.Count ? AllFieldArray : notIgnored.ToArray();
 			AllFields = new ReadOnlyCollection<SerializedFieldModel>(AllFieldArray);
+			CanBeReadInOnePass = HasOneNameForEachField(FieldArray);
 			Fields = ReferenceEquals(FieldArray, AllFieldArray)
 				? AllFields
 				: new ReadOnlyCollection<SerializedFieldModel>(FieldArray);
+		}
+
+		private static bool HasOneNameForEachField(SerializedFieldModel[] fields)
+		{
+			if (fields.Length > 64)
+			{
+				return false;
+			}
+
+			for (var i = 0; i < fields.Length; i++)
+			{
+				var field = fields[i];
+				if (field.ReadName == null || field.FormerlySerializedAs.Count > 0)
+				{
+					return false;
+				}
+
+				for (var j = 0; j < i; j++)
+				{
+					if (string.Equals(field.ReadName, fields[j].ReadName, StringComparison.Ordinal))
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
 		}
 
 		/// <summary>

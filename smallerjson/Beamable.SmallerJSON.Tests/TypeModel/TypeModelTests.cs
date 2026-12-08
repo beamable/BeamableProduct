@@ -418,7 +418,13 @@ public class TypeModelCacheTests
 		var convention = new LowerCaseConvention();
 		var cache = new TypeModelCache(convention);
 		Assert.AreSame(convention, cache.Convention);
+#if SMALLERJSON_NETSTANDARD
 		Assert.AreSame(ReflectionFieldAccessorFactory.Instance, cache.AccessorFactory);
+#else
+		// the build for modern .NET compiles delegates for the fields that are used often.
+		Assert.AreNotSame(ReflectionFieldAccessorFactory.Instance, cache.AccessorFactory);
+		Assert.AreSame(new TypeModelCache(convention, ReflectionFieldAccessorFactory.Instance).AccessorFactory, ReflectionFieldAccessorFactory.Instance);
+#endif
 		Assert.AreEqual(0, cache.Count);
 		Assert.IsFalse(cache.TryGetCached(typeof(Cased), out _));
 

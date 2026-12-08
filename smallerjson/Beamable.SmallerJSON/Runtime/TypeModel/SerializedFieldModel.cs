@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Reflection;
+using System.Text;
 
 namespace Beamable.Serialization.SmallerJSON.TypeModel
 {
@@ -12,6 +13,7 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 	public sealed class SerializedFieldModel
 	{
 		private readonly IFieldAccessor _accessor;
+		private readonly IJsonFieldWriter _writer;
 		private readonly string[] _formerNames;
 
 		/// <summary>
@@ -61,6 +63,17 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 
 			FormerlySerializedAs = new ReadOnlyCollection<string>(_formerNames);
 			_accessor = accessor ?? ReflectionFieldAccessorFactory.Instance.Create(RawField);
+			_writer = _accessor as IJsonFieldWriter;
+		}
+
+		/// <summary>
+		/// Append the value of the field on <paramref name="target"/> as JSON, when the accessor
+		/// can do that without boxing the value. See <see cref="IJsonFieldWriter"/>.
+		/// </summary>
+		/// <returns>false when nothing was appended, and the value must be read and written the usual way</returns>
+		internal bool TryAppend(object target, StringBuilder builder)
+		{
+			return _writer != null && _writer.TryAppend(target, builder);
 		}
 
 		/// <summary>

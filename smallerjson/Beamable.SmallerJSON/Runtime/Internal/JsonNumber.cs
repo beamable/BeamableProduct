@@ -76,7 +76,26 @@ namespace Beamable.Serialization.SmallerJSON
 		/// <returns>false when the number is not one of the simple kinds; <paramref name="boxed"/> is then null</returns>
 		public static bool TryRead(string chars, int start, int end, bool negative, out object boxed)
 		{
-			boxed = null;
+			if (!TryRead(chars, start, end, negative, out bool isWhole, out long whole, out double real))
+			{
+				boxed = null;
+				return false;
+			}
+
+			boxed = isWhole ? Box(whole) : real;
+			return true;
+		}
+
+		/// <summary>
+		/// <see cref="TryRead(string, int, int, bool, out object)"/> without the box: the number is
+		/// given as <paramref name="whole"/> when <paramref name="isWhole"/> is set, and as
+		/// <paramref name="real"/> otherwise.
+		/// </summary>
+		public static bool TryRead(string chars, int start, int end, bool negative, out bool isWhole, out long whole, out double real)
+		{
+			isWhole = false;
+			whole = 0;
+			real = 0;
 			int pos = start;
 			ulong digits = 0;
 			while (pos < end)
@@ -104,8 +123,8 @@ namespace Beamable.Serialization.SmallerJSON
 
 			if (pos == end)
 			{
-				long whole = (long)digits;
-				boxed = Box(negative ? -whole : whole);
+				isWhole = true;
+				whole = negative ? -(long)digits : (long)digits;
 				return true;
 			}
 
@@ -183,7 +202,7 @@ namespace Beamable.Serialization.SmallerJSON
 				return false;
 			}
 
-			return TryScale(digits, wholeDigits + fractionDigits, exponent - fractionDigits, negative, out boxed);
+			return TryScale(digits, wholeDigits + fractionDigits, exponent - fractionDigits, negative, out real);
 		}
 
 		/// <inheritdoc cref="TryRead(string, int, int, bool, out object)"/>
@@ -340,9 +359,9 @@ namespace Beamable.Serialization.SmallerJSON
 		/// <paramref name="digits"/> times ten to the power of <paramref name="powerOfTen"/>, when
 		/// that can be worked out without a rounding error on the way.
 		/// </summary>
-		private static bool TryScale(ulong digits, int digitCount, int powerOfTen, bool negative, out object boxed)
+		private static bool TryScale(ulong digits, int digitCount, int powerOfTen, bool negative, out double scaled)
 		{
-			boxed = null;
+			scaled = 0;
 			if (digitCount > MaxFractionalDigits)
 			{
 				return false;
@@ -368,7 +387,19 @@ namespace Beamable.Serialization.SmallerJSON
 				value *= PowersOfTen[powerOfTen];
 			}
 
-			boxed = negative ? -value : value;
+			scaled = negative ? -value : value;
+			return true;
+		}
+
+		private static bool TryScale(ulong digits, int digitCount, int powerOfTen, bool negative, out object boxed)
+		{
+			if (!TryScale(digits, digitCount, powerOfTen, negative, out double scaled))
+			{
+				boxed = null;
+				return false;
+			}
+
+			boxed = scaled;
 			return true;
 		}
 	}

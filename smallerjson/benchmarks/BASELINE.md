@@ -244,3 +244,102 @@ Notes:
 - Not yet measured in Unity. On IL2CPP and Mono the gain of the portable loops may differ from what RyuJIT shows
   here. The loops read words only from aligned addresses, so no platform should object to them, but that has not
   been run on an ARMv7 device or in a WebGL build.
+
+## Round four: typed reads and writes
+
+Two changes, both for `Json.Deserialize<T>` and `Json.Serialize` of plain classes:
+
+- **Reading in one pass (both builds).** `Json.Deserialize<T>` no longer builds the tree of dictionaries and lists
+  first. An object, a list, an array or a dictionary with string keys is filled while its text is read. A value of
+  any other kind (a field of type `object`, a type with a converter, a type whose fields have former names) is still
+  parsed into a tree and converted from there. When the one-pass reading throws, the document is read again the old
+  way, so a broken document gives what it always gave.
+- **Compiled field access (`net8.0` build only, and only where the runtime can compile code).** A field is read and
+  written through reflection for its first 64 uses and through a compiled delegate after that. Number and boolean
+  fields are written to the output without a box. Unity keeps reflection: IL2CPP cannot compile at run time.
+
+Also cached for both builds: the generic arguments of a list or dictionary type, whether a type has a default
+constructor, and the constructor of a semantic type.
+
+"Before" is round three. The machine was about 10% slower in this session than in the last one (see the unchanged
+`ToJson_Large` and `FromJson_Large` rows), so the gains below are a little understated.
+
+| Benchmark | Before | Portable build | Change | `net8.0` build | Change |
+|---|---:|---:|---:|---:|---:|
+| `ReadObject_Small` | 2.41 μs | 1.91 μs | -21% | 1.55 μs | -39% |
+| `ReadObject_Large` | 1.26 ms | 955.36 μs | -24% | 769.33 μs | -41% |
+| `WriteObject_Small` | 1.15 μs | 1.23 μs | +7% | 689.96 ns | -39% |
+| `WriteObject_Large` | 584.33 μs | 654.58 μs | +12% | 379.40 μs | -36% |
+| `GetFieldValue` | 24.18 ns | 26.16 ns | +8% | 4.72 ns | -80% |
+| `SetFieldValue` | 21.95 ns | 22.68 ns | +3% | 5.96 ns | -78% |
+| `ToJson_Large` (unchanged code) | 393.47 μs | 453.87 μs | +15% | 468.16 μs | +15% |
+| `FromJson_Large` (unchanged code) | 873.72 μs | 943.50 μs | +8% | 937.61 μs | +12% |
+
+Allocated, the same in both builds unless noted:
+
+| Benchmark | Before | Now |
+|---|---:|---:|
+| `ReadObject_Small` | 2720 B | 1552 B |
+| `ReadObject_Large` | 1.38 MB | 795.3 KB |
+| `WriteObject_Small` (`net8.0`) | 1248 B | 1008 B |
+| `WriteObject_Large` (`net8.0`) | 617.5 KB | 497.2 KB |
+
+For scale, `System.Text.Json` in the same session: reading the large object 746.97 μs and 742.1 KB, writing it
+529.70 μs and 499.4 KB.
+
+Notes:
+
+- The portable rows for writing and for field access did not change in code; their plus signs are the slower
+  session.
+- `GetFieldValue` and `SetFieldValue` still allocate 24 B: the benchmark asks for the value as an `object`. The
+  serializer's own path for numbers does not.
+- `FromJson` and `ToJson` (the `JsonSerializable` streams) are not touched by this round. `FromJson` is the subject
+  of round five.
+- Found while testing: a colon where an array expects a value (`[1,:]`) was read forever, one null after another,
+  until memory ran out. That was so before this work too. Both parsers now give up on such an array as on any other
+  broken text.
+- Not yet measured in Unity.
+
+## Round five: `FromJson` without the tree
+
+`JsonSerializable.FromJson<T>` and `FromJsonArray<T>` no longer build the tree of dictionaries and lists. The
+document is read onto a `JsonTape`: a flat list that notes, for each value, what it is and where it is in the text.
+The tape is one array of numbers, kept for each thread and used again by the next document.
+
+`LoadStream` reads from the tape directly:
+
+- a number is read from the text into the field, without a box;
+- a string is made only when it is asked for, and a member nobody asks for costs nothing more than its place on the
+  tape;
+- a nested object, a list or an array of serializable objects is read where it is;
+- members are found by comparing the name with the text, starting after the member that was found last, so a
+  class that asks for its members in the order of the document finds each one at once.
+
+Everything else gets the value it always got: for a dictionary field, a merge by id, a factory, an object marked as
+partial, a Unity type, a date or a value of an unexpected kind, that one member is made into its dictionary or list,
+and the old code reads it. `LoadStream.Init(IDictionary, ...)` and everything that starts from a dictionary is
+unchanged.
+
+"Before" is round four, measured in the same hour.
+
+| Benchmark | Before | Portable build | Change | `net8.0` build | Change |
+|---|---:|---:|---:|---:|---:|
+| `FromJson_Small` | 1.70 μs | 1.22 μs | -28% | 1.32 μs | -22% |
+| `FromJson_Large` | 943.50 μs | 613.20 μs | -35% | 639.71 μs | -32% |
+
+| Benchmark | Allocated before | Allocated now |
+|---|---:|---:|
+| `FromJson_Small` | 2552 B | 1.41 KB |
+| `FromJson_Large` | 1.27 MB | 724.4 KB |
+
+For scale, in the same session: `ParseString_Large`, which only builds the tree for the same text, takes 545.91 μs
+and 948.2 KB, so the typed object now costs about what the tree alone does and takes less memory. `System.Text.Json`
+reads the same object in 696.20 μs and 724.7 KB.
+
+Notes:
+
+- What is left of the allocation is the result itself and one box for each element of an array or list of numbers,
+  which `SerializeArray` and `SerializeList` have always made.
+- `LoadStream.curDict` is null while a stream reads from a tape. Nothing in this repository reads that field from
+  outside the stream; code that does would have to use `GetValue` or `HasKey`, which work in both cases.
+- Not yet measured in Unity.

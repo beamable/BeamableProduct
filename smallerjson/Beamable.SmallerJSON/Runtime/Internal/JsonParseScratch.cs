@@ -146,6 +146,14 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// The value at <paramref name="index"/> of the stack.
+		/// </summary>
+		public object ValueAt(int index)
+		{
+			return _values[index];
+		}
+
+		/// <summary>
 		/// Get the text of an object key as a string, from the table when it is there.
 		/// </summary>
 		public string GetKey(string chars, int start, int length)

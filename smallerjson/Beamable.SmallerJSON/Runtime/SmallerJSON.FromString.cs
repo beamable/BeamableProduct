@@ -76,9 +76,231 @@ namespace Beamable.Serialization.SmallerJSON
 			_scratch = JsonParseScratch.Rent();
 		}
 
+		/// <summary>
+		/// A parser that starts in the middle of the text, at a value that was found before.
+		/// </summary>
+		internal StringBasedParser(string jsonChars, int position)
+		{
+			_chars = jsonChars;
+			_pos = position;
+			_length = _chars.Length;
+			_scratch = JsonParseScratch.Rent();
+		}
+
 		public void Dispose()
 		{
 			JsonParseScratch.Return(_scratch);
+		}
+
+		/// <summary>
+		/// Read the string the parser stands at.
+		/// </summary>
+		internal string ReadString()
+		{
+			return ParseString(false);
+		}
+
+		/// <summary>
+		/// Read the next value onto <paramref name="tape"/>. The methods below go through the text
+		/// exactly as <see cref="ParseObject"/> and <see cref="ParseArray"/> do, and note where
+		/// each value is where those two make it.
+		/// </summary>
+		internal void WriteTape(JsonTape tape)
+		{
+			TapeByToken(NextToken(), tape);
+		}
+
+		void TapeByToken(TOKEN token, JsonTape tape)
+		{
+			int start = _pos;
+			switch (token)
+			{
+				case TOKEN.STRING:
+					bool simple = SkipString();
+					tape.Add((int)JsonTapeKind.String | (simple ? JsonTape.SimpleString : 0), start, _pos);
+					break;
+				case TOKEN.NUMBER:
+					bool floatingPoint = false;
+					if (PeekChar() == '-')
+					{
+						++_pos;
+					}
+
+					_pos = JsonScan.ScanNumber(_chars, _pos, _length, ref floatingPoint);
+					tape.Add((int)JsonTapeKind.Number | (floatingPoint ? JsonTape.Fraction : 0), start, _pos);
+					break;
+				case TOKEN.CURLY_OPEN:
+					TapeObject(tape);
+					break;
+				case TOKEN.SQUARED_OPEN:
+					TapeArray(tape);
+					break;
+				case TOKEN.TRUE:
+					tape.Add((int)JsonTapeKind.True, start, _pos);
+					break;
+				case TOKEN.FALSE:
+					tape.Add((int)JsonTapeKind.False, start, _pos);
+					break;
+				default:
+					tape.Add((int)JsonTapeKind.Null, start, _pos);
+					break;
+			}
+		}
+
+		void TapeObject(JsonTape tape)
+		{
+			int node = tape.Add((int)JsonTapeKind.Object, _pos, 0);
+			int count = 0;
+
+			// a name that is there twice has to be known, because a search finds the first one
+			// only. Names are told apart roughly by a bit each; two names with the same bit are
+			// compared.
+			ulong namesSeen = 0;
+			bool repeatedNames = false;
+
+			// ditch opening brace
+			_pos++;
+
+			// {
+			while (true)
+			{
+				switch (NextToken())
+				{
+					case TOKEN.NONE:
+						tape.Fail(node);
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.CURLY_CLOSE:
+						tape.Close(node, count, repeatedNames);
+						return;
+					default:
+						// name
+						int nameStart = _pos;
+						bool simple = SkipString();
+						int nameLength = _pos - nameStart - 2;
+						int nameNode = tape.Add((int)JsonTapeKind.String | (simple ? JsonTape.SimpleString : 0), nameStart, _pos);
+
+						// :
+						if (NextToken() != TOKEN.COLON)
+						{
+							tape.Fail(node);
+							return;
+						}
+						// ditch the colon
+						_pos++;
+
+						if (!repeatedNames)
+						{
+							if (!simple)
+							{
+								repeatedNames = true;
+							}
+							else
+							{
+								int mix = nameLength;
+								if (nameLength > 0)
+								{
+									mix += _chars[nameStart + 1] * 7 + _chars[nameStart + nameLength] * 13;
+								}
+
+								ulong bit = 1UL << (mix & 63);
+								if ((namesSeen & bit) != 0)
+								{
+									repeatedNames = tape.HasNameBefore(node, nameNode);
+								}
+
+								namesSeen |= bit;
+							}
+						}
+
+						// value
+						TapeByToken(NextToken(), tape);
+						count++;
+						break;
+				}
+			}
+		}
+
+		void TapeArray(JsonTape tape)
+		{
+			int node = tape.Add((int)JsonTapeKind.Array, _pos, 0);
+			int count = 0;
+
+			// ditch opening bracket
+			_pos++;
+
+			// [
+			while (true)
+			{
+				TOKEN nextToken = NextToken();
+
+				switch (nextToken)
+				{
+					case TOKEN.NONE:
+					case TOKEN.COLON:
+						tape.Fail(node);
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.SQUARED_CLOSE:
+						tape.Close(node, count, false);
+						return;
+					default:
+						TapeByToken(nextToken, tape);
+						count++;
+						break;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Go past a string as <see cref="ParseString"/> does, without making it.
+		/// </summary>
+		/// <returns>true when the string ends with its quote and has no escapes</returns>
+		bool SkipString()
+		{
+			// ditch opening quote
+			_pos++;
+
+			bool hasEscapes = false;
+			while (_pos < _length)
+			{
+				int runEnd = JsonScan.IndexOfQuoteOrBackslash(_chars, _pos, _length);
+				if (runEnd > _pos)
+				{
+					_pos = runEnd;
+					if (_pos >= _length)
+					{
+						break;
+					}
+				}
+
+				char c = _chars[_pos++];
+				if (c == '"')
+				{
+					return !hasEscapes;
+				}
+
+				// a backslash
+				hasEscapes = true;
+				if (_pos >= _length)
+				{
+					break;
+				}
+
+				if (_chars[_pos++] == 'u')
+				{
+					if (_pos + 3 >= _length)
+					{
+						break;
+					}
+
+					_pos += 4;
+				}
+			}
+
+			return false;
 		}
 
 		IDictionary<string, object> ParseObject()
@@ -142,6 +364,8 @@ namespace Beamable.Serialization.SmallerJSON
 				switch (nextToken)
 				{
 					case TOKEN.NONE:
+					// a colon is not consumed by NextToken, so as a value it would be read forever.
+					case TOKEN.COLON:
 						_scratch.Drop(stackStart);
 						return null;
 					case TOKEN.COMMA:
@@ -150,6 +374,275 @@ namespace Beamable.Serialization.SmallerJSON
 						return _scratch.PopArray(stackStart);
 					default:
 						_scratch.Push(ParseByToken(nextToken));
+						break;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Read the next value as an instance of <paramref name="targetType"/>. The result is
+		/// what <c>Json.ObjectMapper.ConvertToType(ParseValue(), targetType)</c> gives.
+		///
+		/// An object, a list, an array or a dictionary of the usual kind is filled while its
+		/// text is read: the methods below go through the text exactly as
+		/// <see cref="ParseObject"/> and <see cref="ParseArray"/> do, and hand each value to its
+		/// place in the result where those two put it on the stack. Any other value is parsed
+		/// into the tree and converted from there, as it always was.
+		///
+		/// What differs from converting a finished tree is the order of things, which only code
+		/// that runs during the conversion can see: the values of an object are converted in the
+		/// order of the text and not in the order of the fields, and when the text is broken, the
+		/// values before the broken place have been converted (and then dropped) by the time it
+		/// is found.
+		/// </summary>
+		public object ParseValueAs(Type targetType)
+		{
+			return ReadByTokenAs(NextToken(), targetType);
+		}
+
+		object ReadByTokenAs(TOKEN token, Type targetType)
+		{
+			if (token == TOKEN.CURLY_OPEN)
+			{
+				var shape = Json.ObjectMapper.GetReadShape(targetType);
+				if (shape != null)
+				{
+					if (shape.ForObject == Json.ObjectMapper.ReadShape.PlainObject)
+					{
+						var model = Json.TypeModels.Get(shape.Type);
+						if (model.CanBeReadInOnePass)
+						{
+							return ReadObjectAs(model, targetType);
+						}
+					}
+					else if (shape.ForObject == Json.ObjectMapper.ReadShape.StringDictionary)
+					{
+						return ReadDictionaryAs(shape, targetType);
+					}
+				}
+			}
+			else if (token == TOKEN.SQUARED_OPEN)
+			{
+				var shape = Json.ObjectMapper.GetReadShape(targetType);
+				if (shape != null)
+				{
+					if (shape.ForArray == Json.ObjectMapper.ReadShape.List)
+					{
+						return ReadListAs(shape, targetType);
+					}
+
+					if (shape.ForArray == Json.ObjectMapper.ReadShape.Array)
+					{
+						return ReadArrayAs(shape, targetType);
+					}
+				}
+			}
+
+			return Json.ObjectMapper.ConvertToType(ParseByToken(token), targetType);
+		}
+
+		/// <summary>
+		/// What a container that could not be read turns into: the parser gives null for it,
+		/// and null is converted to the default of the type.
+		/// </summary>
+		static object Unreadable(Type targetType)
+		{
+			return Json.ObjectMapper.ConvertToType(null, targetType);
+		}
+
+		object ReadObjectAs(TypeModel.SerializedTypeModel model, Type targetType)
+		{
+			object instance = Json.ObjectMapper.CreateInstance(model);
+			var fields = model.FieldArray;
+
+			// one bit for each field that has been given a value.
+			ulong seen = 0;
+
+			// the members of a document are most often in the order of the fields.
+			int expected = 0;
+
+			// ditch opening brace
+			_pos++;
+
+			// {
+			while (true)
+			{
+				switch (NextToken())
+				{
+					case TOKEN.NONE:
+						return Unreadable(targetType);
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.CURLY_CLOSE:
+						for (int i = 0; i < fields.Length; i++)
+						{
+							if ((seen & (1UL << i)) == 0)
+							{
+								// Field omitted from JSON: default to a JsonUtility-parity non-null value
+								// so downstream code keeps its historical non-nullable guarantees.
+								fields[i].SetValue(instance, Json.ObjectMapper.CreateJsonUtilityDefault(fields[i].FieldType, 0));
+							}
+						}
+
+						if (instance is ISerializationCallbackReceiver receiver)
+						{
+							receiver.OnAfterDeserialize();
+						}
+
+						return instance;
+					default:
+						// name
+						string name = ParseString(true);
+						if (name == null)
+						{
+							return Unreadable(targetType);
+						}
+
+						// :
+						if (NextToken() != TOKEN.COLON)
+						{
+							return Unreadable(targetType);
+						}
+						// ditch the colon
+						_pos++;
+
+						int index = -1;
+						if (expected < fields.Length && string.Equals(name, fields[expected].ReadName, StringComparison.Ordinal))
+						{
+							index = expected;
+						}
+						else
+						{
+							for (int i = 0; i < fields.Length; i++)
+							{
+								if (string.Equals(name, fields[i].ReadName, StringComparison.Ordinal))
+								{
+									index = i;
+									break;
+								}
+							}
+						}
+
+						// a name no field is read from, or a name that is there for the second
+						// time: the value is read and dropped. A lookup finds the first one only.
+						if (index < 0 || (seen & (1UL << index)) != 0)
+						{
+							ParseValue();
+							break;
+						}
+
+						seen |= 1UL << index;
+						expected = index + 1;
+						var field = fields[index];
+						field.SetValue(instance, ReadByTokenAs(NextToken(), field.FieldType));
+						break;
+				}
+			}
+		}
+
+		object ReadDictionaryAs(Json.ObjectMapper.ReadShape shape, Type targetType)
+		{
+			var dictionary = (System.Collections.IDictionary)Activator.CreateInstance(shape.Type);
+
+			// ditch opening brace
+			_pos++;
+
+			// {
+			while (true)
+			{
+				switch (NextToken())
+				{
+					case TOKEN.NONE:
+						return Unreadable(targetType);
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.CURLY_CLOSE:
+						return dictionary;
+					default:
+						// name
+						string name = ParseString(true);
+						if (name == null)
+						{
+							return Unreadable(targetType);
+						}
+
+						// :
+						if (NextToken() != TOKEN.COLON)
+						{
+							return Unreadable(targetType);
+						}
+						// ditch the colon
+						_pos++;
+
+						dictionary[name] = ReadByTokenAs(NextToken(), shape.ValueType);
+						break;
+				}
+			}
+		}
+
+		object ReadListAs(Json.ObjectMapper.ReadShape shape, Type targetType)
+		{
+			var list = (System.Collections.IList)Activator.CreateInstance(shape.Type);
+
+			// ditch opening bracket
+			_pos++;
+
+			// [
+			while (true)
+			{
+				TOKEN nextToken = NextToken();
+
+				switch (nextToken)
+				{
+					case TOKEN.NONE:
+					// a colon is not consumed by NextToken, so as a value it would be read forever.
+					case TOKEN.COLON:
+						return Unreadable(targetType);
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.SQUARED_CLOSE:
+						return list;
+					default:
+						list.Add(ReadByTokenAs(nextToken, shape.ElementType));
+						break;
+				}
+			}
+		}
+
+		object ReadArrayAs(Json.ObjectMapper.ReadShape shape, Type targetType)
+		{
+			// the length of an array is not known before its end, so the elements wait on the stack.
+			int stackStart = _scratch.Count;
+
+			// ditch opening bracket
+			_pos++;
+
+			// [
+			while (true)
+			{
+				TOKEN nextToken = NextToken();
+
+				switch (nextToken)
+				{
+					case TOKEN.NONE:
+					// a colon is not consumed by NextToken, so as a value it would be read forever.
+					case TOKEN.COLON:
+						_scratch.Drop(stackStart);
+						return Unreadable(targetType);
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.SQUARED_CLOSE:
+						int length = _scratch.Count - stackStart;
+						var array = Array.CreateInstance(shape.ElementType, length);
+						for (int i = 0; i < length; i++)
+						{
+							array.SetValue(_scratch.ValueAt(stackStart + i), i);
+						}
+
+						_scratch.Drop(stackStart);
+						return array;
+					default:
+						_scratch.Push(ReadByTokenAs(nextToken, shape.ElementType));
 						break;
 				}
 			}
