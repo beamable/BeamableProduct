@@ -15,8 +15,22 @@
         <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
     </ItemGroup>
 
+    <!--
+        The library has two builds: netstandard2.0 (what Unity and Beamable.Common use) and net8.0.
+        A net10.0 test project picks the net8.0 one. To test the netstandard2.0 build, run
+
+            dotnet test -p:SmallerJsonForceNetStandard=true
+
+        Both runs must pass, with the same golden files.
+    -->
+    <PropertyGroup Condition="'$(SmallerJsonForceNetStandard)' == 'true'">
+        <DefineConstants>$(DefineConstants);SMALLERJSON_NETSTANDARD</DefineConstants>
+    </PropertyGroup>
+
     <ItemGroup>
-        <ProjectReference Include="..\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj" />
+        <ProjectReference Include="..\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj">
+            <SetTargetFramework Condition="'$(SmallerJsonForceNetStandard)' == 'true'">TargetFramework=netstandard2.0</SetTargetFramework>
+        </ProjectReference>
     </ItemGroup>
 
 </Project>

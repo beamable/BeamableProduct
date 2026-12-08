@@ -62,7 +62,12 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 			var hasSerializeField = field.GetCustomAttribute(SerializeFieldType) != null;
 			// Compiler-generated backing fields are included only when explicitly marked [SerializeField].
 			var isGeneratedByCompiler = field.GetCustomAttribute(CompilerGeneratedType) != null;
-			return (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
+			// IsNotSerialized is true for a field marked [NonSerialized]. Modern .NET marks the property
+			// obsolete, together with binary formatters; the flag it reads is still set by the compiler.
+#pragma warning disable SYSLIB0050
+			var isNotSerialized = field.IsNotSerialized;
+#pragma warning restore SYSLIB0050
+			return (hasSerializeField || !isNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
 		}
 
 		public Type GetElementType(Type type)

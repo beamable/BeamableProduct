@@ -23,12 +23,15 @@ This package is versioned on its own. Its version is not tied to the Beamable CL
   and kept. Other serializers can use it with their own rules.
 - `Json.TypeModels`, the cache `Json` reads its field lists from. Use `Prewarm` to build models ahead of time, and
   `Register` to give a type a model of your own.
+- The package has two builds, `netstandard2.0` and `net8.0`, with the same public API.
 
 ### Changed
 
 - `Json.Serialize` and `Json.Deserialize<T>` no longer use reflection to list the fields of an object each time they
   see it. The list is built on the first use of a type and reused. The JSON that is written and the objects that are
   read are the same as before.
+- Strings are written and read in runs of plain characters, in place of one character at a time, and writing a
+  string no longer copies it into a `char[]` first. The output is the same as before.
 
 ### Known issues
 

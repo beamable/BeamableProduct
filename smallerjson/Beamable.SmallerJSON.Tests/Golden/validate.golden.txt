@@ -110,6 +110,66 @@ invalid
 invalid
 ### string with structure characters
 invalid
+### string only escape
+invalid
+### string starts with escape
+invalid
+### string ends with escape
+invalid
+### string escaped quote at end
+invalid
+### string escape then long run
+invalid
+### string long run then escape
+invalid
+### string consecutive escapes
+invalid
+### string escapes between runs
+invalid
+### string unicode escape then run
+invalid
+### string run then unicode escape
+invalid
+### string unicode escapes between runs
+invalid
+### string two digit unicode escape after run
+invalid
+### string three digit unicode escape after run
+invalid
+### string unicode escape cut by end of input
+invalid
+### string escape then raw non ascii
+invalid
+### string raw non ascii then escape
+invalid
+### string raw non ascii between escapes
+invalid
+### string unknown escape between runs
+invalid
+### string backslash before closing quote of next
+valid
+### strings in array with escapes
+valid
+### object escaped keys and values
+valid
+### object repeated keys
+valid
+### object many distinct keys
+valid
+### number followed by letters
+invalid
+### number followed by brace
+valid
+### numbers with exponents in array
+valid
+### number then whitespace then close
+valid
+### long whitespace runs
+valid
+### whitespace other kinds
+valid
+### whitespace inside string kept
+invalid
 ### array empty
 valid
 ### array empty with space

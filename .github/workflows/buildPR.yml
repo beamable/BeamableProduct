@@ -124,10 +124,17 @@ jobs:
         run: dotnet restore smallerjson/Beamable.SmallerJSON.Tests
       - name: Build
         run: dotnet build --configuration Release --no-restore smallerjson/Beamable.SmallerJSON.Tests
-      - name: Test
+      - name: Test (net8.0 build of the library)
         run: dotnet test --configuration Release --no-build smallerjson/Beamable.SmallerJSON.Tests
+      - name: Test (netstandard2.0 build of the library)
+        # this is the build Unity and Beamable.Common use. The test project is built again against it.
+        run: dotnet test --configuration Release smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+      - name: Build benchmarks
+        # the benchmarks are not run here; this only keeps them compiling.
+        run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.Benchmarks
       - name: Pack
         # the package must pack on its own, without the rest of the solution.
+        # Package validation fails this step when the two target frameworks differ in public API.
         run: dotnet pack smallerjson/Beamable.SmallerJSON --configuration Release -o ./smallerjson-build
   testCli:
     needs: buildCollector

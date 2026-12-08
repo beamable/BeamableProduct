@@ -88,6 +88,42 @@ public class CharacterizationTests
 		("string looks like number", "\"123\""),
 		("string with structure characters", "\"{[,:]}\""),
 
+		// strings: plain runs next to escapes, which is where the scanning loops change state
+		("string only escape", "\"\\n\""),
+		("string starts with escape", "\"\\nabc\""),
+		("string ends with escape", "\"abc\\n\""),
+		("string escaped quote at end", "\"abc\\\"\""),
+		("string escape then long run", "\"a\\nbcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\""),
+		("string long run then escape", "\"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\\t\""),
+		("string consecutive escapes", "\"\\\\\\\"\\n\\t\\/\\b\\f\\r\""),
+		("string escapes between runs", "\"ab\\ncd\\tef\\\\gh\\\"ij\""),
+		("string unicode escape then run", "\"\\u0041bcd\""),
+		("string run then unicode escape", "\"abc\\u0044\""),
+		("string unicode escapes between runs", "\"a\\u0042c\\u0044e\""),
+		("string two digit unicode escape after run", "\"ab\\u00\""),
+		("string three digit unicode escape after run", "\"ab\\u004\""),
+		("string unicode escape cut by end of input", "\"ab\\u0041"),
+		("string escape then raw non ascii", "\"\\n\u00e9\u4e2d\""),
+		("string raw non ascii then escape", "\"\u00e9\\t" + EMOJI + "x\""),
+		("string raw non ascii between escapes", "\"\\n\u00e9\\n\u4e2d\\n\""),
+		("string unknown escape between runs", "\"ab\\qcd\\zef\""),
+		("string backslash before closing quote of next", "[\"a\\\\\",\"b\"]"),
+		("strings in array with escapes", "[\"plain\",\"e\\nscaped\",\"\",\"plain again\",\"\\\"\"]"),
+		("object escaped keys and values", "{\"a\\tb\":\"c\\nd\",\"plain\":\"x\",\"\\u0041\":\"\\u0042\"}"),
+		("object repeated keys", "[{\"k\":1,\"k\\n\":2},{\"k\":3,\"k\\n\":4},{\"k\":5,\"other\":6}]"),
+		("object many distinct keys",
+		 "{\"k00\":0,\"k01\":1,\"k02\":2,\"k03\":3,\"k04\":4,\"k05\":5,\"k06\":6,\"k07\":7,\"k08\":8,\"k09\":9,\"k10\":10,\"k11\":11," +
+		 "\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k00\":23}"),
+
+		// numbers and whitespace: where the scan stops
+		("number followed by letters", "12abc"),
+		("number followed by brace", "[12]"),
+		("numbers with exponents in array", "[1e2,-3.5E-2,+4,5e,6.,7-8]"),
+		("number then whitespace then close", "[ 1 \t\r\n ]"),
+		("long whitespace runs", "{" + new string(' ', 70) + "\"a\"" + new string('\n', 70) + ":" + new string('\t', 70) + "1" + new string('\r', 70) + "}"),
+		("whitespace other kinds", "[1,\u000b2,\u00853,\u20284]"),
+		("whitespace inside string kept", "\"  a \t b  \""),
+
 		// arrays
 		("array empty", "[]"),
 		("array empty with space", "[ ]"),
@@ -306,6 +342,16 @@ public class CharacterizationTests
 		Case("string lone surrogate", () => "\ud83d");
 		Case("string line separators", () => "\u2028\u2029");
 		Case("string printable ascii", () => new string(Enumerable.Range(32, 95).Select(i => (char)i).ToArray()));
+		Case("string escape at start", () => "\nabc");
+		Case("string escape at end", () => "abc\n");
+		Case("string escape in middle of long runs", () => new string('a', 80) + "\"" + new string('b', 80));
+		Case("string consecutive escapes", () => "\"\"\\\\\n\n\u0001\u0002");
+		Case("string non ascii between runs", () => "abc\u00e9def\u4e2dghi" + EMOJI + "jkl");
+		Case("string single quote", () => "\"");
+		Case("string single backslash", () => "\\");
+		Case("string delete and tilde", () => "~\u007f~");
+		Case("string space and unit separator", () => " \u001f ");
+		Case("string long plain", () => new string('x', 1000));
 
 		// collections
 		Case("array empty", () => new int[0]);
@@ -362,6 +408,10 @@ public class CharacterizationTests
 		Case("raw json null provider in class", () => new HoldsRawJson());
 		Case("raw json null text", () => new RawJsonProvider());
 		Case("raw json in list", () => new List<object> { new RawJsonProvider { Json = "1" }, new RawJsonProvider { Json = "[]" } });
+		Case("raw json keeps quotes and backslashes", () => new RawJsonProvider { Json = "{\"a\":\"b\\\"c\\\\\"}" });
+		Case("raw json control characters between runs", () => new RawJsonProvider { Json = "[1,\t2,\r\n3,\u007f4]" });
+		Case("raw json empty", () => new RawJsonProvider { Json = "" });
+		Case("raw json non ascii at both ends", () => new RawJsonProvider { Json = "\u00e9[1]\u00e9" });
 
 		// semantic types have no special case when written
 		Case("semantic types", () => new HoldsSemantics { id = new LongOrStringId(5), count = new LongOnlyId(6), name = new StringName("n") });

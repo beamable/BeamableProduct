@@ -12,8 +12,9 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Description>
             SmallerJSON is the small, allocation-conscious JSON parser and serializer used by the
-            Beamable Unity SDK and Beamable C# Microservices. It follows Unity's serialization
-            rules (public fields and [SerializeField] privates) and works in plain C# projects.
+            Beamable Unity SDK and Beamable C# Microservices. It reads and writes fields in the
+            style of Unity's serialization ([SerializeField], [NonSerialized], serialization
+            callbacks) and works in plain C# projects.
         </Description>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
@@ -31,9 +32,32 @@
         <Version>$(SmallerJsonVersion)</Version>
 
         <PackageOutputPath>./nupkg</PackageOutputPath>
+
+        <!--
+            netstandard2.0 is what Unity and Beamable.Common use. net8.0 exists so that the code
+            in the Modern folder can use APIs that netstandard2.0 does not have.
+
+            Everything under Runtime is also compiled by Unity, from source, so it must stay
+            C# 8. The netstandard2.0 build enforces that. The Modern folder is compiled only for
+            net8.0 and may use a newer language version.
+        -->
+        <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
         <LangVersion>8</LangVersion>
-        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion Condition="'$(TargetFramework)' == 'net8.0'">12</LangVersion>
+
+        <!--
+            Fails the pack when the two target frameworks do not have the same public API.
+            After the first release, also set PackageValidationBaselineVersion to the last
+            released version, so that a breaking change against it fails the pack as well:
+
+            <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+        -->
+        <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
+
+    <ItemGroup Label="Modern: net8.0 and later only">
+        <Compile Remove="Modern/**/*.cs" Condition="'$(TargetFramework)' != 'net8.0'" />
+    </ItemGroup>
 
     <ItemGroup>
         <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath=""/>

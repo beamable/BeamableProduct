@@ -111,11 +111,42 @@ A convention is asked once for each type, so it may be slow, but it must give th
 | Path | What |
 |---|---|
 | `Beamable.SmallerJSON/Runtime/` | The source. This folder is also copied into the Unity SDK. |
+| `Beamable.SmallerJSON/Runtime/TypeModel/` | The type model: which fields a type has, and how to reach them. |
+| `Beamable.SmallerJSON/Runtime/Internal/JsonScan.cs` | The scanning loops of the parsers and the serializer. |
+| `Beamable.SmallerJSON/Modern/` | Code for net8.0 and later only. Never copied to Unity. |
 | `Beamable.SmallerJSON.Tests/` | NUnit tests. |
+| `Beamable.SmallerJSON.Benchmarks/` | BenchmarkDotNet benchmarks. Not packed, not part of CI gating. |
+| `benchmarks/BASELINE.md` | Recorded benchmark results, and how to run the benchmarks. |
 | `Directory.Build.props` | The package version (`SmallerJsonVersion`). |
 | `CHANGELOG.md` | Release notes. |
 
-The source must stay compatible with C# 8 and `netstandard2.0`, because the Unity SDK compiles the same files.
+### Two builds
+
+The package holds two builds of the library:
+
+- `netstandard2.0` is what Unity and `Beamable.Common` use.
+- `net8.0` is what a modern .NET application gets. It exists so that code in the `Modern` folder can use APIs that
+  `netstandard2.0` does not have, such as `System.Runtime.Intrinsics`.
+
+Both builds have the same public API; `dotnet pack` fails when they do not (`EnablePackageValidation`). Today they
+also run the same code, because the `Modern` folder holds nothing but a marker.
+
+Everything under `Runtime/` must stay compatible with C# 8 and `netstandard2.0`, because the Unity SDK compiles the
+same files from source. The `netstandard2.0` build enforces that.
+
+### Where to do performance work
+
+- **Scanning.** The loops that look at one byte or character after another are in `JsonScan`: skip whitespace, find
+  the end of a run of plain text in a string, scan a number, find the next character that must be escaped. Each takes
+  a start index and returns an index. To give one a vectorized body, wrap the portable method in
+  `#if !NET8_0_OR_GREATER` and add a method with the same signature to the partial class in `Modern/`.
+- **Field access.** A `TypeModelCache` takes an `IFieldAccessorFactory`. The default reads and writes fields with
+  reflection, which works everywhere, including IL2CPP. A factory that compiles delegates can take its place on
+  runtimes with a JIT.
+- **Building type models.** `TypeModelCache.Register` accepts a model that was built somewhere else, which is the
+  way in for models generated at compile time.
+
+Run the benchmarks before and after, and run the tests in both modes. The golden files must not change.
 
 ### How the Unity SDK gets this code
 
@@ -134,6 +165,15 @@ shared file.
 ```bash
 dotnet test smallerjson/Beamable.SmallerJSON.Tests
 ```
+
+A test run uses the `net8.0` build of the library. To test the `netstandard2.0` build, the one Unity and
+`Beamable.Common` use:
+
+```bash
+dotnet test smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+```
+
+Both runs must pass. The pull request build and the release workflow run both.
 
 The files `Golden/*.golden.txt` in the test project record what the library produces for a large set of inputs:
 parsing from a string and from bytes, writing values and objects, reading into types, and the order of callbacks.

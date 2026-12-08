@@ -91,7 +91,7 @@ namespace Beamable.Serialization.SmallerJSON
 		
 		/// <summary>
 		/// Deserialize JSON into a concrete type. Unlike Unity JsonUtility, this supports
-		/// custom semantic wrapper types (ex: types implementing IBeamSemanticType<T>)
+		/// custom semantic wrapper types (ex: types implementing IBeamSemanticType&lt;T&gt;)
 		/// even when JSON contains only the primitive token (string/number).
 		/// </summary>
 		public static T Deserialize<T>(string json)
@@ -234,16 +234,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			public static bool IsWhiteSpace(byte c)
 			{
-				switch (c)
-				{
-					case (byte)' ':
-					case (byte)'\t':
-					case (byte)'\n':
-					case (byte)'\r':
-						return true;
-					default:
-						return false;
-				}
+				return JsonScan.IsWhiteSpace(c);
 			}
 
 			enum TOKEN
@@ -438,12 +429,29 @@ namespace Beamable.Serialization.SmallerJSON
 						break;
 					}
 
-					byte c = _bytes[_pos++];
-					if ((c & 0x80) != 0)
+					// a run of plain bytes, up to the next quote or backslash. The string is
+					// unescaped in place, so once an escape has made the text shorter, the run is
+					// moved down to where the text has got to.
+					int runEnd = JsonScan.IndexOfQuoteOrBackslash(_bytes, _pos, _bytes.Length, ref ascii);
+					if (runEnd > _pos)
 					{
-						ascii = false;
+						int runLength = runEnd - _pos;
+						if (currentInPos != _pos)
+						{
+							Buffer.BlockCopy(_bytes, _pos, _bytes, currentInPos, runLength);
+						}
+
+						currentInPos += runLength;
+						_pos = runEnd;
+						if (_pos >= _bytes.Length)
+						{
+							parsing = false;
+							break;
+						}
 					}
 
+					// a quote or a backslash
+					byte c = _bytes[_pos++];
 					switch (c)
 					{
 						case (byte)'"':
@@ -504,9 +512,6 @@ namespace Beamable.Serialization.SmallerJSON
 									break;
 							}
 
-							break;
-						default:
-							_bytes[currentInPos++] = c;
 							break;
 					}
 				}
@@ -588,28 +593,7 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 
 				int numberStart = _pos;
-				while (_pos < _bytes.Length)
-				{
-					byte current = PeekByte();
-					if (current >= (byte)'0' && current <= (byte)'9')
-					{
-						++_pos;
-						continue;
-					}
-
-					if (current == (byte)'.' ||
-						current == (byte)'e' ||
-						current == (byte)'E' ||
-						current == (byte)'+' ||
-						current == (byte)'-')
-					{
-						floatingPoint = true;
-						++_pos;
-						continue;
-					}
-
-					break;
-				}
+				_pos = JsonScan.ScanNumber(_bytes, _pos, _bytes.Length, ref floatingPoint);
 
 				string numberString = Encoding.ASCII.GetString(_bytes, numberStart, _pos - numberStart);
 
@@ -648,10 +632,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 			void EatWhitespace()
 			{
-				while (_pos < _bytes.Length && IsWhiteSpace(_bytes[_pos]))
-				{
-					++_pos;
-				}
+				_pos = JsonScan.SkipWhiteSpace(_bytes, _pos, _bytes.Length);
 			}
 
 			byte PeekByte()
@@ -930,27 +911,28 @@ namespace Beamable.Serialization.SmallerJSON
 
 			private static void SerializeRaw(IRawJsonProvider provider, StringBuilder builder)
 			{
+				// the text is written as it is, apart from characters outside printable ASCII,
+				// which are written as \uXXXX. Runs of plain characters are appended in one go.
 				var str = provider.ToJson();
-				char[] charArray = str.ToCharArray();
-				for (int i = 0; i < charArray.Length; i++)
+				int length = str.Length;
+				int pos = 0;
+				while (pos < length)
 				{
-					char c = charArray[i];
-					switch (c)
+					int next = JsonScan.IndexOfNonPrintableAscii(str, pos);
+					if (next > pos)
 					{
-						default:
-							int codepoint = Convert.ToInt32(c);
-							if ((codepoint >= 32) && (codepoint <= 126))
-							{
-								builder.Append(c);
-							}
-							else
-							{
-								builder.Append("\\u");
-								builder.Append(codepoint.ToString("x4"));
-							}
-
-							break;
+						builder.Append(str, pos, next - pos);
 					}
+
+					if (next >= length)
+					{
+						break;
+					}
+
+					int codepoint = Convert.ToInt32(str[next]);
+					builder.Append("\\u");
+					builder.Append(codepoint.ToString("x4"));
+					pos = next + 1;
 				}
 			}
 
@@ -958,10 +940,24 @@ namespace Beamable.Serialization.SmallerJSON
 			{
 				builder.Append('\"');
 
-				char[] charArray = str.ToCharArray();
-				for (int i = 0; i < charArray.Length; i++)
+				// runs of characters that need no escape are appended in one go.
+				int length = str.Length;
+				int pos = 0;
+				while (pos < length)
 				{
-					char c = charArray[i];
+					int next = JsonScan.IndexOfEscapedInString(str, pos);
+					if (next > pos)
+					{
+						builder.Append(str, pos, next - pos);
+					}
+
+					if (next >= length)
+					{
+						break;
+					}
+
+					char c = str[next];
+					pos = next + 1;
 					switch (c)
 					{
 						case '"':
@@ -987,16 +983,8 @@ namespace Beamable.Serialization.SmallerJSON
 							break;
 						default:
 							int codepoint = Convert.ToInt32(c);
-							if ((codepoint >= 32) && (codepoint <= 126))
-							{
-								builder.Append(c);
-							}
-							else
-							{
-								builder.Append("\\u");
-								builder.Append(codepoint.ToString("x4"));
-							}
-
+							builder.Append("\\u");
+							builder.Append(codepoint.ToString("x4"));
 							break;
 					}
 				}

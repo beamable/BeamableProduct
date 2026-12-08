@@ -120,8 +120,12 @@ jobs:
           ' ./smallerjson/CHANGELOG.md > release-notes.md
           cat release-notes.md
 
-      - name: Test
+      # The package holds two builds of the library, and both are tested.
+      - name: Test (net8.0 build of the library)
         run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests
+
+      - name: Test (netstandard2.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
 
       # VersionPrefix only reaches the referenced unityenginestubs project, because the SmallerJSON
       # project sets its Version explicitly. It makes the packed dependency read

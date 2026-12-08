@@ -110,6 +110,66 @@ null
 "123"
 ### string with structure characters
 "{[,:]}"
+### string only escape
+"\n"
+### string starts with escape
+"\nabc"
+### string ends with escape
+"abc\n"
+### string escaped quote at end
+"abc\""
+### string escape then long run
+"a\nbcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+### string long run then escape
+"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\t"
+### string consecutive escapes
+"\\\"\n\t/\b\f\r"
+### string escapes between runs
+"ab\ncd\tef\\gh\"ij"
+### string unicode escape then run
+"Abcd"
+### string run then unicode escape
+"abcD"
+### string unicode escapes between runs
+"aBcDe"
+### string two digit unicode escape after run
+"ab"
+### string three digit unicode escape after run
+"ab@"
+### string unicode escape cut by end of input
+"abA"
+### string escape then raw non ascii
+"\n\u00e9\u4e2d"
+### string raw non ascii then escape
+"\u00e9\t\ud83d\ude00x"
+### string raw non ascii between escapes
+"\n\u00e9\n\u4e2d\n"
+### string unknown escape between runs
+"abcdef"
+### string backslash before closing quote of next
+["a\\","b"]
+### strings in array with escapes
+["plain","e\nscaped","","plain again","\""]
+### object escaped keys and values
+{"a\tb":"c\nd","plain":"x","A":"B"}
+### object repeated keys
+[{"k":1,"k\n":2},{"k":3,"k\n":4},{"k":5,"other":6}]
+### object many distinct keys
+{"k00":0,"k01":1,"k02":2,"k03":3,"k04":4,"k05":5,"k06":6,"k07":7,"k08":8,"k09":9,"k10":10,"k11":11,"k12":12,"k13":13,"k14":14,"k15":15,"k16":16,"k17":17,"k18":18,"k19":19,"k20":20,"k21":21,"k22":22,"k00":0}
+### number followed by letters
+12
+### number followed by brace
+[12]
+### numbers with exponents in array
+null
+### number then whitespace then close
+[1]
+### long whitespace runs
+{"a":1}
+### whitespace other kinds
+null
+### whitespace inside string kept
+"  a \t b  "
 ### array empty
 []
 ### array empty with space
