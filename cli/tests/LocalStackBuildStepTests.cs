@@ -522,4 +522,26 @@ public class LocalStackBuildStepTests
 				$"{buildName} must not auto-build off a placeholder path");
 		}
 	}
+	[Test]
+	public void An_interrupted_build_builds_again_from_a_clean_output()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "beam-interrupted-" + Path.GetRandomFileName());
+		var output = Path.Combine(dir, "node_modules");
+		Directory.CreateDirectory(Path.Combine(output, "half-extracted"));
+		try
+		{
+			var step = new LocalStackStep { name = "build: portal deps", build = true, workingDirectory = dir, requiredOutput = "node_modules" };
+			var state = new LocalStackBuildState();
+			LocalStackBuilds.RecordInterrupted(step, state, Path.Combine(dir, LocalStackBuilds.FileName));
+
+			Assert.That(LocalStackBuilds.WhyBuild(step, EmptyConfig(), LocalStackBuilds.Load(Path.Combine(dir, LocalStackBuilds.FileName))),
+				Is.EqualTo("stopped mid-way last time"));
+			LocalStackBuilds.ClearInterruptedOutput(step, EmptyConfig());
+			Assert.That(Directory.Exists(output), Is.False);
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
 }

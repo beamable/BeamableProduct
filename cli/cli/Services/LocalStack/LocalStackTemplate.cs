@@ -707,7 +707,8 @@ public static class LocalStackTemplate
 			requiredOutput = Path.Combine(portalDir, "node_modules"),
 			inputs = PortalDepsInputs(),
 			waitForExit = true,
-			readyTimeoutSeconds = 600
+			// A cold install (no node_modules) in a fresh worktree ran past 600s; a warm one takes seconds either way.
+			readyTimeoutSeconds = 1800
 		});
 		// Drop Vite's dep-optimizer cache before the dev server starts.
 		//

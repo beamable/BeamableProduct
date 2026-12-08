@@ -420,6 +420,9 @@ public class LocalStackBuildRecord
 {
 	public string fingerprint;
 	public DateTime builtUtc;
+
+	/// <summary>The last build was stopped mid-way (it ran past its timeout), so its output can't be trusted.</summary>
+	public bool interrupted;
 }
 
 /// <summary>The last successful build of each build step, kept across runs (<c>beam local stop</c> leaves it).</summary>
@@ -475,6 +478,7 @@ public static class LocalStackBuilds
 	public static string WhyBuild(LocalStackStep step, LocalStackConfig config, LocalStackBuildState state,
 		Dictionary<string, string> cache = null)
 	{
+		if (state.steps.TryGetValue(step.name, out var last) && last.interrupted) return "stopped mid-way last time";
 		var fingerprint = Fingerprint(step, config, out var repo, cache);
 		if (fingerprint == null) return null;
 		if (!state.steps.TryGetValue(step.name, out var record) || string.IsNullOrEmpty(record.fingerprint))
@@ -496,6 +500,32 @@ public static class LocalStackBuilds
 		if (fingerprint == null) return;
 		state.steps[step.name] = new LocalStackBuildRecord { fingerprint = fingerprint, builtUtc = DateTime.UtcNow };
 		Save(path, state);
+	}
+
+	/// <summary>Forgets the step's last build after it was stopped mid-way, so the next run builds it again from clean.</summary>
+	public static void RecordInterrupted(LocalStackStep step, LocalStackBuildState state, string path)
+	{
+		state.steps[step.name] = new LocalStackBuildRecord { interrupted = true };
+		Save(path, state);
+	}
+
+	/// <summary>
+	/// Deletes the output folder an interrupted build left half-written, before it builds again. A killed
+	/// <c>npm install</c> leaves packages with their folder but not all their files, and the next <c>npm install</c>
+	/// takes them as installed; starting from no node_modules is what <c>npm ci</c> does.
+	/// </summary>
+	public static void ClearInterruptedOutput(LocalStackStep step, LocalStackConfig config)
+	{
+		var output = LocalStackConfigIO.ResolveRequiredOutput(step, config);
+		if (output == null || !Directory.Exists(output)) return;
+		try
+		{
+			Directory.Delete(output, true);
+		}
+		catch (Exception e)
+		{
+			throw new CliException($"[{step.name}] could not delete {output}, left half-written by a build that was stopped mid-way ({e.Message}). Delete it and run again.");
+		}
 	}
 
 	/// <summary>The step's inputs as one hash, or null without inputs or outside git. <paramref name="repo"/> is the
