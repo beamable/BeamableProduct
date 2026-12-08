@@ -5,9 +5,7 @@
 #define BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
 #endif
 
-using Beamable.Common;
 using Beamable.Common.Pooling;
-using Beamable.Common.Spew;
 using Beamable.Serialization.SmallerJSON;
 using System;
 using System.Collections;
@@ -55,7 +53,7 @@ namespace Beamable.Serialization
 			public bool isLoading { get { return !isSaving; } }
 			public bool HasKey(string key) { return curDict.ContainsKey(key); }
 			public object GetValue(string key) { return curDict[key]; }
-			public void SetValue(string key, object value) { BeamableLogger.LogError("Set value called on load"); }
+			public void SetValue(string key, object value) { JsonLog.Error("Set value called on load"); }
 
 			public ListMode Mode { get { return mode; } }
 
@@ -443,7 +441,7 @@ namespace Beamable.Serialization
 						return true;
 					}
 
-					BeamableLogger.LogWarning("DateTime could not deserialize: " + tmp + "  " + string.Join(",", formats) + "\n" + new StackTrace());
+					JsonLog.Warning("DateTime could not deserialize: " + tmp + "  " + string.Join(",", formats) + "\n" + new StackTrace());
 					return false;
 				}
 				return false;
@@ -521,7 +519,7 @@ namespace Beamable.Serialization
 				if (curDict.TryGetValue(key, out tmp))
 				{
 					IList vals = tmp as IList;
-					if (vals != null || vals.Count == 4)
+					if (vals != null && vals.Count == 4)
 					{
 						v.r = Convert.ToSingle(vals[0]);
 						v.g = Convert.ToSingle(vals[1]);
@@ -555,35 +553,49 @@ namespace Beamable.Serialization
 				object tmp;
 				if (curDict.TryGetValue(key, out tmp))
 				{
-					List<List<float>> data = tmp as List<List<float>>;
+					// the parser gives a list of lists of numbers, never a List<List<float>>.
+					IList data = tmp as IList;
 					if (data == null || data.Count != 2)
 						return false;
 
-					List<float> alphaKeys = data[0];
-					List<float> colorKeys = data[1];
+					IList alphaKeys = data[0] as IList;
+					IList colorKeys = data[1] as IList;
+					if (alphaKeys == null || colorKeys == null)
+						return false;
 					if (alphaKeys.Count % 2 != 0)
 						return false;
 					if (colorKeys.Count % 4 != 0)
 						return false;
 
-					target.alphaKeys = new GradientAlphaKey[alphaKeys.Count / 2];
-					target.colorKeys = new GradientColorKey[alphaKeys.Count / 4];
+					if (target == null)
+					{
+						target = new Gradient();
+					}
+
+					var newAlphaKeys = new GradientAlphaKey[alphaKeys.Count / 2];
+					var newColorKeys = new GradientColorKey[colorKeys.Count / 4];
 
 					int index = 0;
 					for (int i = 0; i < alphaKeys.Count; i = i + 2)
 					{
-						GradientAlphaKey ak = new GradientAlphaKey(alphaKeys[i + 1], alphaKeys[i]);
-						target.alphaKeys[index] = ak;
+						GradientAlphaKey ak = new GradientAlphaKey(Convert.ToSingle(alphaKeys[i + 1]), Convert.ToSingle(alphaKeys[i]));
+						newAlphaKeys[index] = ak;
 						index++;
 
 					}
 					index = 0;
 					for (int i = 0; i < colorKeys.Count; i = i + 4)
 					{
-						GradientColorKey ck = new GradientColorKey(new Color(colorKeys[i + 1], colorKeys[i + 2], colorKeys[i + 3]), colorKeys[i]);
-						target.colorKeys[index] = ck;
+						GradientColorKey ck = new GradientColorKey(
+							new Color(Convert.ToSingle(colorKeys[i + 1]), Convert.ToSingle(colorKeys[i + 2]), Convert.ToSingle(colorKeys[i + 3])),
+							Convert.ToSingle(colorKeys[i]));
+						newColorKeys[index] = ck;
 						index++;
 					}
+
+					// in Unity the two properties give copies, so the arrays are filled first and assigned whole.
+					target.alphaKeys = newAlphaKeys;
+					target.colorKeys = newColorKeys;
 					return true;
 				}
 				return false;
@@ -626,7 +638,7 @@ namespace Beamable.Serialization
 			{
 				if (value == null)
 				{
-					BeamableLogger.LogError("Cannot deserialize into null value when type doesn't conform to new()");
+					JsonLog.Error("Cannot deserialize into null value when type doesn't conform to new()");
 					return false;
 				}
 				return InternalSerialize<T>(key, ref value);
@@ -643,7 +655,7 @@ namespace Beamable.Serialization
 				var list = entry as T;
 				if (list == null && entry != null)
 				{
-					BeamableLogger.LogError(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
 				}
 				return list;
 			}
@@ -894,7 +906,7 @@ namespace Beamable.Serialization
 
 			public bool SerializeKnownList<TElem>(string key, ref List<TElem> value) where TElem : ISerializable, new()
 			{
-				throw new NotImplementedException(nameof(SerializeKnownList));
+				return SerializeList(key, ref value);
 			}
 			public bool SerializeList<TList>(string key, ref TList value) where TList : IList, new()
 			{
@@ -974,13 +986,22 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					BeamableLogger.LogError(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
 					return false;
 				}
 			}
 
 			private bool CreateElemType(Type elemType, object data, ref object target)
 			{
+				if (data == null)
+				{
+					// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
+					target = elemType.IsValueType && Nullable.GetUnderlyingType(elemType) == null
+						? Activator.CreateInstance(elemType)
+						: null;
+					return true;
+				}
+
 				IDictionary<string, object> d = data as IDictionary<string, object>;
 				var dataType = data.GetType();
 
@@ -1001,7 +1022,7 @@ namespace Beamable.Serialization
 							}
 							else
 							{
-								NetMsgLogger.LogFormat("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+								JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
 								return false;
 							}
 						}
@@ -1009,7 +1030,7 @@ namespace Beamable.Serialization
 
 					if (JsonSerializable.IsPartial(d))
 					{
-						NetMsgLogger.LogFormat("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+						JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
 						return false;
 					}
 
@@ -1048,7 +1069,7 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					BeamableLogger.LogErrorFormat("List derserialization error, type {0} != type {1}", elemType, data.GetType());
+					JsonLog.Error(string.Format("List derserialization error, type {0} != type {1}", elemType, data.GetType()));
 					return false;
 				}
 			}
@@ -1084,7 +1105,7 @@ namespace Beamable.Serialization
 				}
 				catch (MissingMethodException)
 				{
-					BeamableLogger.LogErrorFormat("Derserialization error, type {0} has no empty constructor.", type);
+					JsonLog.Error(string.Format("Derserialization error, type {0} has no empty constructor.", type));
 					return null;
 				}
 			}

@@ -145,9 +145,9 @@ namespace Beamable.Serialization
 			{
 				if (key != null)
 				{
-					_builder.Append("\"");
-					_builder.Append(key);
-					_builder.Append("\":");
+					// the key is escaped like any other string. Characters outside ASCII stay as they are.
+					SmallerJSON.Json.AppendString(_builder, key, false);
+					_builder.Append(':');
 				}
 			}
 
@@ -208,13 +208,9 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					_builder.Append('"');
-					for (int i = 0; i < value.Length; ++i)
-					{
-						char c = value[i];
-						AppendEscapedCharacter(c);
-					}
-					_builder.Append('"');
+					// the quote, the backslash and the control characters are escaped.
+					// Characters outside ASCII stay as they are.
+					SmallerJSON.Json.AppendString(_builder, value, false);
 					AppendSeperator();
 				}
 			}
@@ -264,18 +260,17 @@ namespace Beamable.Serialization
 						_builder.Append("\\t");
 						break;
 					default:
-						// AR - Not sure if this is needed, but mini json
-						// Seems to do something like this for non-ansi
-						// int codepoint = Convert.ToInt32(c);
-						// if ((codepoint >= 32) && (codepoint <= 126))
-						// {
-						_builder.Append(c);
-						// }
-						// else
-						// {
-						// 	_builder.Append("\\u");
-						// 	_builder.Append(codepoint.ToString("x4"));
-						// }
+						if (c < 32)
+						{
+							// JSON does not allow a control character as it is inside a string.
+							_builder.Append("\\u");
+							_builder.Append(((int)c).ToString("x4"));
+						}
+						else
+						{
+							// characters outside ASCII stay as they are.
+							_builder.Append(c);
+						}
 						break;
 				}
 			}
@@ -498,7 +493,40 @@ namespace Beamable.Serialization
 			}
 			public bool Serialize(string key, ref Gradient target)
 			{
-				throw new NotSupportedException("Gradient Not Supported in Direct JSON Serialization");
+				// the same shape as SaveStream writes: two lists of numbers.
+				// The first holds a time and an alpha for each alpha key, the second a time and
+				// the red, green and blue of each color key.
+				AppendKey(key);
+				if (target == null)
+				{
+					AppendNull();
+					return true;
+				}
+
+				var alphaKeys = target.alphaKeys;
+				var colorKeys = target.colorKeys;
+
+				StartArray();
+				StartArray();
+				for (int i = 0; alphaKeys != null && i < alphaKeys.Length; i++)
+				{
+					AppendNumericValue(alphaKeys[i].time);
+					AppendNumericValue(alphaKeys[i].alpha);
+				}
+				EndArray();
+				AppendSeperator();
+				StartArray();
+				for (int i = 0; colorKeys != null && i < colorKeys.Length; i++)
+				{
+					AppendNumericValue(colorKeys[i].time);
+					AppendNumericValue(colorKeys[i].color.r);
+					AppendNumericValue(colorKeys[i].color.g);
+					AppendNumericValue(colorKeys[i].color.b);
+				}
+				EndArray();
+				EndArray();
+				AppendSeperator();
+				return true;
 			}
 #endif
 

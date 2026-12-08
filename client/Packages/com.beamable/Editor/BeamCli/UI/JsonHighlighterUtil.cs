@@ -1,6 +1,5 @@
 using Beamable.Serialization.SmallerJSON;
 using System;
-using System.Collections;
 using System.Text;
 
 namespace Beamable.Editor.BeamCli.UI
@@ -25,118 +24,124 @@ namespace Beamable.Editor.BeamCli.UI
 		public static string HighlightJson(string json)
 		{
 			var dict = (ArrayDict)Json.Deserialize(json);
-			var sb = new StringBuilder();
-			Highlight2(dict, sb, 0);
-			var formatted = sb.ToString();
-			return formatted;
+			return HighlightJson(dict);
 		}
 		
 		public static string HighlightJson(ArrayDict dict)
 		{
-			var sb = new StringBuilder();
-			Highlight2(dict, sb, 0);
-			var formatted = sb.ToString();
-			return formatted;
-		}
-		
-
-		static void AppendIndents(StringBuilder sb, int indents)
-		{
-			for (var i = 0; i < indents; i++)
-			{
-				sb.Append(INDENT);
-			}
-			
-
+			var highlighter = new Highlighter();
+			Json.Walk(dict, highlighter);
+			return highlighter.sb.ToString();
 		}
 
-		static void Highlight2(ArrayDict dict, StringBuilder sb, int indents, bool applyOpeningIndent = true)
+		/// <summary>
+		/// Writes the document with colours and indentation, as <see cref="Json.Walk"/> goes over it.
+		/// </summary>
+		private class Highlighter : IJsonTreeVisitor
 		{
-			if (applyOpeningIndent)
+			public readonly StringBuilder sb = new StringBuilder();
+
+			// how deep the line that is being written is indented.
+			private int _indents;
+
+			private void AppendIndents()
 			{
-				AppendIndents(sb, indents);
-			}
-			indents++;
-			sb.Append(OBJECT_OPEN);
-			
-			if (dict.Count > 0)
-			{
-				sb.Append(LINEBREAK);
+				for (var i = 0; i < _indents; i++)
+				{
+					sb.Append(INDENT);
+				}
 			}
 
-			var count = dict.Count;
-			foreach (var kvp in dict)
+			public void BeginObject(int count)
 			{
-				count--;
-				AppendIndents(sb, indents);
+				sb.Append(OBJECT_OPEN);
+				if (count > 0)
+				{
+					sb.Append(LINEBREAK);
+				}
+
+				_indents++;
+			}
+
+			public void Key(string key, int index)
+			{
+				if (index > 0)
+				{
+					// the entry before this one ends here.
+					sb.Append(VALUE_SEPARATOR);
+					sb.Append(LINEBREAK);
+				}
+
+				AppendIndents();
 				sb.Append(KEY_OPEN);
-				sb.Append(kvp.Key);
+				sb.Append(key);
 				sb.Append(KEY_CLOSE);
 				sb.Append(KEY_SEPARATOR);
-				
-				HighlightValue(kvp.Value, sb, indents);
+			}
 
+			public void EndObject(int count)
+			{
 				if (count > 0)
+				{
+					sb.Append(LINEBREAK);
+				}
+
+				_indents--;
+				AppendIndents();
+				sb.Append(OBJECT_CLOSE);
+			}
+
+			public void BeginArray(int count)
+			{
+				sb.Append(ARRAY_OPEN);
+				_indents++;
+			}
+
+			public void Element(int index)
+			{
+				if (index > 0)
 				{
 					sb.Append(VALUE_SEPARATOR);
 				}
+
 				sb.Append(LINEBREAK);
+				AppendIndents();
 			}
-			
-			indents--;
-			AppendIndents(sb, indents);
-			sb.Append(OBJECT_CLOSE);
-		}
 
-		static void HighlightValue(object value, StringBuilder sb, int indents)
-		{
-			if (value is int || value is float || value is long || value is double || value is bool)
+			public void EndArray(int count)
 			{
-				sb.Append(BOOL_OPEN);
-				sb.Append(value.ToString().ToLowerInvariant());
-				sb.Append(VAL_CLOSE);
-			} else if (value is string)
-			{
-				sb.Append(STR_OPEN);
-				sb.Append("\"");
-				sb.Append(VAL_CLOSE);
-
-				sb.Append(BOOL_OPEN);
-				sb.Append(value.ToString());
-				sb.Append(VAL_CLOSE);
-
-				sb.Append(STR_OPEN);
-				sb.Append("\"");
-				sb.Append(VAL_CLOSE);
-			} else if (value is ArrayDict subDict)
-			{
-				Highlight2(subDict, sb, indents, false);
-			} else if (value is IList listable)
-			{
-				sb.Append(ARRAY_OPEN);
-				var count = listable.Count;
-				foreach (var element in listable)
-				{
-					count--;
-					sb.Append(LINEBREAK);
-					AppendIndents(sb, indents + 1);
-					
-					// serialize value.
-					HighlightValue(element, sb, indents + 1);
-
-					if (count > 0)
-					{
-						sb.Append(VALUE_SEPARATOR);
-					}
-				}
 				sb.Append(LINEBREAK);
-				AppendIndents(sb, indents);
+				_indents--;
+				AppendIndents();
 				sb.Append(ARRAY_CLOSE);
-				
 			}
-			else
+
+			public void Value(object value)
 			{
-				// ? 
+				if (value is int || value is float || value is long || value is double || value is bool)
+				{
+					sb.Append(BOOL_OPEN);
+					sb.Append(value.ToString().ToLowerInvariant());
+					sb.Append(VAL_CLOSE);
+				}
+				else if (value is string)
+				{
+					sb.Append(STR_OPEN);
+					sb.Append("\"");
+					sb.Append(VAL_CLOSE);
+
+					sb.Append(BOOL_OPEN);
+					sb.Append(value.ToString());
+					sb.Append(VAL_CLOSE);
+
+					sb.Append(STR_OPEN);
+					sb.Append("\"");
+					sb.Append(VAL_CLOSE);
+				}
+				else
+				{
+					// null, and any other kind of value, is left out.
+				}
 			}
 		}
 	}

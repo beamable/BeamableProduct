@@ -45,16 +45,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		public static bool IsWhiteSpace(char c)
 		{
-			switch (c)
-			{
-				case ' ':
-				case '\t':
-				case '\n':
-				case '\r':
-					return true;
-				default:
-					return false;
-			}
+			return JsonScan.IsWhiteSpace(c);
 		}
 
 		enum TOKEN
@@ -327,6 +318,24 @@ namespace Beamable.Serialization.SmallerJSON
 					break;
 				}
 
+				// a run of plain characters, up to the next quote or backslash. Until the first
+				// escape the result is a slice of the input, so there is nothing to copy.
+				int runEnd = JsonScan.IndexOfQuoteOrBackslash(_chars, _pos, _length);
+				if (runEnd > _pos)
+				{
+					if (hasEscapes)
+					{
+						_builder.Append(_chars, _pos, runEnd - _pos);
+					}
+
+					_pos = runEnd;
+					if (_pos >= _length)
+					{
+						break;
+					}
+				}
+
+				// a quote or a backslash
 				char c = _chars[_pos++];
 				switch (c)
 				{
@@ -392,12 +401,6 @@ namespace Beamable.Serialization.SmallerJSON
 								break;
 						}
 						break;
-					default:
-						if (hasEscapes)
-						{
-							_builder.Append(c);
-						}
-						break;
 				}
 			}
 
@@ -444,27 +447,7 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 
 			int numberStart = _pos;
-			while (_pos < _length)
-			{
-				char current = PeekChar();
-				if (current >= '0' && current <= '9')
-				{
-					++_pos;
-					continue;
-				}
-
-				if (current == '.' ||
-				   current == 'e' ||
-				   current == 'E' ||
-				   current == '+' ||
-				   current == '-')
-				{
-					floatingPoint = true;
-					++_pos;
-					continue;
-				}
-				break;
-			}
+			_pos = JsonScan.ScanNumber(_chars, _pos, _length, ref floatingPoint);
 
 			string numberString = _chars.Substring(numberStart, _pos - numberStart);
 
@@ -501,10 +484,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		void EatWhitespace()
 		{
-			while (_pos < _length && IsWhiteSpace(_chars[_pos]))
-			{
-				++_pos;
-			}
+			_pos = JsonScan.SkipWhiteSpace(_chars, _pos, _length);
 		}
 
 		char PeekChar()

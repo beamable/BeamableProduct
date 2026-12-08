@@ -146,16 +146,12 @@ namespace Beamable.Editor.ContentService
 			}
 		}
 
+		// the values are read with the accessors of ArrayDict. These helpers only add the null check.
+
 		private static bool TryGetObject(ArrayDict source, string key, out ArrayDict value)
 		{
-			if (source != null && source.TryGetValue(key, out var rawValue) && rawValue is ArrayDict dictionary)
-			{
-				value = dictionary;
-				return true;
-			}
-
 			value = null;
-			return false;
+			return source != null && source.TryGetObject(key, out value);
 		}
 
 		private static bool TryGetString(ArrayDict source, string key, out string value)
@@ -166,24 +162,29 @@ namespace Beamable.Editor.ContentService
 
 		private static string GetString(ArrayDict source, string key)
 		{
-			return source != null && source.TryGetValue(key, out var value) ? value?.ToString() : null;
+			return source != null && source.TryGetString(key, out var value) ? value : null;
 		}
 
 		private static string[] GetStringArray(ArrayDict source, string key)
 		{
-			if (source == null || !source.TryGetValue(key, out var value) || value is not List<object> values)
+			if (source == null || !source.TryGetList(key, out var values))
 			{
 				return null;
 			}
 
-			return values.Select(item => item?.ToString()).ToArray();
+			var texts = new string[values.Count];
+			for (var i = 0; i < texts.Length; i++)
+			{
+				texts[i] = values[i]?.ToString();
+			}
+
+			return texts;
 		}
 
 		private static bool TryGetLong(ArrayDict source, string key, out long value)
 		{
 			value = 0;
-			return source != null && source.TryGetValue(key, out var rawValue) &&
-				long.TryParse(rawValue?.ToString(), out value);
+			return source != null && source.TryGetLong(key, out value);
 		}
 
 		[Serializable]
