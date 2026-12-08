@@ -118,3 +118,29 @@ After step 4 passes:
 - Always dispatch from **`main`**. Put the branch or SHA you want to release in the **`commit`** input, for example `release/unity-6.3.x`.
 - Commits already in `main` history publish without a prompt. Any other commit waits for a `nuget-approval` reviewer. The approver checks that the SHA in the job name, and the commit subject in its log, are the intended release.
 - Release branches still contain the older copy of the workflow, which pushes with `NUGET_TOOLS_KEY`. Do not dispatch from them. After step 5, those older copies fail at the push.
+
+## Toolchain for older release lines
+
+Releases always run the workflow from `main`, but the commit being released decides which tools it is built with. The `build` job in `nuget-publish.yml` reads the versions from that commit in a **Resolve toolchain** step, before it installs anything. The run summary shows each version and where it came from. For each tool, the first match wins:
+
+| Tool | 1. `build/release-toolchain.json` key | 2. Standard file in the commit | 3. Workflow default |
+| --- | --- | --- | --- |
+| .NET SDKs | `dotnet` (array, for example `["9.0.x", "10.0.x"]`) | — | `9.0.x`, `10.0.x` |
+| Node | `node` (for example `"20.x"`) | — | `20.x` |
+| Go (collector) | `go` (for example `"1.24.1"`) | `toolchain` (or `go`) line in `otel-collector/beamable-collector/go.mod` | `1.24.1` |
+| pnpm (CLI local web app) | `pnpm` (for example `"10.8.0"`) | `packageManager` in `cli/local-web/package.json` | `10.8.0` |
+
+Example `build/release-toolchain.json`:
+
+```json
+{
+  "dotnet": ["9.0.x"],
+  "node": "20.x"
+}
+```
+
+- **Values must be plain versions.** `.NET` entries look like `10.0.x` or `10.0.100`. Node looks like `20`, `20.x` or `20.11.1`. Go looks like `1.24` or `1.24.1`. pnpm looks like `10.8.0`. Anything else fails the build.
+- The `unity` job in `release.yml` uses the same .NET and Node versions as the build. The `publish` job doesn't: it always uses the .NET version set in `main`, because it only pushes the packages.
+- To keep a release line on older tools, commit `build/release-toolchain.json` to **that release branch**, not to `main`. Commits without the file use the standard files and the defaults.
+- The defaults live in `nuget-publish.yml` on `main`. Before changing them, add a `build/release-toolchain.json` to every maintained release line that still needs the old versions.
+- Toolchain choices don't weaken publishing security. They affect only the `build` job, which already runs the commit's own code and has no publishing permission. The push always runs workflow code from `main`.

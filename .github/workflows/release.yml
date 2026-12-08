@@ -50,16 +50,15 @@ jobs:
         with:
           ref: ${{ needs.nuget.outputs.sha }}
 
+      # Same toolchain as the build, chosen by the released commit (see nuget-publish.yml "Resolve toolchain").
       - name: Setup .NET Core SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: ${{ needs.nuget.outputs.dotnetVersions }}
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '20.x'
+          node-version: ${{ needs.nuget.outputs.nodeVersion }}
           registry-url: https://nexus.beamable.com/nexus/content/repositories/unity-dev
 
       - name: Install JQ

@@ -63,6 +63,12 @@ on:
       buildEnv:
         description: dev, staging or prod.
         value: ${{ jobs.build.outputs.BUILD_ENV }}
+      dotnetVersions:
+        description: The .NET SDK versions the build used, one per line (from the released commit's toolchain).
+        value: ${{ jobs.build.outputs.DOTNET_VERSIONS }}
+      nodeVersion:
+        description: The Node version the build used (from the released commit's toolchain).
+        value: ${{ jobs.build.outputs.NODE_VERSION }}
 
 permissions:
   contents: read
@@ -153,22 +159,114 @@ jobs:
       VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
       VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
       BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
+      DOTNET_VERSIONS: ${{ steps.toolchain.outputs.dotnet }}
+      NODE_VERSION: ${{ steps.toolchain.outputs.node }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
 
-      # 9.0.x is for older release lines such as release/2.4.x.
+      # The tool versions come from the commit being released, not from main, so older release lines keep
+      # building with the tools they need. See "Toolchain for older release lines" in docs/nuget-trusted-publishing.md.
+      - name: Resolve toolchain
+        id: toolchain
+        run: |
+          set -euo pipefail
+          # Resolution order for each tool: build/release-toolchain.json -> the branch's standard file -> default.
+          FILE=build/release-toolchain.json
+          GOMOD=otel-collector/beamable-collector/go.mod
+          LOCAL_WEB_PACKAGE=cli/local-web/package.json
+          DEFAULT_DOTNET=$'9.0.x\n10.0.x'
+          DEFAULT_NODE=20.x
+          DEFAULT_GO=1.24.1
+          DEFAULT_PNPM=10.8.0
+
+          if [ -f "$FILE" ] && ! jq -e 'type == "object"' "$FILE" > /dev/null; then
+            echo "::error::$FILE must be a JSON object."
+            exit 1
+          fi
+
+          # Prints the value of a key in the toolchain file, one line per array item; nothing when absent.
+          file_value() {
+            if [ -f "$FILE" ]; then
+              jq -r --arg k "$1" 'if has($k) and .[$k] != null then .[$k] | (if type == "array" then .[] else . end) | tostring else empty end' "$FILE"
+            fi
+          }
+
+          DOTNET=$(file_value dotnet); DOTNET_SOURCE=$FILE
+          if [ -z "$DOTNET" ]; then DOTNET=$DEFAULT_DOTNET; DOTNET_SOURCE=default; fi
+
+          NODE=$(file_value node); NODE_SOURCE=$FILE
+          if [ -z "$NODE" ]; then NODE=$DEFAULT_NODE; NODE_SOURCE=default; fi
+
+          GO=$(file_value go); GO_SOURCE=$FILE
+          if [ -z "$GO" ] && [ -f "$GOMOD" ]; then
+            GO=$(tr -d '\r' < "$GOMOD" | sed -n 's/^toolchain go\([0-9][0-9.]*\)[[:space:]]*$/\1/p')
+            if [ -z "$GO" ]; then
+              GO=$(tr -d '\r' < "$GOMOD" | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p')
+            fi
+            GO_SOURCE=$GOMOD
+          fi
+          if [ -z "$GO" ]; then GO=$DEFAULT_GO; GO_SOURCE=default; fi
+
+          PNPM=$(file_value pnpm); PNPM_SOURCE=$FILE
+          if [ -z "$PNPM" ] && [ -f "$LOCAL_WEB_PACKAGE" ]; then
+            PACKAGE_MANAGER=$(jq -r '.packageManager // empty' "$LOCAL_WEB_PACKAGE")
+            if [[ "$PACKAGE_MANAGER" == pnpm@* ]]; then
+              PNPM=${PACKAGE_MANAGER#pnpm@}
+              PNPM=${PNPM%%+*}
+              PNPM_SOURCE="$LOCAL_WEB_PACKAGE packageManager"
+            fi
+          fi
+          if [ -z "$PNPM" ]; then PNPM=$DEFAULT_PNPM; PNPM_SOURCE=default; fi
+
+          # Strict formats: these values reach later jobs, including the one that holds the npm publish secret.
+          check() { # name, regex, values, source, single(true|false)
+            local count=0 value
+            while IFS= read -r value; do
+              count=$((count + 1))
+              if ! [[ "$value" =~ $2 ]]; then
+                echo "::error::Invalid $1 version from $4. Expected a version such as those in docs/nuget-trusted-publishing.md."
+                exit 1
+              fi
+            done <<< "$3"
+            if [ "$5" = true ] && [ "$count" -ne 1 ]; then
+              echo "::error::$1 in $4 must be a single version."
+              exit 1
+            fi
+          }
+          check dotnet '^[0-9]+\.[0-9]+\.([0-9]+|x)$' "$DOTNET" "$DOTNET_SOURCE" false
+          check node '^[0-9]+(\.([0-9]+|x)){0,2}$' "$NODE" "$NODE_SOURCE" true
+          check go '^[0-9]+\.[0-9]+(\.[0-9]+)?$' "$GO" "$GO_SOURCE" true
+          check pnpm '^[0-9]+\.[0-9]+\.[0-9]+$' "$PNPM" "$PNPM_SOURCE" true
+
+          {
+            echo "dotnet<<EOF_DOTNET"
+            echo "$DOTNET"
+            echo "EOF_DOTNET"
+            echo "node=$NODE"
+            echo "go=$GO"
+            echo "pnpm=$PNPM"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Toolchain"
+            echo "| Tool | Version | Source |"
+            echo "| --- | --- | --- |"
+            echo "| .NET | $(echo "$DOTNET" | paste -sd ',' - | sed 's/,/, /g') | $DOTNET_SOURCE |"
+            echo "| Node | $NODE | $NODE_SOURCE |"
+            echo "| Go | $GO | $GO_SOURCE |"
+            echo "| pnpm | $PNPM | $PNPM_SOURCE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Setup .NET Core SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: ${{ steps.toolchain.outputs.dotnet }}
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '20.x'
+          node-version: ${{ steps.toolchain.outputs.node }}
 
       - name: Install JQ
         run: |
@@ -181,7 +279,7 @@ jobs:
         if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
         uses: actions/setup-go@v6
         with:
-          go-version: 1.24.1
+          go-version: ${{ steps.toolchain.outputs.go }}
           cache-dependency-path: ./otel-collector/beamable-collector/go.sum
 
       - name: Build Otel Collector
@@ -202,8 +300,9 @@ jobs:
         working-directory: cli/local-web
         env:
           npm_config_registry: https://registry.npmjs.org/
+          PNPM_VERSION: ${{ steps.toolchain.outputs.pnpm }}
         run: |
-          npm install -g pnpm@10.8.0
+          npm install -g "pnpm@$PNPM_VERSION"
           pnpm install --frozen-lockfile
           pnpm build
 
