@@ -265,6 +265,57 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// Append a whole number to a builder, the way JSON writes it. Nothing is allocated, and the
+		/// culture of the thread has no part in it.
+		/// </summary>
+		public static void AppendNumber(StringBuilder builder, long value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <inheritdoc cref="AppendNumber(StringBuilder, long)"/>
+		public static void AppendNumber(StringBuilder builder, ulong value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <summary>
+		/// Append a number to a builder, in the round-trip format ("R") of the invariant culture.
+		/// NaN and the infinities are appended as that format writes them, which is not JSON; the
+		/// caller decides what to do about those.
+		/// </summary>
+		public static void AppendNumber(StringBuilder builder, double value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <inheritdoc cref="AppendNumber(StringBuilder, double)"/>
+		public static void AppendNumber(StringBuilder builder, float value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <summary>
 		/// Append <paramref name="value"/> as JSON to a builder, keeping what the builder holds.
 		/// <see cref="Serialize"/> empties the builder first; this does not.
 		/// </summary>
@@ -322,9 +373,7 @@ namespace Beamable.Serialization.SmallerJSON
 						builder.Append("\\t");
 						break;
 					default:
-						int codepoint = Convert.ToInt32(c);
-						builder.Append("\\u");
-						builder.Append(codepoint.ToString("x4"));
+						JsonNumberFormat.AppendUnicodeEscape(builder, c);
 						break;
 				}
 			}
@@ -443,50 +492,6 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 
-		// a slice into the byte array representing a utf8 string
-		struct StringSlice : IEquatable<StringSlice>
-		{
-			public readonly byte[] array;
-			public readonly int start;
-			public readonly int length;
-			readonly bool ascii;
-
-			public StringSlice(byte[] array, int start, int length, bool ascii)
-			{
-				this.array = array;
-				this.start = start;
-				this.length = length;
-				this.ascii = ascii;
-			}
-
-			public bool Equals(StringSlice other)
-			{
-				if (length != other.length) return false;
-				for (int i = 0; i < length; ++i)
-				{
-					if (array[start + i] != other.array[other.start + i])
-					{
-						return false;
-					}
-				}
-
-				return true;
-			}
-
-			public override string ToString()
-			{
-				var encoding = ascii ? Encoding.ASCII : Encoding.UTF8;
-				return encoding.GetString(array, start, length);
-			}
-		}
-
-		struct StringCacheEntry
-		{
-			public StringSlice key;
-			public string result;
-			public int counter;
-		}
-
 		sealed class Parser : IDisposable
 		{
 			public static bool IsWhiteSpace(byte c)
@@ -513,12 +518,14 @@ namespace Beamable.Serialization.SmallerJSON
 			byte[] _bytes;
 			int _pos;
 
-			StringCacheEntry[] _stringCache = new StringCacheEntry[20];
-			int _stringCacheCounter;
+			// the stack the open containers collect their content on, and the table of keys.
+			// See JsonParseScratch.
+			JsonParseScratch _scratch;
 
 			Parser(byte[] jsonBytes)
 			{
 				_bytes = jsonBytes;
+				_scratch = JsonParseScratch.Rent();
 			}
 
 			public static object Parse(byte[] jsonBytes)
@@ -533,11 +540,14 @@ namespace Beamable.Serialization.SmallerJSON
 			{
 				_bytes = null;
 				_pos = 0;
+				JsonParseScratch.Return(_scratch);
+				_scratch = null;
 			}
 
 			IDictionary<string, object> ParseObject()
 			{
-				var table = new ArrayDict();
+				// the members are collected on the stack, and the object is made when it closes.
+				int stackStart = _scratch.Count;
 
 				// ditch opening brace
 				_pos++;
@@ -548,22 +558,25 @@ namespace Beamable.Serialization.SmallerJSON
 					switch (NextToken())
 					{
 						case TOKEN.NONE:
+							_scratch.Drop(stackStart);
 							return null;
 						case TOKEN.COMMA:
 							continue;
 						case TOKEN.CURLY_CLOSE:
-							return table;
+							return _scratch.PopObject(stackStart);
 						default:
 							// name
 							string name = ParseString(true);
 							if (name == null)
 							{
+								_scratch.Drop(stackStart);
 								return null;
 							}
 
 							// :
 							if (NextToken() != TOKEN.COLON)
 							{
+								_scratch.Drop(stackStart);
 								return null;
 							}
 
@@ -571,72 +584,39 @@ namespace Beamable.Serialization.SmallerJSON
 							_pos++;
 
 							// value
-							table.AddUnchecked(name, ParseValue());
+							_scratch.Push(name, ParseValue());
 							break;
 					}
 				}
 			}
 
-			// re-use string keys using lru cache
-			string StringFromCache(StringSlice slice)
-			{
-				int length = _stringCache.Length;
-				int lowestCounter = int.MaxValue;
-				int lowestCounterIndex = 0;
-				for (int i = 0; i < length; ++i)
-				{
-					if (slice.Equals(_stringCache[i].key))
-					{
-						_stringCache[i].counter = ++_stringCacheCounter;
-						return _stringCache[i].result;
-					}
-
-					var counter = _stringCache[i].counter;
-					if (counter < lowestCounter)
-					{
-						lowestCounter = counter;
-						lowestCounterIndex = i;
-					}
-				}
-
-				string result = slice.ToString();
-				_stringCache[lowestCounterIndex].key = slice;
-				_stringCache[lowestCounterIndex].result = result;
-				_stringCache[lowestCounterIndex].counter = ++_stringCacheCounter;
-				return result;
-			}
-
 			List<object> ParseArray()
 			{
-				var array = new List<object>();
+				// the elements are collected on the stack, and the list is made when the array closes.
+				int stackStart = _scratch.Count;
 
 				// ditch opening bracket
 				_pos++;
 
 				// [
-				var parsing = true;
-				while (parsing)
+				while (true)
 				{
 					TOKEN nextToken = NextToken();
 
 					switch (nextToken)
 					{
 						case TOKEN.NONE:
+							_scratch.Drop(stackStart);
 							return null;
 						case TOKEN.COMMA:
 							continue;
 						case TOKEN.SQUARED_CLOSE:
-							parsing = false;
-							break;
+							return _scratch.PopArray(stackStart);
 						default:
-							object value = ParseByToken(nextToken);
-
-							array.Add(value);
+							_scratch.Push(ParseByToken(nextToken));
 							break;
 					}
 				}
-
-				return array;
 			}
 
 			object ParseValue()
@@ -658,9 +638,9 @@ namespace Beamable.Serialization.SmallerJSON
 					case TOKEN.SQUARED_OPEN:
 						return ParseArray();
 					case TOKEN.TRUE:
-						return true;
+						return JsonNumber.True;
 					case TOKEN.FALSE:
-						return false;
+						return JsonNumber.False;
 					case TOKEN.NULL:
 						return null;
 					default:
@@ -778,15 +758,15 @@ namespace Beamable.Serialization.SmallerJSON
 					return string.Empty;
 				}
 
-				var slice = new StringSlice(_bytes, stringStartPos, currentInPos - stringStartPos, ascii);
-				if (useCache)
+				int length = currentInPos - stringStartPos;
+				if (!ascii)
 				{
-					return StringFromCache(slice);
+					return Encoding.UTF8.GetString(_bytes, stringStartPos, length);
 				}
-				else
-				{
-					return slice.ToString();
-				}
+
+				return useCache
+					? _scratch.GetAsciiKey(_bytes, stringStartPos, length)
+					: Encoding.ASCII.GetString(_bytes, stringStartPos, length);
 			}
 
 			// writes a utf8 code point returns the index after the end
@@ -852,39 +832,14 @@ namespace Beamable.Serialization.SmallerJSON
 				int numberStart = _pos;
 				_pos = JsonScan.ScanNumber(_bytes, _pos, _bytes.Length, ref floatingPoint);
 
-				string numberString = Encoding.ASCII.GetString(_bytes, numberStart, _pos - numberStart);
-
-				if (floatingPoint)
+				// most numbers are read straight from the input. The rest, and everything that is
+				// not quite a number, is read from its text as before.
+				if (JsonNumber.TryRead(_bytes, numberStart, _pos, negative, out var simple))
 				{
-					return ParseFloatingPoint(numberString, negative);
-				}
-				else
-				{
-					long result;
-					if (long.TryParse(numberString, System.Globalization.NumberStyles.Any,
-									  System.Globalization.CultureInfo.InvariantCulture, out result))
-					{
-						if (negative)
-							result = -result;
-
-						return result;
-					}
-					else
-						return ParseFloatingPoint(numberString, negative);
-				}
-			}
-
-			double ParseFloatingPoint(string numberString, bool negative)
-			{
-				double parsedDouble;
-				double.TryParse(numberString, System.Globalization.NumberStyles.Any,
-								System.Globalization.CultureInfo.InvariantCulture, out parsedDouble);
-				if (negative)
-				{
-					parsedDouble = -parsedDouble;
+					return simple;
 				}
 
-				return parsedDouble;
+				return JsonNumber.ReadSlow(_bytes, numberStart, _pos, negative, floatingPoint);
 			}
 
 			void EatWhitespace()
@@ -1068,6 +1023,10 @@ namespace Beamable.Serialization.SmallerJSON
 				{
 					builder.Append((bool)value ? "true" : "false");
 				}
+				else if (TrySerializeNumber(value, builder))
+				{
+					// written.
+				}
 				else if ((asList = value as IList) != null)
 				{
 					if (value is ISerializationCallbackReceiver receiver)
@@ -1089,7 +1048,15 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 				else if (value is char)
 				{
-					SerializeString(new string((char)value, 1), builder);
+					char c = (char)value;
+					if (JsonScan.IsPlainInString(c))
+					{
+						builder.Append('\"').Append(c).Append('\"');
+					}
+					else
+					{
+						SerializeString(new string(c, 1), builder);
+					}
 				}
 				else if ((asEnumerable = value as IEnumerable) != null)
 				{
@@ -1111,11 +1078,171 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 			}
 
+			/// <summary>
+			/// Write a boxed number of one of the built-in types. An enum is not one of them, although
+			/// it has the type code of its underlying type; it is written further down.
+			/// </summary>
+			/// <returns>false when <paramref name="value"/> is something else, and nothing was written</returns>
+			private static bool TrySerializeNumber(object value, StringBuilder builder)
+			{
+				switch (Type.GetTypeCode(value.GetType()))
+				{
+					case TypeCode.Int32:
+						if (value is int int32)
+						{
+							JsonNumberFormat.Append(builder, (long)int32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Int64:
+						if (value is long int64)
+						{
+							JsonNumberFormat.Append(builder, int64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Double:
+						if (value is double float64)
+						{
+#if !BEAMABLE_JSON_ALLOW_NAN
+							if (double.IsNaN(float64) || double.IsInfinity(float64))
+							{
+								throw new CannotSerializeException("Beamable cannot serialize values that are NaN.");
+							}
+#endif
+							JsonNumberFormat.Append(builder, float64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Single:
+						if (value is float float32)
+						{
+							JsonNumberFormat.Append(builder, float32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt64:
+						if (value is ulong uint64)
+						{
+							JsonNumberFormat.Append(builder, uint64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt32:
+						if (value is uint uint32)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Int16:
+						if (value is short int16)
+						{
+							JsonNumberFormat.Append(builder, (long)int16);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt16:
+						if (value is ushort uint16)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint16);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Byte:
+						if (value is byte uint8)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint8);
+							return true;
+						}
+
+						return false;
+					case TypeCode.SByte:
+						if (value is sbyte int8)
+						{
+							JsonNumberFormat.Append(builder, (long)int8);
+							return true;
+						}
+
+						return false;
+					default:
+						return false;
+				}
+			}
+
 			private static void SerializeObject(IDictionary obj, StringBuilder builder)
 			{
 				bool first = true;
 
 				builder.Append('{');
+
+				// the two kinds of dictionary that fill the trees are walked directly. Going through
+				// IDictionary costs a copy of the keys and a search for the value of each key.
+				// An ArrayDict that holds a key twice is left to the loop below, which writes the
+				// value of the first of the entries for each of them, as it always has.
+				if (obj is ArrayDict arrayDict && !arrayDict.HasRepeatedKeys())
+				{
+					for (int i = 0, count = arrayDict.Count; i < count; i++)
+					{
+						if (i > 0)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(arrayDict.KeyAt(i), builder);
+						builder.Append(':');
+						SerializeValue(arrayDict.ValueAt(i), builder);
+					}
+
+					builder.Append('}');
+					return;
+				}
+
+				if (obj is Dictionary<string, object> objectDict)
+				{
+					foreach (var entry in objectDict)
+					{
+						if (!first)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(entry.Key, builder);
+						builder.Append(':');
+						SerializeValue(entry.Value, builder);
+						first = false;
+					}
+
+					builder.Append('}');
+					return;
+				}
+
+				if (obj is Dictionary<string, string> stringDict)
+				{
+					foreach (var entry in stringDict)
+					{
+						if (!first)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(entry.Key, builder);
+						builder.Append(':');
+						SerializeValue(entry.Value, builder);
+						first = false;
+					}
+
+					builder.Append('}');
+					return;
+				}
 
 				foreach (object e in obj.Keys)
 				{
@@ -1199,9 +1326,7 @@ namespace Beamable.Serialization.SmallerJSON
 						break;
 					}
 
-					int codepoint = Convert.ToInt32(str[next]);
-					builder.Append("\\u");
-					builder.Append(codepoint.ToString("x4"));
+					JsonNumberFormat.AppendUnicodeEscape(builder, str[next]);
 					pos = next + 1;
 				}
 			}
@@ -1276,8 +1401,8 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 				else if (value is Enum)
 				{
-					var result = Convert.ChangeType(value, typeof(int));
-					builder.Append(result);
+					// an enum is written as an int. A value that does not fit one throws, as it always has.
+					JsonNumberFormat.Append(builder, (long)((IConvertible)value).ToInt32(System.Globalization.CultureInfo.CurrentCulture));
 				}
 				else if (value is { } obj)
 				{

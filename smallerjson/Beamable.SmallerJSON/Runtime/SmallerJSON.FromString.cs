@@ -31,7 +31,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using System.Threading;
 using UnityEngine;
 
 namespace Beamable.Serialization.SmallerJSON
@@ -61,107 +60,31 @@ namespace Beamable.Serialization.SmallerJSON
 			NULL
 		};
 
-		struct StringSlice : IEquatable<StringSlice>
-		{
-			public readonly string buffer;
-			public readonly int start;
-			public readonly int length;
-
-			public StringSlice(string buffer, int start, int length)
-			{
-				this.buffer = buffer;
-				this.start = start;
-				this.length = length;
-			}
-
-			public bool Equals(StringSlice other)
-			{
-				if (length != other.length) return false;
-				for (int i = 0; i < length; ++i)
-				{
-					if (buffer[start + i] != other.buffer[other.start + i])
-					{
-						return false;
-					}
-				}
-				return true;
-			}
-
-			public override string ToString()
-			{
-				return buffer.Substring(start, length);
-			}
-		}
-
-		struct StringCacheEntry
-		{
-			public StringSlice key;
-			public string result;
-			public int counter;
-		}
-
 		readonly string _chars;
 		readonly int _length;
 		int _pos;
 
-		private static ThreadLocal<StringCacheEntry[]> safePooledStringCache = new ThreadLocal<StringCacheEntry[]>();
-
-		private static StringCacheEntry[] PooledCacheString
-		{
-			get => safePooledStringCache.Value;
-			set => safePooledStringCache.Value = value;
-		}
-		readonly StringCacheEntry[] _stringCache;
-		int _stringCacheCounter;
-
-		private StringBuilder _builder;
+		// the stack the open containers collect their content on, the table of keys and the
+		// builder for strings with escapes. See JsonParseScratch.
+		readonly JsonParseScratch _scratch;
 
 		internal StringBasedParser(string jsonChars)
 		{
 			_chars = jsonChars;
 			_pos = 0;
 			_length = _chars.Length;
-			_stringCache = GetStringCache();
-			_stringCacheCounter = 0;
-			_builder = new StringBuilder();
+			_scratch = JsonParseScratch.Rent();
 		}
 
 		public void Dispose()
 		{
-			ReturnStringCache(_stringCache);
-		}
-
-		private static StringCacheEntry[] GetStringCache()
-		{
-			if (PooledCacheString != null)
-			{
-				var cache = PooledCacheString;
-				PooledCacheString = null;
-				return cache;
-			}
-
-			return new StringCacheEntry[20];
-		}
-
-		private static void ReturnStringCache(StringCacheEntry[] cache)
-		{
-			if (PooledCacheString == null && cache != null)
-			{
-				for (int i = 0; i < cache.Length; ++i)
-				{
-					cache[i] = default(StringCacheEntry);
-				}
-				PooledCacheString = cache;
-			}
+			JsonParseScratch.Return(_scratch);
 		}
 
 		IDictionary<string, object> ParseObject()
 		{
-#if USE_ARRAY_DICT
-			var table = new ArrayDict();
-#else
-         var table = new Dictionary<string, object>();
-#endif
+			// the members are collected on the stack, and the object is made when it closes.
+			int stackStart = _scratch.Count;
 
 			// ditch opening brace
 			_pos++;
@@ -172,101 +95,64 @@ namespace Beamable.Serialization.SmallerJSON
 				switch (NextToken())
 				{
 					case TOKEN.NONE:
+						_scratch.Drop(stackStart);
 						return null;
 					case TOKEN.COMMA:
 						continue;
 					case TOKEN.CURLY_CLOSE:
-						return table;
+						return _scratch.PopObject(stackStart);
 					default:
 						// name
 						string name = ParseString(true);
 						if (name == null)
 						{
+							_scratch.Drop(stackStart);
 							return null;
 						}
 
 						// :
 						if (NextToken() != TOKEN.COLON)
 						{
+							_scratch.Drop(stackStart);
 							return null;
 						}
 						// ditch the colon
 						_pos++;
 
 						// value
-						var value = ParseValue();
-						if (value is ISerializationCallbackReceiver receiver)
-							receiver.OnAfterDeserialize();
-#if USE_ARRAY_DICT
-						table.AddUnchecked(name, value);
-#else
-               table.Add(name, value);
-#endif
+						_scratch.Push(name, ParseValue());
 						break;
 				}
 			}
 		}
 
-		// re-use string keys using lru cache
-		string StringFromCache(StringSlice slice)
-		{
-			int length = _stringCache.Length;
-			int lowestCounter = int.MaxValue;
-			int lowestCounterIndex = 0;
-			for (int i = 0; i < length; ++i)
-			{
-				if (slice.Equals(_stringCache[i].key))
-				{
-					_stringCache[i].counter = ++_stringCacheCounter;
-					return _stringCache[i].result;
-				}
-
-				var counter = _stringCache[i].counter;
-				if (counter < lowestCounter)
-				{
-					lowestCounter = counter;
-					lowestCounterIndex = i;
-				}
-			}
-
-			string result = slice.ToString();
-			_stringCache[lowestCounterIndex].key = slice;
-			_stringCache[lowestCounterIndex].result = result;
-			_stringCache[lowestCounterIndex].counter = ++_stringCacheCounter;
-			return result;
-		}
-
 		List<object> ParseArray()
 		{
-			var array = new List<object>();
+			// the elements are collected on the stack, and the list is made when the array closes.
+			int stackStart = _scratch.Count;
 
 			// ditch opening bracket
 			_pos++;
 
 			// [
-			var parsing = true;
-			while (parsing)
+			while (true)
 			{
 				TOKEN nextToken = NextToken();
 
 				switch (nextToken)
 				{
 					case TOKEN.NONE:
+						_scratch.Drop(stackStart);
 						return null;
 					case TOKEN.COMMA:
 						continue;
 					case TOKEN.SQUARED_CLOSE:
-						parsing = false;
-						break;
+						return _scratch.PopArray(stackStart);
 					default:
-						object value = ParseByToken(nextToken);
-
-						array.Add(value);
+						_scratch.Push(ParseByToken(nextToken));
 						break;
 				}
 			}
-
-			return array;
 		}
 
 		public object ParseValue()
@@ -288,9 +174,9 @@ namespace Beamable.Serialization.SmallerJSON
 				case TOKEN.SQUARED_OPEN:
 					return ParseArray();
 				case TOKEN.TRUE:
-					return true;
+					return JsonNumber.True;
 				case TOKEN.FALSE:
-					return false;
+					return JsonNumber.False;
 				case TOKEN.NULL:
 					return null;
 				default:
@@ -307,6 +193,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 			bool parsing = true;
 			bool hasEscapes = false;
+			StringBuilder builder = null;
 			while (parsing)
 			{
 
@@ -322,7 +209,7 @@ namespace Beamable.Serialization.SmallerJSON
 				{
 					if (hasEscapes)
 					{
-						_builder.Append(_chars, _pos, runEnd - _pos);
+						builder.Append(_chars, _pos, runEnd - _pos);
 					}
 
 					_pos = runEnd;
@@ -348,8 +235,9 @@ namespace Beamable.Serialization.SmallerJSON
 
 						if (!hasEscapes)
 						{
-							_builder.Length = 0;
-							_builder.Append(_chars, stringStartPos, _pos - stringStartPos - 1);
+							builder = _scratch.Builder;
+							builder.Length = 0;
+							builder.Append(_chars, stringStartPos, _pos - stringStartPos - 1);
 							hasEscapes = true;
 						}
 
@@ -359,22 +247,22 @@ namespace Beamable.Serialization.SmallerJSON
 							case '"':
 							case '\\':
 							case '/':
-								_builder.Append(escaped);
+								builder.Append(escaped);
 								break;
 							case 'b':
-								_builder.Append('\b');
+								builder.Append('\b');
 								break;
 							case 'f':
-								_builder.Append('\f');
+								builder.Append('\f');
 								break;
 							case 'n':
-								_builder.Append('\n');
+								builder.Append('\n');
 								break;
 							case 'r':
-								_builder.Append('\r');
+								builder.Append('\r');
 								break;
 							case 't':
-								_builder.Append('\t');
+								builder.Append('\t');
 								break;
 							case 'u':
 								if (_pos + 3 >= _length)
@@ -394,7 +282,7 @@ namespace Beamable.Serialization.SmallerJSON
 									}
 									accum += hexDigit;
 								}
-								_builder.Append((char)accum); // TODO: surrogate pairs
+								builder.Append((char)accum); // TODO: surrogate pairs
 								break;
 						}
 						break;
@@ -409,11 +297,12 @@ namespace Beamable.Serialization.SmallerJSON
 
 			if (hasEscapes)
 			{
-				return _builder.ToString();
+				return builder.ToString();
 			}
 
-			var slice = new StringSlice(_chars, stringStartPos, length);
-			return useCache ? StringFromCache(slice) : slice.ToString();
+			return useCache
+				? _scratch.GetKey(_chars, stringStartPos, length)
+				: _chars.Substring(stringStartPos, length);
 		}
 
 		static int ParseHexByte(char hexByte)
@@ -446,37 +335,14 @@ namespace Beamable.Serialization.SmallerJSON
 			int numberStart = _pos;
 			_pos = JsonScan.ScanNumber(_chars, _pos, _length, ref floatingPoint);
 
-			string numberString = _chars.Substring(numberStart, _pos - numberStart);
-
-			if (floatingPoint)
+			// most numbers are read straight from the input. The rest, and everything that is
+			// not quite a number, is read from its text as before.
+			if (JsonNumber.TryRead(_chars, numberStart, _pos, negative, out var simple))
 			{
-				return ParseFloatingPoint(numberString, negative);
-			}
-			else
-			{
-				long result;
-				if (long.TryParse(numberString, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out result))
-				{
-					if (negative)
-						result = -result;
-
-					return result;
-				}
-				else
-					return ParseFloatingPoint(numberString, negative);
-			}
-		}
-
-		double ParseFloatingPoint(string numberString, bool negative)
-		{
-			double parsedDouble;
-			double.TryParse(numberString, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out parsedDouble);
-			if (negative)
-			{
-				parsedDouble = -parsedDouble;
+				return simple;
 			}
 
-			return parsedDouble;
+			return JsonNumber.ReadSlow(_chars, numberStart, _pos, negative, floatingPoint);
 		}
 
 		void EatWhitespace()

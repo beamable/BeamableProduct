@@ -170,31 +170,31 @@ namespace Beamable.Serialization
 			}
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(ulong number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(ulong number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(long number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(long number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(uint number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(uint number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(int number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(int number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(ushort number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(ushort number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(short number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(short number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(byte number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(byte number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(float number) { _builder.Append(number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); AppendSeperator(); }
+			protected void AppendNumericValue(float number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(double number) { _builder.Append(number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); AppendSeperator(); }
+			protected void AppendNumericValue(double number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			protected void AppendStringValue(string value)

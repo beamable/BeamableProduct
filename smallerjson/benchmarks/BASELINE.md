@@ -130,3 +130,117 @@ Notes for whoever picks up the next round of work:
   one string for every value).
 - The scanning loops in `JsonScan` handle one element at a time. On long strings a vectorized search would help;
   `WriteString_Plain` is the benchmark to watch.
+
+## Round two: allocations
+
+Recorded on 2026-12-08, same machine. This round added benchmarks and removed allocations in the code that both
+builds share; it did not touch the scanning loops.
+
+New benchmarks:
+
+| Benchmark | What it does |
+|---|---|
+| `ToJson_*`, `FromJson_*` | `JsonSerializable.ToJson` and `FromJson` on the same payload: the path of every generated OpenAPI request and response. |
+| `ParseString_Pretty` | The large payload with line breaks and indentation. |
+| `ParseString_Numbers`, `WriteTree_Numbers` | 20,000 numbers: half whole, half with a fraction. |
+| `ParseString_LongStrings`, `WriteTree_LongStrings` | Sixteen text values of 1 KB to 16 KB with nothing to escape. (In the table of round two they were eight values of 4 KB to 64 KB; see round three.) |
+| `Stj_*` | System.Text.Json on the large payload. A point of reference, not a target: it does not follow Unity's field rules and writes different text. |
+
+The numbers below are from short runs (`-- short --filter '*'`) of the `netstandard2.0` build, before and after the
+change, in the same session. A short run is good for differences of 10% or more. The `ReadObject_*` numbers are lower
+than in the first table above, because the typed conversion was reworked between the two recordings.
+
+| Benchmark | Before | After | Change | Allocated before | Allocated after | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| `ParseString_Small` | 1.64 μs | 1.06 μs | -35% | 3.7 KB | 1.9 KB | -50% |
+| `ParseString_Large` | 829.88 μs | 557.19 μs | -33% | 1.32 MB | 948.2 KB | -30% |
+| `ParseString_Pretty` | 1.14 ms | 853.98 μs | -25% | 1.32 MB | 948.2 KB | -30% |
+| `ParseString_Numbers` | 2.24 ms | 1.52 ms | -32% | 1.80 MB | 1.75 MB | -3% |
+| `ParseString_LongStrings` | 54.85 μs | 54.18 μs | -1% | 304.7 KB | 304.6 KB | -0% |
+| `ParseBytes_Small` | 1.68 μs | 1.14 μs | -32% | 4.6 KB | 2.4 KB | -48% |
+| `ParseBytes_Large` | 837.90 μs | 563.09 μs | -33% | 1.32 MB | 948.3 KB | -30% |
+| `WriteTree_Large` | 674.80 μs | 392.31 μs | -42% | 831.9 KB | 539.7 KB | -35% |
+| `WriteTree_Numbers` | 1.49 ms | 1.03 ms | -31% | 1.10 MB | 890.4 KB | -21% |
+| `WriteTree_LongStrings` | 83.88 μs | 80.02 μs | -5% | 304.5 KB | 304.1 KB | -0% |
+| `WriteObject_Small` | 1.39 μs | 1.14 μs | -18% | 1.6 KB | 1.3 KB | -15% |
+| `WriteObject_Large` | 777.12 μs | 599.05 μs | -23% | 745.4 KB | 657.0 KB | -12% |
+| `ReadObject_Small` | 2.97 μs | 2.35 μs | -21% | 4.5 KB | 2.7 KB | -41% |
+| `ReadObject_Large` | 1.50 ms | 1.26 ms | -16% | 1.73 MB | 1.32 MB | -24% |
+| `ToJson_Small` | 856.6 ns | 790 ns | -8% | 1.2 KB | 1.1 KB | -5% |
+| `ToJson_Large` | 450.26 μs | 410.79 μs | -9% | 585.2 KB | 554.6 KB | -5% |
+| `FromJson_Small` | 2.23 μs | 1.52 μs | -32% | 4.3 KB | 2.5 KB | -43% |
+| `FromJson_Large` | 1.20 ms | 856.20 μs | -28% | 1.63 MB | 1.24 MB | -24% |
+| `WriteString_Plain` | 4.54 μs | 4.35 μs | -4% | 17.6 KB | 17.6 KB | +0% |
+| `WriteString_Escaped` | 9.61 μs | 8.76 μs | -9% | 28.2 KB | 21.9 KB | -22% |
+
+For reference, System.Text.Json on the same large payload, same session: `Stj_ParseNode_Large` 496 μs / 601.6 KB,
+`Stj_ReadObject_Large` 676 μs / 724.7 KB, `Stj_WriteObject_Large` 470 μs / 488.0 KB.
+
+Where the difference comes from:
+
+- **`Parse*`, `FromJson_*`, `ReadObject_*`.** Whole numbers of up to 18 digits, and numbers with a fraction of up to
+  15 digits, are read straight from the input, without a string for their text. `true`, `false` and the whole numbers
+  from -1 to 255 share one box each. The members of an object and the elements of an array are collected on a stack
+  that is kept for each thread, and the object or list is then made at its exact size. Object keys come from a table
+  that is kept from one parse to the next, so a document with the keys of the one before allocates none.
+- **`WriteTree_*`.** An `ArrayDict` is written by index. Before, each object cost a copy of its keys and a search for
+  the value of every key. Whole numbers are written without a string in between.
+- **`WriteObject_*`, `ToJson_*`, `WriteString_Escaped`.** The same number writing, and `\uXXXX` without a string.
+
+What is left, in the order it is planned:
+
+- `ParseString_Numbers` still allocates as much as before: the numbers with 16 or 17 digits go the old way, and every
+  number that is not small gets its own box. The `net8.0` build can read those from a span.
+- `*_LongStrings`, `WriteString_Plain` and `ParseString_Pretty` are the benchmarks for the scanning loops, which
+  still take one element at a time.
+- `ReadObject_Large` and `FromJson_Large` still build the whole tree first.
+
+## Round three: the scanning loops
+
+Recorded on 2026-12-08, same machine, short runs.
+
+The searches inside strings (`JsonScan`) now look at more than one character in a step:
+
+- The portable build, which is the code Unity compiles, reads four characters (or eight bytes) as one 64-bit number
+  and tests them together. This needs `unsafe`, which the project file and `SmallerJSON.asmdef` now allow.
+- The `net8.0` build uses the vectorized searches of the runtime (`IndexOfAny`, `SearchValues`), and reads and writes
+  the numbers that are not simple through spans, without a string for their text.
+
+Both look at the first eight characters one by one, because most strings in a document end within those.
+
+The long-string payload was made smaller for this round. With values of 64 KB every parse put strings on the large
+object heap, and the collections of that heap moved the result by more than the code under test did.
+
+The scan-heavy benchmarks, measured in one session. "Before" is the portable build with the scanning loops of round
+two.
+
+| Benchmark | Before | Portable build | Change | `net8.0` build | Change |
+|---|---:|---:|---:|---:|---:|
+| `ParseString_LongStrings` | 32.26 μs | 18.06 μs | -44% | 10.81 μs | -66% |
+| `WriteTree_LongStrings` | 50.39 μs | 28.80 μs | -43% | 15.53 μs | -69% |
+| `WriteString_Plain` | 4.39 μs | 2.35 μs | -46% | 1.23 μs | -72% |
+| `WriteString_Escaped` | 8.62 μs | 9.75 μs | +13% | 8.94 μs | +4% |
+| `ParseString_Pretty` | 834.62 μs | 870.59 μs | +4% | 715.61 μs | -14% |
+
+The benchmarks of ordinary documents (`ParseString_Small`, `ParseString_Large`, `WriteTree_Large`, `ToJson_*`,
+`FromJson_*`) did not move by more than a short run can show, in either build. Their strings are short.
+
+The numbers, `net8.0` build against round two:
+
+| Benchmark | Round two | `net8.0` build | Allocated in round two | Allocated now |
+|---|---:|---:|---:|---:|
+| `ParseString_Numbers` | 1.52 ms | 1.29 ms | 1.75 MB | 1.50 MB |
+| `WriteTree_Numbers` | 1.03 ms | 990.94 μs | 869.5 KB | 403.0 KB |
+| `ToJson_Large` | 410.79 μs | 407.60 μs | 541.6 KB | 488.9 KB |
+| `WriteObject_Large` | 599.05 μs | 597.45 μs | 641.6 KB | 588.9 KB |
+
+Notes:
+
+- `WriteString_Escaped` has something to escape every dozen characters. Each search is then over before it has read
+  a word, and what is left is the cost of calling a larger method: about a nanosecond for each search. Text like that
+  is rare; text like `WriteString_Plain` is the usual case.
+- `ParseString_Pretty` gains only in the `net8.0` build. The portable build still skips whitespace one character at a
+  time: a test for "all four are whitespace" on a 64-bit number costs more than it saves on runs of this length.
+- Not yet measured in Unity. On IL2CPP and Mono the gain of the portable loops may differ from what RyuJIT shows
+  here. The loops read words only from aligned addresses, so no platform should object to them, but that has not
+  been run on an ARMv7 device or in a WebGL build.

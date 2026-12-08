@@ -47,8 +47,8 @@ namespace Beamable.Common.Pooling
 				var node = freeList.First;
 				if (node == null)
 				{
+					// the constructor has made the node of the new instance.
 					var t = new T();
-					t.poolNode = new LinkedListNode<T>(t);
 #if UNITY_EDITOR
             if (!ClassPoolProfiler.totalAllocated.ContainsKey(typeof(T)))
             {
@@ -89,7 +89,6 @@ namespace Beamable.Common.Pooling
 				for (int i = 0; i < count; ++i)
 				{
 					var t = new T();
-					t.poolNode = new LinkedListNode<T>(t);
 					freeList.AddFirst(t.poolNode);
 				}
 #if UNITY_EDITOR

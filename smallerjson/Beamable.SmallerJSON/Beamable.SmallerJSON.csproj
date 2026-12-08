@@ -49,6 +49,10 @@
         <LangVersion>8</LangVersion>
         <LangVersion Condition="'$(TargetFramework)' == 'net8.0'">12</LangVersion>
 
+        <!-- the searches in Runtime/Internal/JsonScan.cs read several characters at a time through
+             a pointer. In Unity the same is allowed by allowUnsafeCode in SmallerJSON.asmdef. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
         <!--
             Fails the pack when the two target frameworks do not have the same public API.
             After the first release, also set PackageValidationBaselineVersion to the last

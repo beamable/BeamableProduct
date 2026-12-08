@@ -7,8 +7,8 @@ using System.Text;
 namespace Beamable.SmallerJSON.Benchmarks
 {
 	/// <summary>
-	/// Parsing and writing through the public API. "Small" is one item (about 700 bytes), the
-	/// size of a typical request body. "Large" is an inventory of 500 items (about 350 KB).
+	/// Parsing and writing through the public API. "Small" is one item (about 500 bytes), the
+	/// size of a typical request body. "Large" is an inventory of 500 items (about 250 KB).
 	/// </summary>
 	public class JsonBenchmarks
 	{

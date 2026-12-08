@@ -32,12 +32,29 @@ namespace Beamable.Serialization.SmallerJSON
 		TValue[] _values;
 		int _size;
 
+		// what is known about the keys: see HasRepeatedKeys.
+		byte _keyState;
+		const byte KeysNotChecked = 0;
+		const byte KeysAllDifferent = 1;
+		const byte KeysRepeat = 2;
+
 		const int DefaultCapacity = 4;
 
 		public ArrayDict()
 		{
 			_keys = new TKey[DefaultCapacity];
 			_values = new TValue[DefaultCapacity];
+		}
+
+		/// <summary>
+		/// Make an ArrayDict of arrays that are already filled. The arrays belong to the ArrayDict
+		/// from here on. The parsers use this: they know the members of an object before they make it.
+		/// </summary>
+		internal ArrayDict(TKey[] keys, TValue[] values, int size)
+		{
+			_keys = keys;
+			_values = values;
+			_size = size;
 		}
 
 		/// <summary>
@@ -166,8 +183,47 @@ namespace Beamable.Serialization.SmallerJSON
 			++_size;
 		}
 
+		/// <summary>
+		/// Check if a key is there more than once. <see cref="AddUnchecked"/> and the parsers can
+		/// make such an ArrayDict; a lookup then gives the value of the first of the entries.
+		/// The answer is kept until the entries change.
+		/// </summary>
+		internal bool HasRepeatedKeys()
+		{
+			if (_keyState == KeysNotChecked)
+			{
+				_keyState = FindRepeatedKey() ? KeysRepeat : KeysAllDifferent;
+			}
+
+			return _keyState == KeysRepeat;
+		}
+
+		bool FindRepeatedKey()
+		{
+			for (int i = 1; i < _size; ++i)
+			{
+				TKey key = _keys[i];
+				for (int j = 0; j < i; ++j)
+				{
+					TKey other = _keys[j];
+					if ((object)key == other)
+					{
+						return true;
+					}
+
+					if (key != null && other != null && key.Length == other.Length && string.Equals(key, other, StringComparison.Ordinal))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
 		public void AddUnchecked(TKey key, TValue value)
 		{
+			_keyState = KeysNotChecked;
 			GrowIfNeeded(1);
 			_keys[_size] = key;
 			_values[_size] = value;
@@ -210,6 +266,7 @@ namespace Beamable.Serialization.SmallerJSON
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
 				{
 					--_size;
+					_keyState = KeysNotChecked;
 					_keys[i] = _keys[_size];
 					_values[i] = _values[_size];
 					return true;
@@ -431,6 +488,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public void Clear()
 		{
+			_keyState = KeysNotChecked;
 			_size = 0;
 		}
 		public bool Contains(KeyValuePair<TKey, TValue> item)
@@ -461,8 +519,45 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		#endregion
 
+		/// <summary>
+		/// The key of the entry at <paramref name="index"/>, in the order the entries were added.
+		/// With <see cref="ValueAt"/> and <see cref="Count"/> this walks the entries without an
+		/// enumerator and without a search for each key.
+		/// </summary>
+		public TKey KeyAt(int index)
+		{
+			if ((uint)index >= (uint)_size)
+			{
+				throw new ArgumentOutOfRangeException(nameof(index));
+			}
+
+			return _keys[index];
+		}
+
+		/// <summary>
+		/// The value of the entry at <paramref name="index"/>. See <see cref="KeyAt"/>.
+		/// </summary>
+		public TValue ValueAt(int index)
+		{
+			if ((uint)index >= (uint)_size)
+			{
+				throw new ArgumentOutOfRangeException(nameof(index));
+			}
+
+			return _values[index];
+		}
+
 		#region IEnumerable implementation
-		public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
+		/// <summary>
+		/// Get an enumerator over the entries. It is a struct, so a <c>foreach</c> over an
+		/// ArrayDict allocates nothing.
+		/// </summary>
+		public Enumerator GetEnumerator()
+		{
+			return new Enumerator(this);
+		}
+
+		IEnumerator<KeyValuePair<TKey, TValue>> IEnumerable<KeyValuePair<TKey, TValue>>.GetEnumerator()
 		{
 			return new Enumerator(this);
 		}
@@ -522,6 +617,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		void IDictionary.Clear()
 		{
+			_keyState = KeysNotChecked;
 			_size = 0;
 		}
 
