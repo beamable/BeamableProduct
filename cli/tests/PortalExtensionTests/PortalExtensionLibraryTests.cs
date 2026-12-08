@@ -315,4 +315,16 @@ public class PortalExtensionLibraryTests
 		Assert.That(File.Exists(Path.Combine(_libDir, "node_modules", "MyDepLib", "package.json")), Is.True);
 		Assert.That(File.Exists(Path.Combine(depLibDir, "node_modules", "MyLib", "package.json")), Is.True);
 	}
+	[Test]
+	public void LinkedLibraryDirs_FollowsFileLibrariesTransitively()
+	{
+		// MyExt -> MyLib -> MyDepLib; react is not a file: library and must be left out.
+		var depLibDir = CreateLibrary("MyDepLib");
+		SetLibraryDeps(_libDir, "dependencies", new JObject { ["MyDepLib"] = "file:../MyDepLib", ["react"] = "^19.0.0" });
+		WriteExtensionPackageJson(PortalExtensionAddLibraryCommand.ComputeFileSpecifier(_extensionDir, _libDir));
+
+		var dirs = cli.Services.PortalExtension.PortalExtensionObserver.LinkedLibraryDirs(_extensionDir);
+
+		Assert.That(dirs, Is.EquivalentTo(new[] { Path.GetFullPath(_libDir), Path.GetFullPath(depLibDir) }));
+	}
 }
