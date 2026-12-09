@@ -215,6 +215,7 @@ export * from './AuthV2DeviceIdAuthRequest';
 export * from './AuthV2EmptyMessage';
 export * from './AuthV2ExternalAuthRequest';
 export * from './AuthV2ExternalAuthResponse';
+export * from './AuthV2ExternalLinkResponse';
 export * from './AuthV2ExternalIdentity';
 export * from './AuthV2GuestAuthRequest';
 export * from './AuthV2JsonWebKey';

@@ -55,9 +55,14 @@
   sets and removes them in one batch, with a result per item. `ZoneStat.typeId` names the type a catalog
   stat reads through; `ZoneStatPreset` names its built-in preset.
 - `journeysGet` takes `segment`: only the submitted journey versions that read that segment.
+- `authPostTokensExternalLink` (`POST /api/auth/tokens/external/link`, `AuthV2ExternalLinkResponse`).
 
 ### Changed
 
+- `auth.handleThirdPartyAuthFlow`: when the third-party credential belongs to another account, the SDK signs in
+  through the link route instead of a plain third-party login. A bare guest is merged into that account and keeps
+  its player; otherwise the player switches to it and the backend hands the guest's journey history over, so the
+  player is not enrolled again as new.
 - **Claiming IS the purchase.** The provider spends on the player's behalf, so `redeem` is one call —
   not a commerce purchase followed by a settle. A client that buys first now charges the player twice.
 - **`available` is re-evaluated on every read.** A journey can gate an offer, and the gate is checked
@@ -67,6 +72,11 @@
   client can render progress, or decide to hide a row rather than show it locked. Prefer them over
   `message`, which was authored for an operator.
 - Responses carry `contractVersion`, so skew is detectable rather than discovered as a parse bug.
+
+### Fixed
+
+- `Beam.refresh` from the second call on: services already in use kept answering as the previous player. They
+  now read the new token.
 
 # Changelog
 
