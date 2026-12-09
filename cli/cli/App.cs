@@ -1244,6 +1244,7 @@ public class App
 					
 					// give the CLI stuff a chance to shutdown gracefully
 					var lifecycle = provider.GetService<AppLifecycle>();
+					var again = lifecycle.IsCancelled;
 					lifecycle.Cancel();
 
 					// and schedule a hard exit in some short amount of time later
@@ -1251,6 +1252,15 @@ public class App
 					{
 						const int GRACEFUL_SHUTDOWN_MILLISECOND_LIMIT = 250;
 						await Task.Delay(GRACEFUL_SHUTDOWN_MILLISECOND_LIMIT);
+
+						// Cleanup that mustn't be cut short holds the exit (AppLifecycle.HoldExit), unless this is
+						// the second Ctrl+C.
+						var deadline = DateTime.UtcNow + AppLifecycle.MaxExitHold;
+						while (!again && lifecycle.ExitHeld && DateTime.UtcNow < deadline)
+						{
+							await Task.Delay(50);
+						}
+
 						Log.Global.LogDebug("Done waiting for graceful shutdown...");
 						Environment.Exit(0);
 					});
