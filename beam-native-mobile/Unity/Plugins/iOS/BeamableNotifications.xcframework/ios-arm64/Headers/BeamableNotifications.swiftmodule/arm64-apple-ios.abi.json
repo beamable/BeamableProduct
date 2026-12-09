@@ -33027,406 +33027,406 @@
   },
   "ConstValues": [
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButton.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButton.swift",
       "kind": "StringLiteral",
       "offset": 1694,
       "length": 9,
       "value": "\"default\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
       "kind": "IntegerLiteral",
       "offset": 740,
       "length": 1,
       "value": "2"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
       "kind": "StringLiteral",
       "offset": 881,
       "length": 9,
       "value": "\"buttons\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
       "kind": "StringLiteral",
       "offset": 1034,
       "length": 15,
       "value": "\"beam_actions_\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/ActionButtons.swift",
       "kind": "StringLiteral",
       "offset": 1396,
       "length": 14,
       "value": "\"beam_actions\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Analytics\/BeamableAnalytics.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Analytics\/BeamableAnalytics.swift",
       "kind": "BooleanLiteral",
-      "offset": 8679,
+      "offset": 8509,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Analytics\/BeamableAnalytics.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Analytics\/BeamableAnalytics.swift",
       "kind": "IntegerLiteral",
-      "offset": 8737,
+      "offset": 8567,
       "length": 2,
       "value": "25"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "IntegerLiteral",
       "offset": 1238,
       "length": 2,
       "value": "32"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "Dictionary",
       "offset": 1305,
       "length": 3,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "Array",
       "offset": 1433,
       "length": 2,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "BooleanLiteral",
       "offset": 2759,
       "length": 4,
       "value": "true"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "IntegerLiteral",
       "offset": 7187,
       "length": 1,
       "value": "8"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/CategoryStore.swift",
       "kind": "FloatLiteral",
       "offset": 7258,
       "length": 4,
       "value": "0.03"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LaunchTracker.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LaunchTracker.swift",
       "kind": "Array",
       "offset": 673,
       "length": 2,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/ActionsLiveActivityAttributes.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/ActionsLiveActivityAttributes.swift",
       "kind": "Array",
       "offset": 2447,
       "length": 2,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/ActionsLiveActivityAttributes.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/ActionsLiveActivityAttributes.swift",
       "kind": "BooleanLiteral",
       "offset": 2490,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/AnimatedLiveActivityAttributes.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/AnimatedLiveActivityAttributes.swift",
       "kind": "IntegerLiteral",
       "offset": 2022,
       "length": 3,
       "value": "900"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/AnimatedLiveActivityAttributes.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/AnimatedLiveActivityAttributes.swift",
       "kind": "IntegerLiteral",
       "offset": 2066,
       "length": 1,
       "value": "0"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/CountdownLiveActivityAttributes.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/CountdownLiveActivityAttributes.swift",
       "kind": "BooleanLiteral",
       "offset": 1755,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityActionIntent.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityActionIntent.swift",
       "kind": "StringLiteral",
       "offset": 3043,
       "length": 27,
       "value": "\"Beam Live Activity Action\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityActionIntent.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityActionIntent.swift",
       "kind": "StringLiteral",
       "offset": 3281,
       "length": 8,
       "value": "\"Action\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "StringLiteral",
       "offset": 5202,
       "length": 22,
       "value": "\"BMNLiveActivityTypes\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "Array",
       "offset": 5578,
       "length": 175,
       "value": "[(\"actions\", \"BeamActionsActivityAttributes\"), (\"animated\", \"BeamAnimatedActivityAttributes\"), (\"countdown\", \"BeamCountdownActivityAttributes\")]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "BooleanLiteral",
       "offset": 6674,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "StringLiteral",
       "offset": 6737,
       "length": 7,
       "value": "\"appex\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "StringLiteral",
       "offset": 6847,
       "length": 13,
       "value": "\"NSExtension\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "StringLiteral",
       "offset": 6915,
       "length": 28,
       "value": "\"NSExtensionPointIdentifier\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "StringLiteral",
       "offset": 6998,
       "length": 31,
       "value": "\"com.apple.widgetkit-extension\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "BooleanLiteral",
       "offset": 7039,
       "length": 4,
       "value": "true"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCapability.swift",
       "kind": "BooleanLiteral",
       "offset": 7071,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
       "kind": "BooleanLiteral",
       "offset": 2519,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
       "kind": "Dictionary",
       "offset": 3307,
       "length": 3,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/LiveActivity\/LiveActivityCoordinator.swift",
       "kind": "Array",
       "offset": 3862,
       "length": 2,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 4415,
       "length": 36,
       "value": "\"^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "Array",
       "offset": 4496,
       "length": 25,
       "value": "[\"deeplink\", \"deep_link\"]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 5883,
       "length": 18,
       "value": "\"CFBundleURLTypes\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 6025,
       "length": 20,
       "value": "\"CFBundleURLSchemes\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "Dictionary",
       "offset": 16371,
       "length": 3,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "IntegerLiteral",
       "offset": 23384,
       "length": 2,
       "value": "60"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 29164,
       "length": 11,
       "value": "\"beam_sent\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 29197,
       "length": 16,
       "value": "\"beam_delivered\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 29232,
       "length": 13,
       "value": "\"beam_opened\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/Models.swift",
       "kind": "StringLiteral",
       "offset": 29265,
       "length": 14,
       "value": "\"beam_clicked\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/NotificationManager.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/NotificationManager.swift",
       "kind": "BooleanLiteral",
       "offset": 667,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/PluginRegistry.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/PluginRegistry.swift",
       "kind": "Array",
       "offset": 2997,
       "length": 2,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
       "kind": "BooleanLiteral",
       "offset": 659,
       "length": 5,
       "value": "false"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
       "kind": "Dictionary",
       "offset": 890,
       "length": 3,
       "value": "[]"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
       "kind": "StringLiteral",
       "offset": 5002,
       "length": 7,
       "value": "\"v@:@@\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
       "kind": "StringLiteral",
       "offset": 5694,
       "length": 7,
       "value": "\"v@:@@\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/RemotePush.swift",
       "kind": "StringLiteral",
       "offset": 6599,
       "length": 9,
       "value": "\"v@:@@@?\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "StringLiteral",
       "offset": 650,
       "length": 22,
       "value": "\"bmn.deliveryReceipts\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "StringLiteral",
       "offset": 706,
       "length": 16,
       "value": "\"bmn.authConfig\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "StringLiteral",
       "offset": 765,
       "length": 25,
       "value": "\"bmn.pendingFunnelEvents\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "IntegerLiteral",
       "offset": 897,
       "length": 3,
       "value": "200"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "IntegerLiteral",
       "offset": 1015,
       "length": 3,
       "value": "200"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "StringLiteral",
       "offset": 1069,
       "length": 27,
       "value": "\"bmn.synthesizedCategories\""
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/SharedConfig.swift",
       "kind": "IntegerLiteral",
       "offset": 1250,
       "length": 2,
       "value": "32"
     },
     {
-      "filePath": "\/Users\/felipearruda\/Documents\/Work\/Stacks\/StackA\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/TemplateStore.swift",
+      "filePath": "\/Users\/felipearruda\/Documents\/Work\/CloneTemp\/BeamableProduct\/beam-native-mobile\/NativeSources\/iOS\/BeamableNotifications\/core\/Sources\/BeamableNotifications\/TemplateStore.swift",
       "kind": "Dictionary",
       "offset": 456,
       "length": 3,
