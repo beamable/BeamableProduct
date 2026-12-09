@@ -16,6 +16,8 @@
   <ItemGroup>
     <Compile Include="../Shared/*.cs" Link="%(Filename)%(Extension)" />
     <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    <!-- for the replayed microservice request (the Microservice folder): the version the microservice uses. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
   <!-- on main the library is part of Beamable.Common; after that it is its own package. -->
   <ItemGroup Condition="'$(Variant)' == 'main'">

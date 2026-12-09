@@ -170,6 +170,20 @@ namespace Beamable.Serialization
 			public bool SerializeDictionary<TDict, T>(string parentKey, ref TDict target)
 				where TDict : IDictionary<string, T>, new()
 			{
+				if (UsesTape && mode == ListMode.kReplace && factories.Count == 0 &&
+				    typeof(ISerializable).IsAssignableFrom(typeof(T)))
+				{
+					int node = Find(parentKey);
+					if (node < 0)
+						return false;
+
+					if (_tape.KindOf(node) == JsonTapeKind.Object && HasOnlyObjectValues(node))
+					{
+						ReadObjectDictionaryFromTape<TDict, T>(node, ref target);
+						return true;
+					}
+				}
+
 				object tmp;
 				if (TryGetMember(parentKey, out tmp))
 				{
@@ -238,70 +252,57 @@ namespace Beamable.Serialization
 
 			public bool SerializeDictionary<T>(string parentKey, ref Dictionary<string, T> target)
 			{
-				object tmp;
-				if (TryGetMember(parentKey, out tmp))
+				return SerializeDictionary<Dictionary<string, T>, T>(parentKey, ref target);
+			}
+
+			// A dictionary of stream models can read its objects in place. The existing tree
+			// path handles scalar conversions, factories and merge modes.
+			private bool HasOnlyObjectValues(int dictionaryNode)
+			{
+				int name = _tape.FirstChild(dictionaryNode);
+				for (int i = 0, count = _tape.CountOf(dictionaryNode); i < count; i++)
 				{
-					IDictionary<string, object> asDict = tmp as IDictionary<string, object>;
-					if (asDict == null)
-					{
-						if (mode != ListMode.kMerge)
-							target = null;
+					int value = name + 1;
+					if (_tape.KindOf(value) != JsonTapeKind.Object)
 						return false;
-					}
 
-					if (target == null)
-					{
-						target = new Dictionary<string, T>();
-					}
-
-					// TODO: Check this!
-					// if this.mode
-					if (this.mode != ListMode.kMerge)
-						target.Clear();
-
-					var iter = asDict.GetEnumerator();
-					while (iter.MoveNext())
-					{
-						var key = iter.Current.Key;
-						var value = iter.Current.Value;
-						var valueType = value.GetType();
-
-						if (typeof(T) == valueType)
-						{
-							target[key] = (T)value;
-						}
-						else if (typeof(T).IsPrimitive && valueType.IsPrimitive)
-						{
-							target[key] = (T)Convert.ChangeType(value, typeof(T));
-						}
-						else
-						{
-							T elem;
-							if (!target.TryGetValue(key, out elem))
-							{
-								object objElem = null;
-								if (CreateElemType(typeof(T), value, ref objElem))
-								{
-									elem = (T)objElem;
-									target[key] = elem;
-								}
-							}
-							else
-							{
-								// It does exist, just deserialize
-								IDictionary<string, object> d = curDict;
-								int node = _node;
-								curDict = asDict;
-								_node = NoNode;
-								InternalSerializeObject(iter.Current.Key, elem, typeof(T));
-								curDict = d;
-								_node = node;
-							}
-						}
-					}
-					return true;
+					name = _tape.Next(value);
 				}
-				return false;
+
+				return true;
+			}
+
+			private void ReadObjectDictionaryFromTape<TDict, T>(int dictionaryNode, ref TDict target)
+				where TDict : IDictionary<string, T>, new()
+			{
+				if (target == null)
+					target = new TDict();
+				target.Clear();
+
+				int name = _tape.FirstChild(dictionaryNode);
+				var valueType = typeof(T);
+				for (int i = 0, count = _tape.CountOf(dictionaryNode); i < count; i++)
+				{
+					string key = _tape.GetString(name);
+					int value = name + 1;
+					if (target.TryGetValue(key, out var existing))
+					{
+						// Duplicate keys update the existing value using the first matching
+						// member, exactly as they do through the tree.
+						int hint = 0;
+						int first = _tape.FindMember(dictionaryNode, key, ref hint);
+						var serializable = (ISerializable)existing;
+						SerializeWithNode(ref serializable, first);
+					}
+					else
+					{
+						object item = null;
+						if (CreateSerializableFromNode(valueType, value, ref item))
+							target[key] = (T)item;
+					}
+
+					name = _tape.Next(value);
+				}
 			}
 
 			public bool Serialize(string key, ref bool target)
@@ -1166,16 +1167,7 @@ namespace Beamable.Serialization
 				JsonTapeKind kind = _tape.KindOf(node);
 				if (kind == JsonTapeKind.Object && factories.Count == 0 && typeof(ISerializable).IsAssignableFrom(elemType))
 				{
-					// an object that says it is partial is refused, with a message about its content.
-					int hint = 0;
-					if (_tape.FindMember(node, "partial", ref hint) < 0)
-					{
-						object elem = CreateInstance(elemType);
-						ISerializable serializable = (ISerializable)elem;
-						SerializeWithNode(ref serializable, node);
-						target = elem;
-						return true;
-					}
+					return CreateSerializableFromNode(elemType, node, ref target);
 				}
 				else if (kind == JsonTapeKind.String && elemType == typeof(string))
 				{
@@ -1184,6 +1176,20 @@ namespace Beamable.Serialization
 				}
 
 				return CreateElemType(elemType, _tape.ToObject(node), ref target);
+			}
+
+			private bool CreateSerializableFromNode(Type elemType, int node, ref object target)
+			{
+				// For a partial object, use the tree path's existing handling and diagnostics.
+				int hint = 0;
+				if (_tape.FindMember(node, "partial", ref hint) >= 0)
+					return CreateElemType(elemType, _tape.ToObject(node), ref target);
+
+				object elem = CreateInstance(elemType);
+				ISerializable serializable = (ISerializable)elem;
+				SerializeWithNode(ref serializable, node);
+				target = elem;
+				return true;
 			}
 
 			/// <summary>

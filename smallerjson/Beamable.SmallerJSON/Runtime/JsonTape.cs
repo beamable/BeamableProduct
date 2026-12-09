@@ -390,8 +390,27 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public object ToObject(int node)
 		{
-			int at = node * Slots;
-			switch ((JsonTapeKind)(_slots[at] & KindMask))
+			if (KindOf(node) < JsonTapeKind.Array)
+			{
+				return Materialize(node, null);
+			}
+
+			var scratch = JsonParseScratch.Rent();
+			try
+			{
+				return Materialize(node, scratch);
+			}
+			finally
+			{
+				JsonParseScratch.Return(scratch);
+			}
+		}
+
+		// Containers already know their sizes and where each entry starts. Build the tree from
+		// those entries so callers that need a subtree do not scan its JSON a second time.
+		private object Materialize(int node, JsonParseScratch scratch)
+		{
+			switch (KindOf(node))
 			{
 				case JsonTapeKind.Null:
 					return null;
@@ -404,12 +423,43 @@ namespace Beamable.Serialization.SmallerJSON
 				case JsonTapeKind.Number:
 					TryGetNumber(node, out bool isWhole, out long whole, out double real);
 					return isWhole ? JsonNumber.Box(whole) : (object)real;
-				default:
-					// An object or an array is read again from where it starts.
-					using (var parser = new StringBasedParser(_json, _slots[at + 1]))
+				case JsonTapeKind.Array:
+					int count = CountOf(node);
+					var list = new System.Collections.Generic.List<object>(count);
+					int child = FirstChild(node);
+					for (int i = 0; i < count; i++)
 					{
-						return parser.ParseValue();
+						list.Add(Materialize(child, scratch));
+						child = Next(child);
 					}
+
+					return list;
+				case JsonTapeKind.Object:
+					int size = CountOf(node);
+					var keys = size == 0 ? Array.Empty<string>() : new string[size];
+					var values = size == 0 ? Array.Empty<object>() : new object[size];
+					int name = FirstChild(node);
+					for (int i = 0; i < size; i++)
+					{
+						int at = name * Slots;
+						if ((_slots[at] & SimpleString) != 0)
+						{
+							int start = _slots[at + 1] + 1;
+							keys[i] = scratch.GetKey(_json, start, _slots[at + 2] - start - 1);
+						}
+						else
+						{
+							keys[i] = GetString(name);
+						}
+
+						int value = name + 1;
+						values[i] = Materialize(value, scratch);
+						name = Next(value);
+					}
+
+					return new ArrayDict(keys, values, size);
+				default:
+					return null;
 			}
 		}
 	}

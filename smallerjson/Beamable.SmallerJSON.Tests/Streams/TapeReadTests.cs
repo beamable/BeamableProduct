@@ -62,6 +62,33 @@ public class TapeReadTests
 		Assert.That(tape.ToObject(tape.FindMember(JsonTape.Root, "late", ref hint)), Is.EqualTo(3L));
 	}
 
+	private sealed class ChildMap : Dictionary<string, Child>
+	{
+		public ChildMap() { Add("default", new Child("default", 1)); }
+	}
+
+	private sealed class GeneratedDictionaryReader : JsonSerializable.ISerializable
+	{
+		public ChildMap properties;
+
+		public void Serialize(JsonSerializable.IStreamSerializer stream)
+		{
+			stream.SerializeDictionary<ChildMap, Child>("properties", ref properties);
+		}
+	}
+
+	[Test]
+	public void Typed_dictionary_replaces_constructor_entries_and_preserves_duplicate_and_partial_behavior()
+	{
+		const string json = "{\"properties\":{\"duplicate\":{\"name\":\"first\",\"count\":42},"
+		                  + "\"partial\":{\"partial\":true},\"duplicate\":{\"count\":21}}}";
+		AssertSame(json, input => JsonSerializable.FromJson<GeneratedDictionaryReader>(input));
+
+		var result = JsonSerializable.FromJson<GeneratedDictionaryReader>(json);
+		Assert.That(result.properties.Keys, Is.EquivalentTo(new[] { "duplicate" }));
+		Assert.That(result.properties["duplicate"].count, Is.EqualTo(42));
+	}
+
 	/// <summary>
 	/// Makes every kind of call on the stream, and notes what each one returned.
 	/// </summary>
