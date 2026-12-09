@@ -17,6 +17,7 @@ for rep in $(seq 1 "${REPEATS:-3}"); do
   for v in "$@"; do
     DLL="$WORK/art-$v/bin/Compare/release_$TFM/Compare.dll"
     OUT="$WORK/load-$TFM-$v.tsv"
+    COMPARE_SINGLE_PARSE=0; [ "$v" = single ] && COMPARE_SINGLE_PARSE=1; export COMPARE_SINGLE_PARSE
     for size in Typical Heavy; do
       # at a fixed rate, 5 ms of waiting after each of the three backend calls.
       for rate in 200 500 1000; do

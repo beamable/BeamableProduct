@@ -33,8 +33,48 @@ namespace SmallerJsonCompare.Microservice
 		public long From;
 		public int Status;
 		public HashSet<string> Scopes;
-		public JsonElement Body;
 		public JsonElement Headers;
+
+		// the body in one of two forms, as in MicroserviceRequestContext: the parsed element, or the
+		// UTF-8 text it is parsed from when somebody asks for the element.
+		private JsonElement _element;
+		private bool _hasElement;
+		private ReadOnlyMemory<byte> _utf8;
+
+		public void SetBody(JsonElement element)
+		{
+			_element = element;
+			_hasElement = true;
+		}
+
+		public void SetBodyUtf8(ReadOnlyMemory<byte> utf8) => _utf8 = utf8;
+
+		/// <summary>MicroserviceRequestContext.BodyElement</summary>
+		public JsonElement BodyElement
+		{
+			get
+			{
+				if (!_hasElement)
+				{
+					var reader = new Utf8JsonReader(_utf8.Span);
+					_element = JsonElement.ParseValue(ref reader);
+					_hasElement = true;
+				}
+
+				return _element;
+			}
+		}
+
+		/// <summary>MicroserviceRequestContext.Body</summary>
+		public string BodyText
+		{
+			get
+			{
+				var utf8 = _utf8.Span;
+				if (utf8.Length > 0 && (utf8[0] == (byte)'{' || utf8[0] == (byte)'[')) return Encoding.UTF8.GetString(utf8);
+				return BodyElement.ToString();
+			}
+		}
 	}
 
 	public sealed class InboundCall
@@ -76,14 +116,97 @@ namespace SmallerJsonCompare.Microservice
 			if (sent != null) sent.Add(message);
 		}
 
-		// EasyWebSocket.cs:588 and RequestContextExtensions.cs:33-64
+		/// <summary>
+		/// false: the service as it is on main. Every message is parsed whole into a document, the body
+		/// is cloned, and a reply's body is turned back into a string for its parser.
+		/// true: the service with "read only the envelope of a websocket message" (commit fb79aed35):
+		/// the envelope is read with Utf8JsonReader and the body stays a slice of the received bytes.
+		/// </summary>
+		public static bool EnvelopeOnly = Environment.GetEnvironmentVariable("COMPARE_SINGLE_PARSE") == "1";
+
 		public static Envelope ReadEnvelope(byte[] utf8)
+		{
+			return EnvelopeOnly ? ReadEnvelopeOnly(utf8) : ReadWholeMessage(utf8);
+		}
+
+		// RequestContextExtensions.TryBuildRequestContext(ReadOnlyMemory<byte>) after fb79aed35
+		private static Envelope ReadEnvelopeOnly(ReadOnlyMemory<byte> message)
+		{
+			var envelope = new Envelope { Scopes = new HashSet<string>() };
+			var reader = new Utf8JsonReader(message.Span);
+			reader.Read();
+			while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+			{
+				if (reader.ValueTextEquals("id"))
+				{
+					reader.Read();
+					envelope.Id = reader.GetInt32();
+				}
+				else if (reader.ValueTextEquals("body"))
+				{
+					reader.Read();
+					int start = (int)reader.TokenStartIndex;
+					reader.Skip();
+					envelope.SetBodyUtf8(message.Slice(start, (int)reader.BytesConsumed - start));
+				}
+				else if (reader.ValueTextEquals("path"))
+				{
+					reader.Read();
+					envelope.Path = reader.GetString();
+				}
+				else if (reader.ValueTextEquals("method"))
+				{
+					reader.Read();
+					envelope.Method = reader.GetString();
+				}
+				else if (reader.ValueTextEquals("from"))
+				{
+					reader.Read();
+					if (reader.TokenType == JsonTokenType.Number) reader.TryGetInt64(out envelope.From);
+					else reader.Skip();
+				}
+				else if (reader.ValueTextEquals("status"))
+				{
+					reader.Read();
+					envelope.Status = reader.GetInt32();
+				}
+				else if (reader.ValueTextEquals("scopes"))
+				{
+					reader.Read();
+					if (reader.TokenType == JsonTokenType.StartArray)
+					{
+						while (reader.Read() && reader.TokenType != JsonTokenType.EndArray) envelope.Scopes.Add(reader.GetString());
+					}
+					else
+					{
+						reader.Skip();
+					}
+				}
+				else if (reader.ValueTextEquals("headers"))
+				{
+					reader.Read();
+					if (reader.TokenType == JsonTokenType.StartObject) envelope.Headers = JsonElement.ParseValue(ref reader);
+					else reader.Skip();
+				}
+				else
+				{
+					reader.Read();
+					reader.Skip();
+				}
+			}
+
+			reader.Read();
+			return envelope;
+		}
+
+		// EasyWebSocket.cs:588 and RequestContextExtensions.cs:33-64 on main
+		private static Envelope ReadWholeMessage(byte[] utf8)
 		{
 			using (var document = JsonDocument.Parse(utf8))
 			{
 				var root = document.RootElement;
 				var envelope = new Envelope { Id = root.GetProperty("id").GetInt32() };
-				if (root.TryGetProperty("body", out var temp)) envelope.Body = temp.Clone();
+				if (root.TryGetProperty("body", out var temp)) envelope.SetBody(temp.Clone());
 				if (root.TryGetProperty("path", out temp)) envelope.Path = temp.GetString();
 				if (root.TryGetProperty("method", out temp)) envelope.Method = temp.GetString();
 				if (root.TryGetProperty("from", out temp)) temp.TryGetInt64(out envelope.From);
@@ -124,7 +247,7 @@ namespace SmallerJsonCompare.Microservice
 
 			// PayloadArrayParameterProvider: the payload is parsed again and cut into one text per argument.
 			var arguments = new List<string>(2);
-			call.Context.Body.TryGetProperty("payload", out var payload);
+			call.Context.BodyElement.TryGetProperty("payload", out var payload);
 			using (var payloadDocument = JsonDocument.Parse(payload.ToString()))
 			{
 				foreach (var argument in payloadDocument.RootElement.EnumerateArray())
@@ -171,7 +294,7 @@ namespace SmallerJsonCompare.Microservice
 			GC.KeepAlive(sent);
 
 			var context = ReadEnvelope(reply);
-			string replyBody = context.Body.ToString();
+			string replyBody = context.BodyText;
 			return parser != null ? parser(replyBody) : JsonConvert.DeserializeObject<T>(replyBody, Settings);
 		}
 

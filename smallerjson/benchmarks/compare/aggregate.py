@@ -2,10 +2,13 @@
 """Turns the result files of run-dotnet.sh and run-unity.sh into Markdown tables.
    aggregate.py <work dir>
 """
-import glob, json, os, statistics, sys
+import glob, json, os, re, statistics, sys
 
 work = sys.argv[1]
 VARIANTS = ["main", "package", "perf"]
+# "single": perf, and the replayed microservice reads only the envelope of a message. Only the
+# microservice scenarios and the load runs have it.
+LABEL = {"main": "main", "package": "package", "perf": "perf", "single": "perf + lean requester"}
 ORDER = ["Parse_Small", "Parse_Medium", "Parse_Large", "Parse_Large_Pretty", "Parse_Large_Bytes", "Parse_LongStrings",
          "Parse_Numbers", "WriteTree_Large", "WriteTree_Numbers", "WriteTree_LongStrings", "ReadObject_Small",
          "ReadObject_Large", "WriteObject_Small", "WriteObject_Large", "FromJson_Small", "FromJson_Medium",
@@ -24,6 +27,12 @@ def name(shown):
     found = [s for s in ORDER if s.startswith(head) and s.endswith(tail) and len(s) == int(length[:-1])]
     # two names can shorten to the same text; then the result cannot be told apart and is left out.
     return found[0] if len(found) == 1 else shown
+
+
+def full(benchmark):
+    # the full name of the scenario is only in FullName: ...Run(Scenario: "Parse_Small")
+    found = re.search(r'Scenario: "([^"]+)"', benchmark.get("FullName", ""))
+    return found.group(1) if found else name(benchmark["Parameters"].split("=")[1])
 
 
 def time(ns):
@@ -47,27 +56,30 @@ def ratio(new, old):
 
 def table(title, data):
     # data[variant][scenario] = (ns, bytes)
+    vs = [v for v in VARIANTS + ["single"] if data.get(v)]
+    last = vs[-1]
     print(f"### {title}\n")
-    print("| Scenario | main | package | perf | perf vs main | perf vs package | main | package | perf | perf vs main |")
-    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    names = " | ".join(LABEL[v] for v in vs)
+    print(f"| Scenario | {names} | {LABEL[last]} vs main | perf vs package | {names} | {LABEL[last]} vs main |")
+    print("|---|" + "---:|" * (2 * len(vs) + 3))
     for s in ORDER:
-        t = [data.get(v, {}).get(s, (None, None))[0] for v in VARIANTS]
-        m = [data.get(v, {}).get(s, (None, None))[1] for v in VARIANTS]
-        if all(x is None for x in t): continue
-        print(f"| `{s}` | {time(t[0])} | {time(t[1])} | {time(t[2])} | {ratio(t[2], t[0])} | {ratio(t[2], t[1])} "
-              f"| {size(m[0])} | {size(m[1])} | {size(m[2])} | {ratio(m[2], m[0])} |")
+        t = {v: data.get(v, {}).get(s, (None, None))[0] for v in vs}
+        m = {v: data.get(v, {}).get(s, (None, None))[1] for v in vs}
+        if all(x is None for x in t.values()): continue
+        print(f"| `{s}` | " + " | ".join(time(t[v]) for v in vs) + f" | {ratio(t[last], t.get('main'))} | {ratio(t.get('perf'), t.get('package'))} | "
+              + " | ".join(size(m[v]) for v in vs) + f" | {ratio(m[last], m.get('main'))} |")
     print()
 
 
 for tfm in ["net8.0", "net10.0"]:
     data = {}
     host = None
-    for v in VARIANTS:
+    for v in VARIANTS + ["single"]:
         files = glob.glob(os.path.join(work, f"results-{tfm}-{v}", "results", "*full.json"))
         if not files: continue
         d = json.load(open(files[0]))
         host = d["HostEnvironmentInfo"]
-        data[v] = {name(b["Parameters"].split("=")[1]): (b["Statistics"]["Mean"], b["Memory"]["BytesAllocatedPerOperation"])
+        data[v] = {full(b): (b["Statistics"]["Mean"], b["Memory"]["BytesAllocatedPerOperation"])
                    for b in d["Benchmarks"] if b.get("Statistics")}
     if data:
         table(f".NET ({host['RuntimeVersion']}, {host['ProcessorName']}): time, then allocated per call", data)
@@ -115,7 +127,7 @@ for editor in editors:
 def load(tfm):
     """load-<tfm>-<variant>.tsv from run-load.sh: the median over the repeats of each configuration"""
     out = {}
-    for v in VARIANTS:
+    for v in VARIANTS + ["single"]:
         path = os.path.join(work, f"load-{tfm}-{v}.tsv")
         if not os.path.exists(path): continue
         rows = [l.rstrip("\n").split("\t") for l in open(path)]
@@ -139,36 +151,31 @@ def ms(us):
 for tfm in ["net8.0", "net10.0"]:
     data = load(tfm)
     if not data: continue
+    vs = [v for v in VARIANTS + ["single"] if any(v in d for d in data.values())]
     any_run = next(iter(next(iter(data.values())).values()))
     keys = sorted(data, key=lambda k: (k[0] != "Typical", k[2], k[1]))
     get = lambda k, v, c: data[k].get(v, {}).get(c)
+    per = lambda k, v, c: get(k, v, c) * 1000 / get(k, v, "requests") if get(k, v, "requests") else None
+    names = " | ".join(LABEL[v] for v in vs)
+    cols = "---:|" * len(vs)
+    where = lambda k: f"| {k[0]} | {k[1]}/s | {k[2]} |"
     print(f"### Load, {any_run['runtime']}, {int(any_run['processors'])} processors, median of {any_run['repeats']} runs\n")
-    print("At a fixed rate, with 5 ms of waiting after each of the three backend calls (15 ms in every request):\n")
-    print("| Request | Rate | GC | main p50 | main p99 | package p50 | package p99 | perf p50 | perf p99 | main rate | perf rate |")
-    print("|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("At a fixed rate, with 5 ms of waiting after each of the three backend calls (15 ms in every request). Median latency:\n")
+    print(f"| Request | Rate | GC | {names} |\n|---|---:|---|{cols}")
     for k in keys:
-        if k[1] == 0: continue
-        cells = " | ".join(f"{ms(get(k, v, 'p50us'))} | {ms(get(k, v, 'p99us'))}" for v in VARIANTS)
-        print(f"| {k[0]} | {k[1]}/s | {k[2]} | {cells} | {get(k, 'main', 'achievedRate'):.0f}/s | {get(k, 'perf', 'achievedRate'):.0f}/s |")
-    print("\nMemory and collections in the same runs (collections and pause per 1000 requests):\n")
-    print("| Request | Rate | GC | main | package | perf | perf vs main | gen 2: main | package | perf | pause: main | package | perf |")
-    print("|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        if k[1]: print(where(k) + " " + " | ".join(ms(get(k, v, "p50us")) for v in vs) + " |")
+    print(f"\n99th percentile of latency:\n\n| Request | Rate | GC | {names} |\n|---|---:|---|{cols}")
     for k in keys:
-        if k[1] == 0: continue
-        b = [get(k, v, "bytesPerRequest") for v in VARIANTS]
-        g = [get(k, v, "gen2") * 1000 / get(k, v, "requests") if get(k, v, "requests") else None for v in VARIANTS]
-        pz = [get(k, v, "pauseMs") * 1000 / get(k, v, "requests") if get(k, v, "requests") else None for v in VARIANTS]
-        f1 = lambda x: "n/a" if x is None else f"{x:.0f}"
-        f2 = lambda x: "n/a" if x is None else f"{x:.0f} ms"
-        print(f"| {k[0]} | {k[1]}/s | {k[2]} | {size(b[0])} | {size(b[1])} | {size(b[2])} | {ratio(b[2], b[0])} "
-              f"| {f1(g[0])} | {f1(g[1])} | {f1(g[2])} | {f2(pz[0])} | {f2(pz[1])} | {f2(pz[2])} |")
-    print("\nAs fast as possible, one loop per processor, no waiting:\n")
-    print("| Request | main | package | perf | perf vs main | CPU per request: main | package | perf |")
-    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+        if k[1]: print(where(k) + " " + " | ".join(ms(get(k, v, "p99us")) for v in vs) + " |")
+    print(f"\nAllocated per request:\n\n| Request | Rate | GC | {names} | {LABEL[vs[-1]]} vs main |\n|---|---:|---|{cols}---:|")
     for k in keys:
-        if k[1] != 0: continue
-        r = [get(k, v, "achievedRate") for v in VARIANTS]
-        c = [get(k, v, "cpuUsPerRequest") for v in VARIANTS]
-        fr = lambda x: "n/a" if x is None else f"{x:,.0f}/s"
-        print(f"| {k[0]} | {fr(r[0])} | {fr(r[1])} | {fr(r[2])} | {ratio(r[2], r[0])} | {time(c[0] * 1000 if c[0] else None)} | {time(c[1] * 1000 if c[1] else None)} | {time(c[2] * 1000 if c[2] else None)} |")
+        if k[1]: print(where(k) + " " + " | ".join(size(get(k, v, "bytesPerRequest")) for v in vs) + f" | {ratio(get(k, vs[-1], 'bytesPerRequest'), get(k, 'main', 'bytesPerRequest'))} |")
+    print(f"\nTime paused for collections, per 1000 requests:\n\n| Request | Rate | GC | {names} | {LABEL[vs[-1]]} vs main |\n|---|---:|---|{cols}---:|")
+    for k in keys:
+        if k[1]: print(where(k) + " " + " | ".join("n/a" if per(k, v, "pauseMs") is None else f"{per(k, v, 'pauseMs'):.0f} ms" for v in vs) + f" | {ratio(per(k, vs[-1], 'pauseMs'), per(k, 'main', 'pauseMs'))} |")
+    print(f"\nAs fast as possible, one loop per processor, no waiting. Requests per second:\n\n| Request | {names} | perf vs main | {LABEL[vs[-1]]} vs main |\n|---|{cols}---:|---:|")
+    for k in keys:
+        if k[1] == 0:
+            print(f"| {k[0]} | " + " | ".join("n/a" if get(k, v, "achievedRate") is None else f"{get(k, v, 'achievedRate'):,.0f}" for v in vs)
+                  + f" | {ratio(get(k, 'perf', 'achievedRate'), get(k, 'main', 'achievedRate'))} | {ratio(get(k, vs[-1], 'achievedRate'), get(k, 'main', 'achievedRate'))} |")
     print()

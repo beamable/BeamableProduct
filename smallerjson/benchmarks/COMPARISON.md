@@ -120,30 +120,43 @@ the hand-written API), then the response. Two sizes: **Typical**, 40 items, an i
 **Heavy**, 500 items, 101 KB. Every version produces the same bytes: one hash over all messages a request sends
 is equal for main, package and perf.
 
-Here perf is the working tree of 2026-12-09 (commit `261d89579` with the changes to `JsonTape` and `LoadStream`
-that were not committed yet), not the commit of the tables above.
+Four versions are compared here. main, package and perf are the three versions of the library, each with the
+service as it is on main. **perf + lean requester** is perf with the service change of commit `fb79aed35`
+("read only the envelope of a websocket message", merged into this branch as `b4eda261f`): the envelope is read
+with `Utf8JsonReader`, the body stays a slice of the received bytes, and a reply of the backend is parsed once, by
+its own parser. The replay follows that code when `COMPARE_SINGLE_PARSE=1`.
+
+perf is this branch as of 2026-12-09 (`afdff7b61`), not the commit of the library tables further down. main, perf
+and perf + lean requester were measured in one session; the package numbers are from a session a few hours
+earlier on the same machine.
+
+A page that explains every scenario of this report, with the places in the SDK that do the same work, is in
+[COMPARISON.html](COMPARISON.html) (made by `compare/make-page.py`).
 
 ### What a request gains
 
 .NET 10, one request on one thread (`Svc_Request_*`), and the steps of SmallerJSON alone (`Svc_SJOnly_*`):
 
-| | main | package | perf | perf vs main | Allocated: main | perf | perf vs main |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Typical request | 73.4 μs | 71.4 μs | 63.5 μs | **-13%** | 160.8 KB | 123.4 KB | **-23%** |
-| of that, SmallerJSON | 36.6 μs | 35.2 μs | 27.9 μs | -24% | 82.2 KB | 44.8 KB | -45% |
-| Heavy request | 784 μs | 772 μs | 666 μs | **-15%** | 1.38 MB | 1.00 MB | **-27%** |
-| of that, SmallerJSON | 418 μs | 401 μs | 315 μs | -25% | 861 KB | 472 KB | -45% |
+| | main | package | perf | perf + lean requester | perf vs main | both vs main |
+|---|---:|---:|---:|---:|---:|---:|
+| Typical request, time | 78.1 μs | 71.4 μs | 65.7 μs | 60.9 μs | -16% | **-22%** |
+| Typical request, allocated | 160.9 KB | 159.1 KB | 123.5 KB | 93.8 KB | -23% | **-42%** |
+| of the time, SmallerJSON | 38.5 μs | 35.2 μs | 28.7 μs | 30.0 μs | -26% | |
+| Heavy request, time | 830 μs | 772 μs | 692 μs | 558 μs | -17% | **-33%** |
+| Heavy request, allocated | 1.38 MB | 1.38 MB | 1.00 MB | 713 KB | -27% | **-50%** |
+| of the time, SmallerJSON | 431 μs | 401 μs | 323 μs | 333 μs | -25% | |
 
-- **SmallerJSON is about half of the JSON work of this request on main** (36.6 of 73.4 μs) and 44% on perf. The
-  other half is System.Text.Json and Newtonsoft and does not change. So a quarter less in the library is 13% to
-  15% less for the request. .NET 8 gives the same percentages (full tables below).
-- **Almost all of it is one step: reading the inventory reply** (`Svc_InventoryGet`, 59.3 to 51.9 μs). The call of
-  the client, the stats call and the response are the same in every version, as they should be: SmallerJSON has
-  3 μs or less in them.
-- **The service reads every backend reply twice.** System.Text.Json parses the whole message, the body is turned
-  back into a string, and that string is parsed again. For the Heavy request this is why 1 MB is allocated for a
-  reply of 101 KB, and why the library cannot remove more than it does. The larger gain is in the requester, not
-  in SmallerJSON: hand the bytes of the body to the parser instead of a second string.
+- **SmallerJSON is about half of the JSON work of this request on main** (38.5 of 78.1 μs). The other half is
+  System.Text.Json and Newtonsoft. So a quarter less in the library is about a sixth less for the request.
+- **The requester change is worth as much again, and more for large replies.** On main the service parses every
+  backend reply whole, clones the body, turns it back into a string and parses that again. Reading only the
+  envelope takes the Heavy request from 692 to 558 μs and from 1.00 MB to 713 KB. Both changes together halve
+  what a Heavy request allocates.
+- **Almost all of it is one step: a backend call with a large reply** (`Svc_InventoryGet`: 64.5 μs on main,
+  54.2 with perf, 47.0 with both). The stats call and the response do not change with the library.
+- **Receiving the call of a client is not faster with the lean requester**, and on .NET 8 it is 11% slower
+  (3.60 to 3.99 μs): a client call needs its body as a parsed element anyway, so nothing is saved there and the
+  headers are parsed on their own. This is 0.4 μs in a request of 64.
 
 ### Under load
 
@@ -151,26 +164,30 @@ The same request, started at a fixed rate on the thread pool, with 5 ms of waiti
 15 ms in every request), in a process told it has 2 processors. .NET 10, 20 seconds per run, median of 3 runs.
 
 - **At a moderate rate, latency is the same in every version.** Typical at 200, 500 and 1000 requests per
-  second: p50 15 to 17 ms, p99 17 to 20 ms, all of it the 15 ms of waiting. A request that costs 70 μs of
-  processor time does not show up in latency until the processors are nearly full.
-- **What changes is memory and time in collections.** Typical: 162 KB against 124 KB per request (-23%). Heavy:
-  1.38 MB against 1.00 MB (-27%), and the time the process is paused for collections falls from 322 ms to
-  177 ms per 1000 requests at 500 requests per second (-45%). With the server collector, 116 ms to 75 ms.
-- **Headroom is where the versions part.** As fast as possible on 2 processors: Typical 25,200 against 29,500
-  requests per second (+17%), Heavy 1,570 against 2,370 (+51%). The Heavy number grows more than the processor
-  time per request falls (985 to 769 μs), because this request is limited by collections of large objects, and
-  perf allocates fewer of them.
+  second: a median of 15 to 17 ms and a 99th percentile of 17 to 22 ms, nearly all of it the 15 ms of waiting.
+- **What changes is memory and time in collections.** Heavy at 500 requests per second: the process is paused
+  for 388 ms per 1000 requests on main, 206 ms with perf and 144 ms with both (-63%). With the server collector:
+  128, 89 and 59 ms.
+- **Headroom is where the versions part.** As fast as possible on 2 processors: Typical 22,900 requests per
+  second on main, 27,000 with perf (+18%), 31,800 with both (+39%). Heavy: 1,490, 2,170 (+46%) and 2,750 (+84%).
+  The Heavy request is limited by collections of large objects, so less allocation raises its ceiling more than
+  the time per call suggests.
 - **Near the limit the difference is large, and it is the limit that makes it so.** Heavy at 1000 requests per
-  second is past what main can do on 2 processors: its three runs gave a p50 of 46 ms, 478 ms and 767 ms. Perf
-  held 19 ms in all three (p99 27 ms). This says perf has more room, not that it is 25 times faster.
+  second is past what main can do on 2 processors: its three runs gave a median latency of 0.4, 1.4 and 2.5
+  seconds. perf held 20 ms in all three and perf + lean requester 19 ms. This says they have more room, not that
+  they are a hundred times faster.
 
 ### Limits of this part
 
 - A replay, not a running service: no socket, no compression (the service compresses messages of 200 bytes and
   more), no logging, no telemetry, and none of the callable's own work. Each of these makes the share of
   SmallerJSON in a real request smaller than the half measured here.
-- One request shape. A service that mostly calls hand-written APIs (stats, leaderboards, mail) gains almost
-  nothing, since those go through Newtonsoft; one that reads large inventories or content gains the most.
+- The lean requester is measured through the replay's copy of its code (`ReadEnvelopeOnly` in
+  `compare/DotNet/Microservice/ServiceRequest.cs`), not through the service. The copy leaves out the checks for a
+  malformed message. The receive loop of the service changed in the same commit (a pooled array in place of a
+  `MemoryStream`); that part is not in the replay.
+- One request shape. A service that mostly calls hand-written APIs (stats, leaderboards, mail) gains little from
+  the library, since those go through Newtonsoft; the requester change helps them too (`Svc_Stats`, -9%).
 - Content objects are parsed by SmallerJSON too, but the service caches them, so they are not in the request.
 - Newtonsoft runs with a fields-only contract resolver written for the harness, not the service's settings with
   their converters for Beamable types.
@@ -178,14 +195,15 @@ The same request, started at a fixed rate on the thread pool, with 5 ms of waiti
   not a container limit. The simulated wait is `Task.Delay(5)`.
 - In the load runs, allocated bytes per request include about 1 KB for starting the request.
 
-To run it again:
+To run it again (`<work dir>` holds the checkouts `wt-main`, `wt-package`, `wt-perf` and `wt-single`, the last
+two the same checkout):
 
 ```bash
-COMPARE_ONLY=Svc_ smallerjson/benchmarks/compare/run-dotnet.sh <work dir> net10.0
+COMPARE_ONLY=Svc_ smallerjson/benchmarks/compare/run-dotnet.sh <work dir> net10.0 main package perf single
 ```
 
 ```bash
-smallerjson/benchmarks/compare/run-load.sh <work dir> net10.0
+smallerjson/benchmarks/compare/run-load.sh <work dir> net10.0 main package perf single
 ```
 
 ```bash
@@ -196,64 +214,105 @@ python3 smallerjson/benchmarks/compare/aggregate.py <work dir>
 
 #### .NET (.NET 8.0.6 (8.0.624.26715), Apple M4 Pro): time, then allocated per call
 
-| Scenario | main | package | perf | perf vs main | perf vs package | main | package | perf | perf vs main |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `Svc_Request_Typical` | 82.65 μs | 80.58 μs | 71.63 μs | -13% | -11% | 160.8 KB | 159.1 KB | 123.4 KB | -23% |
-| `Svc_SJOnly_Typical` | 42.91 μs | 40.53 μs | 31.03 μs | -28% | -23% | 82.2 KB | 80.6 KB | 44.8 KB | -45% |
-| `Svc_Request_Heavy` | 885.85 μs | 868.84 μs | 735.87 μs | -17% | -15% | 1.38 MB | 1.38 MB | 1.00 MB | -27% |
-| `Svc_SJOnly_Heavy` | 480.67 μs | 454.39 μs | 348.70 μs | -27% | -23% | 861.1 KB | 859.5 KB | 472.0 KB | -45% |
-| `Svc_Inbound` | 3.60 μs | 3.58 μs | 3.53 μs | -2% | -1% | 10.4 KB | 10.4 KB | 10.2 KB | -2% |
-| `Svc_InventoryGet` | 67.77 μs | 65.97 μs | 57.43 μs | -15% | -13% | 124.1 KB | 123.7 KB | 88.9 KB | -28% |
-| `Svc_InventoryPut` | 1.85 μs | 1.64 μs | 1.47 μs | -20% | -10% | 4.9 KB | 4.1 KB | 3.5 KB | -28% |
-| `Svc_Stats` | 7.13 μs | 7.06 μs | 6.97 μs | -2% | -1% | 18.5 KB | 18.0 KB | 17.8 KB | -4% |
-| `Svc_Response` | 610 ns | 610 ns | 600 ns | -2% | -2% | 2.2 KB | 2.2 KB | 2.2 KB | +0% |
+| Scenario | main | package | perf | perf + lean requester | perf + lean requester vs main | perf vs package | main | package | perf | perf + lean requester | perf + lean requester vs main |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Svc_Request_Typical` | 82.65 μs | 80.58 μs | 73.12 μs | 63.57 μs | -23% | -9% | 160.8 KB | 159.1 KB | 123.5 KB | 93.8 KB | -42% |
+| `Svc_SJOnly_Typical` | 42.91 μs | 40.53 μs | 32.02 μs | 32.08 μs | -25% | -21% | 82.2 KB | 80.6 KB | 44.8 KB | 44.8 KB | -45% |
+| `Svc_Request_Heavy` | 885.85 μs | 868.84 μs | 739.43 μs | 594.24 μs | -33% | -15% | 1.38 MB | 1.38 MB | 1.00 MB | 713.4 KB | -50% |
+| `Svc_SJOnly_Heavy` | 480.67 μs | 454.39 μs | 352.07 μs | 356.38 μs | -26% | -23% | 861.1 KB | 859.5 KB | 472.0 KB | 472.0 KB | -45% |
+| `Svc_Inbound` | 3.60 μs | 3.58 μs | 3.59 μs | 3.99 μs | +11% | +1% | 10.4 KB | 10.4 KB | 10.2 KB | 10.0 KB | -4% |
+| `Svc_InventoryGet` | 67.77 μs | 65.97 μs | 57.39 μs | 49.53 μs | -27% | -13% | 124.1 KB | 123.7 KB | 88.9 KB | 61.4 KB | -50% |
+| `Svc_InventoryPut` | 1.85 μs | 1.64 μs | 1.49 μs | 1.31 μs | -29% | -9% | 4.9 KB | 4.1 KB | 3.6 KB | 3.2 KB | -35% |
+| `Svc_Stats` | 7.13 μs | 7.06 μs | 7.20 μs | 6.70 μs | -6% | +2% | 18.5 KB | 18.0 KB | 17.8 KB | 16.2 KB | -13% |
+| `Svc_Response` | 610 ns | 610 ns | 610 ns | 607 ns | -1% | -0% | 2.2 KB | 2.2 KB | 2.2 KB | 2.2 KB | +0% |
 
 #### .NET (.NET 10.0.0 (10.0.25.52411), Apple M4 Pro): time, then allocated per call
 
-| Scenario | main | package | perf | perf vs main | perf vs package | main | package | perf | perf vs main |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `Svc_Request_Typical` | 73.40 μs | 71.36 μs | 63.52 μs | -13% | -11% | 160.8 KB | 159.1 KB | 123.4 KB | -23% |
-| `Svc_SJOnly_Typical` | 36.58 μs | 35.20 μs | 27.94 μs | -24% | -21% | 82.2 KB | 80.5 KB | 44.8 KB | -45% |
-| `Svc_Request_Heavy` | 784.06 μs | 772.30 μs | 665.74 μs | -15% | -14% | 1.38 MB | 1.38 MB | 1.00 MB | -27% |
-| `Svc_SJOnly_Heavy` | 418.46 μs | 400.97 μs | 315.01 μs | -25% | -21% | 861.1 KB | 859.4 KB | 472.0 KB | -45% |
-| `Svc_Inbound` | 3.17 μs | 3.18 μs | 3.13 μs | -1% | -2% | 10.4 KB | 10.4 KB | 10.2 KB | -2% |
-| `Svc_InventoryGet` | 59.34 μs | 59.64 μs | 51.85 μs | -13% | -13% | 124.1 KB | 123.7 KB | 88.9 KB | -28% |
-| `Svc_InventoryPut` | 1.68 μs | 1.39 μs | 1.30 μs | -22% | -6% | 4.9 KB | 4.1 KB | 3.5 KB | -28% |
-| `Svc_Stats` | 6.02 μs | 5.92 μs | 6.16 μs | +2% | +4% | 18.5 KB | 18.0 KB | 17.9 KB | -4% |
-| `Svc_Response` | 532 ns | 537 ns | 540 ns | +1% | +0% | 2.3 KB | 2.3 KB | 2.3 KB | +0% |
+| Scenario | main | package | perf | perf + lean requester | perf + lean requester vs main | perf vs package | main | package | perf | perf + lean requester | perf + lean requester vs main |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Svc_Request_Typical` | 78.09 μs | 71.36 μs | 65.74 μs | 60.94 μs | -22% | -8% | 160.9 KB | 159.1 KB | 123.5 KB | 93.8 KB | -42% |
+| `Svc_SJOnly_Typical` | 38.50 μs | 35.20 μs | 28.65 μs | 30.03 μs | -22% | -19% | 82.2 KB | 80.5 KB | 44.8 KB | 44.8 KB | -45% |
+| `Svc_Request_Heavy` | 829.50 μs | 772.30 μs | 691.58 μs | 558.49 μs | -33% | -10% | 1.38 MB | 1.38 MB | 1.00 MB | 713.4 KB | -50% |
+| `Svc_SJOnly_Heavy` | 430.63 μs | 400.97 μs | 323.27 μs | 332.52 μs | -23% | -19% | 861.1 KB | 859.4 KB | 472.0 KB | 472.0 KB | -45% |
+| `Svc_Inbound` | 3.42 μs | 3.18 μs | 3.27 μs | 3.49 μs | +2% | +3% | 10.4 KB | 10.4 KB | 10.2 KB | 10.0 KB | -4% |
+| `Svc_InventoryGet` | 64.49 μs | 59.64 μs | 54.22 μs | 46.96 μs | -27% | -9% | 124.1 KB | 123.7 KB | 88.9 KB | 61.5 KB | -50% |
+| `Svc_InventoryPut` | 1.74 μs | 1.39 μs | 1.33 μs | 1.20 μs | -31% | -4% | 4.9 KB | 4.1 KB | 3.5 KB | 3.2 KB | -35% |
+| `Svc_Stats` | 6.36 μs | 5.92 μs | 5.99 μs | 5.79 μs | -9% | +1% | 18.5 KB | 18.0 KB | 17.9 KB | 16.2 KB | -13% |
+| `Svc_Response` | 563 ns | 537 ns | 546 ns | 569 ns | +1% | +2% | 2.3 KB | 2.3 KB | 2.3 KB | 2.3 KB | +0% |
 
 #### Load, .NET 10.0.0, 2 processors, median of 3 runs
 
-At a fixed rate, with 5 ms of waiting after each of the three backend calls (15 ms in every request):
+At a fixed rate, with 5 ms of waiting after each of the three backend calls (15 ms in every request). Median latency:
 
-| Request | Rate | GC | main p50 | main p99 | package p50 | package p99 | perf p50 | perf p99 | main rate | perf rate |
-|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Typical | 200/s | workstation | 16.6 ms | 20.0 ms | 16.6 ms | 19.3 ms | 16.4 ms | 19.7 ms | 200/s | 200/s |
-| Typical | 500/s | workstation | 15.2 ms | 16.9 ms | 15.2 ms | 17.5 ms | 15.4 ms | 17.1 ms | 500/s | 500/s |
-| Typical | 1000/s | workstation | 15.4 ms | 16.8 ms | 15.2 ms | 17.1 ms | 15.4 ms | 16.8 ms | 999/s | 999/s |
-| Heavy | 500/s | server | 16.4 ms | 22.1 ms | 16.3 ms | 22.2 ms | 16.1 ms | 21.1 ms | 500/s | 500/s |
-| Heavy | 200/s | workstation | 18.0 ms | 21.2 ms | 18.1 ms | 21.5 ms | 17.2 ms | 21.0 ms | 200/s | 200/s |
-| Heavy | 500/s | workstation | 17.2 ms | 23.0 ms | 17.1 ms | 22.8 ms | 16.6 ms | 20.0 ms | 500/s | 500/s |
-| Heavy | 1000/s | workstation | 477.6 ms | 1069.0 ms | 47.5 ms | 164.0 ms | 18.9 ms | 27.2 ms | 987/s | 999/s |
+| Request | Rate | GC | main | package | perf | perf + lean requester |
+|---|---:|---|---:|---:|---:|---:|
+| Typical | 200/s | workstation | 16.5 ms | 16.6 ms | 16.6 ms | 16.7 ms |
+| Typical | 500/s | workstation | 15.3 ms | 15.2 ms | 15.5 ms | 15.4 ms |
+| Typical | 1000/s | workstation | 15.6 ms | 15.2 ms | 15.4 ms | 15.6 ms |
+| Heavy | 500/s | server | 16.6 ms | 16.3 ms | 15.9 ms | 15.9 ms |
+| Heavy | 200/s | workstation | 17.4 ms | 18.1 ms | 17.0 ms | 16.9 ms |
+| Heavy | 500/s | workstation | 17.8 ms | 17.1 ms | 16.3 ms | 16.1 ms |
+| Heavy | 1000/s | workstation | 1357.7 ms | 47.5 ms | 20.0 ms | 18.9 ms |
 
-Memory and collections in the same runs (collections and pause per 1000 requests):
+99th percentile of latency:
 
-| Request | Rate | GC | main | package | perf | perf vs main | gen 2: main | package | perf | pause: main | package | perf |
-|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Typical | 200/s | workstation | 161.8 KB | 160.1 KB | 124.4 KB | -23% | 0 | 0 | 0 | 18 ms | 22 ms | 15 ms |
-| Typical | 500/s | workstation | 161.8 KB | 160.1 KB | 124.4 KB | -23% | 0 | 0 | 0 | 7 ms | 6 ms | 5 ms |
-| Typical | 1000/s | workstation | 161.8 KB | 160.1 KB | 124.4 KB | -23% | 0 | 0 | 0 | 11 ms | 11 ms | 8 ms |
-| Heavy | 500/s | server | 1.38 MB | 1.38 MB | 1.00 MB | -27% | 81 | 74 | 81 | 116 ms | 111 ms | 75 ms |
-| Heavy | 200/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | -27% | 146 | 147 | 145 | 255 ms | 257 ms | 158 ms |
-| Heavy | 500/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | -27% | 131 | 139 | 138 | 322 ms | 338 ms | 177 ms |
-| Heavy | 1000/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | -27% | 20 | 65 | 97 | 454 ms | 444 ms | 256 ms |
+| Request | Rate | GC | main | package | perf | perf + lean requester |
+|---|---:|---|---:|---:|---:|---:|
+| Typical | 200/s | workstation | 21.6 ms | 19.3 ms | 21.2 ms | 21.3 ms |
+| Typical | 500/s | workstation | 18.0 ms | 17.5 ms | 16.9 ms | 17.4 ms |
+| Typical | 1000/s | workstation | 17.2 ms | 17.1 ms | 17.1 ms | 16.9 ms |
+| Heavy | 500/s | server | 22.7 ms | 22.2 ms | 18.8 ms | 18.7 ms |
+| Heavy | 200/s | workstation | 20.3 ms | 21.5 ms | 19.3 ms | 20.1 ms |
+| Heavy | 500/s | workstation | 24.0 ms | 22.8 ms | 20.1 ms | 19.0 ms |
+| Heavy | 1000/s | workstation | 3385.5 ms | 164.0 ms | 29.2 ms | 27.5 ms |
 
-As fast as possible, one loop per processor, no waiting:
+Allocated per request:
 
-| Request | main | package | perf | perf vs main | CPU per request: main | package | perf |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Typical | 25,220/s | 25,840/s | 29,504/s | +17% | 76.39 μs | 74.19 μs | 65.90 μs |
-| Heavy | 1,571/s | 1,594/s | 2,369/s | +51% | 984.92 μs | 952.60 μs | 769.15 μs |
+| Request | Rate | GC | main | package | perf | perf + lean requester | perf + lean requester vs main |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Typical | 200/s | workstation | 161.9 KB | 160.1 KB | 124.5 KB | 94.8 KB | -41% |
+| Typical | 500/s | workstation | 161.9 KB | 160.1 KB | 124.5 KB | 94.8 KB | -41% |
+| Typical | 1000/s | workstation | 161.9 KB | 160.1 KB | 124.5 KB | 94.8 KB | -41% |
+| Heavy | 500/s | server | 1.38 MB | 1.38 MB | 1.00 MB | 714.9 KB | -50% |
+| Heavy | 200/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | 715.0 KB | -50% |
+| Heavy | 500/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | 715.2 KB | -50% |
+| Heavy | 1000/s | workstation | 1.38 MB | 1.38 MB | 1.00 MB | 714.9 KB | -50% |
+
+Time paused for collections, per 1000 requests:
+
+| Request | Rate | GC | main | package | perf | perf + lean requester | perf + lean requester vs main |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Typical | 200/s | workstation | 22 ms | 22 ms | 15 ms | 13 ms | -41% |
+| Typical | 500/s | workstation | 10 ms | 6 ms | 7 ms | 5 ms | -46% |
+| Typical | 1000/s | workstation | 15 ms | 11 ms | 10 ms | 8 ms | -44% |
+| Heavy | 500/s | server | 128 ms | 111 ms | 89 ms | 59 ms | -54% |
+| Heavy | 200/s | workstation | 319 ms | 257 ms | 186 ms | 160 ms | -50% |
+| Heavy | 500/s | workstation | 388 ms | 338 ms | 206 ms | 144 ms | -63% |
+| Heavy | 1000/s | workstation | 496 ms | 444 ms | 293 ms | 254 ms | -49% |
+
+As fast as possible, one loop per processor, no waiting. Requests per second:
+
+| Request | main | package | perf | perf + lean requester | perf vs main | perf + lean requester vs main |
+|---|---:|---:|---:|---:|---:|---:|
+| Typical | 22,943 | 25,840 | 27,037 | 31,792 | +18% | +39% |
+| Heavy | 1,491 | 1,594 | 2,170 | 2,746 | +46% | +84% |
+
+### Content scenarios
+
+Added after the library tables below were recorded, and measured on .NET 10 only, with perf at `afdff7b61`:
+the client manifest (12 and 4096 entries) and a publish request of 250 content definitions, each read into a
+tree and into stream models.
+
+#### Content scenarios, .NET (.NET 10.0.0 (10.0.25.52411), Apple M4 Pro): time, then allocated per call
+
+| Scenario | main | package | perf | perf vs main | perf vs package | main | package | perf | perf vs main |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ContentManifestSmall_Parse` | 6.03 μs | 3.71 μs | 2.83 μs | -53% | -24% | 11.4 KB | 11.4 KB | 8.9 KB | -22% |
+| `ContentManifestSmall_Read` | 6.84 μs | 4.48 μs | 3.48 μs | -49% | -22% | 12.7 KB | 12.7 KB | 7.6 KB | -40% |
+| `ContentManifestLarge_Parse` | 2.29 ms | 1.46 ms | 1.08 ms | -53% | -26% | 3.59 MB | 3.59 MB | 2.93 MB | -18% |
+| `ContentManifestLarge_Read` | 2.84 ms | 2.01 ms | 1.33 ms | -53% | -34% | 3.99 MB | 3.99 MB | 2.52 MB | -37% |
+| `ContentEntries250_Parse` | 169.66 μs | 142.59 μs | 126.48 μs | -25% | -11% | 347.7 KB | 347.7 KB | 300.2 KB | -14% |
+| `ContentEntries250_Read` | 201.53 μs | 175.24 μs | 154.39 μs | -23% | -12% | 459.1 KB | 459.1 KB | 311.9 KB | -32% |
 
 ## What differs between the three versions
 
