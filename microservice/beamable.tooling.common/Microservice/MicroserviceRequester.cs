@@ -249,7 +249,8 @@ namespace Beamable.Server
 		public event Action<IConnection, string> ConnectionUnhealthy;
 
 		private ConcurrentDictionary<long, PendingRequest> _pendingMessages = new ConcurrentDictionary<long, PendingRequest>();
-		private ConcurrentDictionary<string, SynchronizedCollection<IPlatformSubscription>> _subscriptions = new ConcurrentDictionary<string, SynchronizedCollection<IPlatformSubscription>>();
+		// Each list is guarded by locking on the list itself.
+		private ConcurrentDictionary<string, List<IPlatformSubscription>> _subscriptions = new ConcurrentDictionary<string, List<IPlatformSubscription>>();
 		private long _lastRequestId = 0;
 
 		// Each gateway event message id with its delivery, so an event that reaches this context more than once runs once.
@@ -596,22 +597,40 @@ namespace Beamable.Server
 				OnEvent = callback
 			};
 
-			_subscriptions.TryAdd(eventName, new SynchronizedCollection<IPlatformSubscription>());
-
-			var subscriptionList = _subscriptions[eventName];
-			subscriptionList.Add(subscription);
+			var subscriptionList = _subscriptions.GetOrAdd(eventName, _ => new List<IPlatformSubscription>());
+			lock (subscriptionList)
+			{
+				subscriptionList.Add(subscription);
+			}
 			var unsub = new Action(() =>
 			{
-				subscriptionList.Remove(subscription);
+				lock (subscriptionList)
+				{
+					subscriptionList.Remove(subscription);
+				}
 			});
 			subscription.Unsubscribe = unsub;
 
 			return subscription;
 		}
 
-		private bool TryGetEventSubscriptions(string eventName, out SynchronizedCollection<IPlatformSubscription> subscriptions)
+		/// <summary>
+		/// Copies the subscriptions for <paramref name="eventName"/> as they are right now.
+		/// Subscribers added later miss this event, and unsubscribing during dispatch does not affect the copy.
+		/// </summary>
+		private bool TryGetEventSubscriptions(string eventName, out IPlatformSubscription[] subscriptions)
 		{
-			return _subscriptions.TryGetValue(eventName, out subscriptions);
+			if (!_subscriptions.TryGetValue(eventName, out var subscriptionList))
+			{
+				subscriptions = null;
+				return false;
+			}
+
+			lock (subscriptionList)
+			{
+				subscriptions = subscriptionList.ToArray();
+			}
+			return true;
 		}
 
 		public bool IsPlatformMessage(RequestContext ctx)
@@ -682,10 +701,9 @@ namespace Beamable.Server
 						});
 
 				await using IUserScope scope = new UserRequestDataHandler(fork);
-				var startCount = subscriptions.Count; // take the count at the moment the event is processed. If something else subscribes at the same frame, they're too late.
-				for (var i = 0; i < startCount; i++) // TODO: there is still a bug with multi-threaded access; if an item is removed/ unsub
+				foreach (var subscription in subscriptions)
 				{
-					await subscriptions[i].Resolve(scope);
+					await subscription.Resolve(scope);
 				}
 			}
 
