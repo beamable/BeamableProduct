@@ -924,6 +924,101 @@ public static class RemoteMicroservices
 		proc.WaitForExit();
 		return proc.ExitCode == 0;
 	}
+
+	/// <summary>The ECS cluster a local stack's services deploy into: the orchestrator names it after the environment
+	/// and the CID.</summary>
+	public static string ClusterName(string cid) => $"local-{cid}";
+
+	/// <summary>The service names in an <c>ecs list-services --output text</c> answer (ARNs, or <c>None</c>).</summary>
+	public static List<string> ServiceNames(string listOutput) =>
+		(listOutput ?? string.Empty)
+		.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+		.Where(arn => arn.StartsWith("arn:", StringComparison.Ordinal))
+		.Select(arn => arn.Substring(arn.LastIndexOf('/') + 1))
+		.ToList();
+
+	/// <summary>The <c>aws</c> calls that delete one service, in order: its scaling target first (which takes its
+	/// target-tracking policy's alarms with it), then the service. The reaper deletes the same way.</summary>
+	public static string[] DeleteServiceArgs(string region, string cluster, string service) => new[]
+	{
+		$"application-autoscaling deregister-scalable-target --region {region} --service-namespace ecs " +
+		$"--scalable-dimension ecs:service:DesiredCount --resource-id service/{cluster}/{service}",
+		$"ecs delete-service --region {region} --cluster {cluster} --service {service} --force --output text --query service.serviceName",
+	};
+
+	/// <summary>
+	/// Deletes every Fargate service this stack deployed (cluster <see cref="ClusterName"/>), as the tunnel role, so
+	/// they don't keep restarting with no tunnel to reach. The next <c>beam deploy release</c> recreates them. Best
+	/// effort: anything it can't delete is left to the shared infrastructure's reaper, so stopping never fails over it.
+	/// </summary>
+	public static void DeleteServices(string roleArn, string region, string cid)
+	{
+		if (string.IsNullOrEmpty(roleArn) || string.IsNullOrEmpty(region) || string.IsNullOrEmpty(cid))
+		{
+			return;
+		}
+
+		// Everything below goes onto aws command lines.
+		if (!RoleArnPattern.IsMatch(roleArn) || !ScriptSafe.IsMatch(region) || !cid.All(char.IsAsciiDigit))
+		{
+			Log.Warning($"Not deleting remote microservices: unexpected role, region or cid ({roleArn}, {region}, {cid}).");
+			return;
+		}
+
+		const string leftToReaper = "the reaper deletes them within about an hour";
+		var aws = AwsPreflightService.FindAwsCli();
+		if (aws == null)
+		{
+			Log.Warning($"Can't delete this stack's remote microservices: no aws CLI found; {leftToReaper}.");
+			return;
+		}
+
+		// The output holds temporary credentials on success, so it's only ever shown on failure.
+		var assume = AwsPreflightService.Run(aws, AwsPreflightService.AssumeRoleArgs(roleArn, $"beam-stop-{cid}"), null);
+		if (!assume.ok)
+		{
+			Log.Warning($"Can't delete this stack's remote microservices: can't assume {roleArn}; {leftToReaper}. ({assume.output?.Trim()})");
+			return;
+		}
+
+		var cluster = ClusterName(cid);
+		var list = AwsPreflightService.Run(aws,
+			$"ecs list-services --region {region} --cluster {cluster} --output text --query serviceArns", assume.output);
+		if (!list.ok)
+		{
+			// Nothing was ever deployed from this stack.
+			if (list.output?.Contains("ClusterNotFoundException") == true)
+			{
+				return;
+			}
+
+			Log.Warning($"Can't list this stack's remote microservices in {cluster}; {leftToReaper}. ({list.output?.Trim()})");
+			return;
+		}
+
+		var services = ServiceNames(list.output);
+		var deleted = 0;
+		foreach (var service in services)
+		{
+			var calls = DeleteServiceArgs(region, cluster, service);
+			// The first fails harmlessly when the service has no scaling target.
+			AwsPreflightService.Run(aws, calls[0], assume.output);
+			var outcome = AwsPreflightService.Run(aws, calls[1], assume.output);
+			if (outcome.ok)
+			{
+				deleted++;
+			}
+			else
+			{
+				Log.Warning($"Couldn't delete remote microservice {cluster}/{service}; {leftToReaper}. ({outcome.output?.Trim()})");
+			}
+		}
+
+		if (services.Count > 0)
+		{
+			Log.Information($"Deleted {deleted} of {services.Count} remote microservice(s) in {cluster}; `beam deploy release` recreates them.");
+		}
+	}
 }
 
 /// <summary>
