@@ -22,13 +22,11 @@ public enum BeamableAnalytics {
 
     /// Build the params bag (`p`) for a single funnel event. Matches the cross-platform
     /// contract: journeyId, nodeId, gamerTag, accountId, cidPid, optional offerData,
-    /// deeplink, funnelType. `funnelType` is the human-readable stage label (`Opened`), not the
-    /// `beam_*` event name — it is a display dimension the Portal renders as its "Step" column.
+    /// deeplink. The stage is the event name; every rail has the same funnel.
     public static func makeParams(for event: FunnelEvent) -> [String: JSONValue] {
         var p: [String: JSONValue] = [
             "journeyId": .string(event.journeyId),
-            "nodeId": .string(event.nodeId),
-            "funnelType": .string(event.funnelType)
+            "nodeId": .string(event.nodeId)
         ]
         if let v = event.gamerTag { p["gamerTag"] = .string(v) }
         // accountId is auto-set to the user's gamerTag (the SDK-known player id); callers need

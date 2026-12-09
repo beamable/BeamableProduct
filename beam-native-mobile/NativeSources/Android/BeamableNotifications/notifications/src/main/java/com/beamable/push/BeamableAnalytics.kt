@@ -60,9 +60,9 @@ object BeamableAnalytics {
     /**
      * A funnel stage. [wire] is the CoreEvent name (`e`) the platform watches — every platform-
      * emitted name lives in the reserved `beam_` namespace, and an event under any other spelling is
-     * simply never matched (the request still returns 202). [label] is the human-readable
-     * `funnelType` param the Portal renders as the "Step" column; it is a display dimension, not
-     * what the funnel counts, so it keeps the pre-`beam_` spellings (delivery is still "Received").
+     * simply never matched (the request still returns 202). [label] is the human-readable name
+     * reported to [PushListener.onFunnelResult] and stored by older builds; it is never sent, and it
+     * keeps the pre-`beam_` spellings (delivery is still "Received").
      *
      * No Converted: the platform concludes a conversion when the player meets a journey
      * objective, and ignores any a device reports.
@@ -441,7 +441,6 @@ object BeamableAnalytics {
         // column rule as offerData). Present on every stage when the push carried it.
         intent.journeyDataJson?.let { sorted["journeyData"] = it }
         intent.deeplink?.let { sorted["deeplink"] = it }
-        sorted["funnelType"] = type.label
 
         val params = JSONObject()
         for ((k, v) in sorted) params.put(k, v)

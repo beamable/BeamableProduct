@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** `IFederatedMessageRail<T>` follows the new Message Rail federation contract: no `SendMessage`, one `MessageRailResult` per outreach id with a status from `MessageRailContract`, `MessageRailPayload.content` instead of `extraDataFed`, and `registrationData` on `UnregisterUserWithMessageRail`. See the CLI changelog.
+- The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
 
 ### Fixed
 

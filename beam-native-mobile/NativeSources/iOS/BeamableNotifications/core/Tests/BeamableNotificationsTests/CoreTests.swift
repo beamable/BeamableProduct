@@ -209,8 +209,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(p?["nodeId"]?.stringValue, "node-1")
         XCTAssertEqual(p?["gamerTag"]?.stringValue, "123")
         XCTAssertEqual(p?["cidPid"]?.stringValue, "CID.PID")
-        // The param stays the human-readable label — the Portal's "Step" column reads it.
-        XCTAssertEqual(p?["funnelType"]?.stringValue, "Received")
+        // No funnelType: the stage is the event name, the same funnel for every rail.
+        XCTAssertNil(p?["funnelType"])
         // offerData is a single column: a stringified JSON array of offer objects.
         let offers = p?["offerData"]?.stringValue.flatMap { JSON.decode([NotificationOffer].self, from: $0) }
         XCTAssertEqual(offers?.first?.itemId, "gold")
@@ -246,7 +246,7 @@ final class CoreTests: XCTestCase {
         let legacy = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n", timestamp: 0)
         let core = BeamableAnalytics.makeCoreEvent(for: legacy)
         XCTAssertEqual(core["e"]?.stringValue, "beam_clicked")
-        XCTAssertEqual(core["p"]?["funnelType"]?.stringValue, "Clicked")
+        XCTAssertNil(core["p"]?["funnelType"])
     }
 
     func testMakeEventReturnsNilForUntrackedJourney() {

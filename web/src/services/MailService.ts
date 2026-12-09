@@ -213,7 +213,6 @@ export class MailService extends ApiService {
         params: {
           outreachId: attribution.outreachId,
           ...(attribution.trackId ? { trackId: attribution.trackId } : {}),
-          funnelType: 'ingame',
           mailId: key,
         },
       });
