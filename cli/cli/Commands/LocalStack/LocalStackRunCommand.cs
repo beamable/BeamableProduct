@@ -3897,6 +3897,7 @@ public class LocalStackRunCommand
 		{
 			// A bring-up that failed or was cancelled before the realm login still has the last run's saved login.
 			var cid = _targetLogin?.cid ?? LocalStackTargets.Load(_workspaceRoot, _targetName)?.cid;
+			Log.Information("Ctrl+C again skips deleting this stack's remote microservices; the shared reaper deletes them later.");
 			RemoteMicroservices.DeleteServices(_remoteMs.RoleArn, _remoteMs.Region, cid);
 		}
 	}
