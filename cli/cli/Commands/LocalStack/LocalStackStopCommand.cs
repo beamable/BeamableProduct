@@ -82,10 +82,26 @@ public class LocalStackStopCommand
 			: LocalStackPsCommand.MatchRecorded(args, runStatePath, state, items).Select(s => s.name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		var (stopped, remaining) = Stop(runStatePath, state, e => names == null || names.Contains(e.name), args.purge);
 		if (names == null)
+		{
 			WebPackagesService.RemoveOverlay(args.ConfigService.BeamableWorkspace);
+			DeleteRemoteMicroservices(runStatePath, state);
+		}
 
 		Log.Information($"Stopped {stopped.Count} step(s). {remaining} still recorded.");
 		return new LocalStackStopCommandResult { stopped = stopped.ToArray(), remaining = remaining };
+	}
+
+	/// <summary>With the whole stack down, deletes the Fargate services a <c>:remote-ms</c> stack deployed: with no tunnel,
+	/// they can't reach it.</summary>
+	private static void DeleteRemoteMicroservices(string runStatePath, LocalStackRunState state)
+	{
+		if (string.IsNullOrEmpty(state.remoteMsRoleArn))
+		{
+			return;
+		}
+
+		var login = LocalStackTargets.Load(LocalStackConfigIO.FindWorkspaceRoot(runStatePath), state.remoteMsTarget ?? LocalStackTargets.Local);
+		RemoteMicroservices.DeleteServices(state.remoteMsRoleArn, state.remoteMsRegion, login?.cid);
 	}
 
 	/// <summary>

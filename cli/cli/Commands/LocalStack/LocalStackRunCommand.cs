@@ -976,6 +976,9 @@ public class LocalStackRunCommand
 				host = config.host, portalUrl = config.portalUrl,
 				logsDir = logsDir, ephemeralLogs = !args.saveLogs,
 				remoteMsHost = _remoteMs?.GatewayHost,
+				remoteMsRoleArn = _remoteMs?.RoleArn,
+				remoteMsRegion = _remoteMs?.Region,
+				remoteMsTarget = _remoteMs != null ? _targetName : null,
 				steps = aliveByName.Values.ToList()
 			};
 			LocalStackRunStateIO.Save(runStatePath, runState);
@@ -3885,6 +3888,12 @@ public class LocalStackRunCommand
 
 		if (_localWebPackages)
 			WebPackagesService.RemoveOverlay(_workspaceRoot);
+
+		// With the tunnel down, the services deployed from this stack can't reach it.
+		if (_remoteMs != null && snapshot.Any(l => string.Equals(l.Step.name, RemoteMicroservices.TunnelStepName, StringComparison.OrdinalIgnoreCase)))
+		{
+			RemoteMicroservices.DeleteServices(_remoteMs.RoleArn, _remoteMs.Region, _targetLogin?.cid);
+		}
 	}
 
 	private static void KillPid(int pid)

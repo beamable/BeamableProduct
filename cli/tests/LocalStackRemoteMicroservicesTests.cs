@@ -774,4 +774,32 @@ public class LocalStackRemoteMicroservicesTests
 	{
 		Assert.That(RemoteMicroservices.LooksLikeExpiredSso(output), Is.EqualTo(expected));
 	}
+
+	[Test]
+	public void ServiceNames_ReadsAListServicesAnswer()
+	{
+		var output = "arn:aws:ecs:us-west-2:123456789012:service/local-42/42-DE-7-Inventory\t" +
+		             "arn:aws:ecs:us-west-2:123456789012:service/local-42/42-ZONE-8-ZoneSvc\n";
+		Assert.That(RemoteMicroservices.ServiceNames(output), Is.EqualTo(new[] { "42-DE-7-Inventory", "42-ZONE-8-ZoneSvc" }));
+	}
+
+	[TestCase("None\n")]
+	[TestCase("")]
+	[TestCase(null)]
+	public void ServiceNames_IsEmptyWithNothingDeployed(string output)
+	{
+		Assert.That(RemoteMicroservices.ServiceNames(output), Is.Empty);
+	}
+
+	[Test]
+	public void DeleteServiceArgs_DeregistersTheScalingTargetThenForceDeletes()
+	{
+		var calls = RemoteMicroservices.DeleteServiceArgs("us-west-2", RemoteMicroservices.ClusterName("42"), "42-DE-7-Inventory");
+		Assert.That(calls, Is.EqualTo(new[]
+		{
+			"application-autoscaling deregister-scalable-target --region us-west-2 --service-namespace ecs " +
+			"--scalable-dimension ecs:service:DesiredCount --resource-id service/local-42/42-DE-7-Inventory",
+			"ecs delete-service --region us-west-2 --cluster local-42 --service 42-DE-7-Inventory --force --output text --query service.serviceName",
+		}));
+	}
 }
