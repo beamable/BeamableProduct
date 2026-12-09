@@ -655,9 +655,11 @@ public static class LocalStackControl
 	public static string DirFor(string runStatePath) =>
 		Path.Combine(Path.GetDirectoryName(runStatePath) ?? ".", DirName);
 
-	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time.</summary>
+	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time, or when
+	/// <paramref name="answererAlive"/> says the run that would answer has exited (it can be tearing down after
+	/// acknowledging a stop, and then never answers).</summary>
 	public static async Task<LocalStackControlResponse> Ask(string runStatePath, LocalStackControlRequest request, TimeSpan timeout,
-		CancellationToken token)
+		CancellationToken token, Func<bool> answererAlive = null)
 	{
 		var dir = DirFor(runStatePath);
 		Directory.CreateDirectory(dir);
@@ -673,6 +675,8 @@ public static class LocalStackControl
 			while (DateTime.UtcNow < deadline)
 			{
 				token.ThrowIfCancellationRequested();
+				// Checked first, so an answer written just before the run exited still counts.
+				var gone = answererAlive != null && !answererAlive();
 				if (File.Exists(responseFile))
 				{
 					try
@@ -683,6 +687,11 @@ public static class LocalStackControl
 					{
 						// Still being written.
 					}
+				}
+
+				if (gone)
+				{
+					return null;
 				}
 
 				await Task.Delay(250, token);

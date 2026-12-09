@@ -998,7 +998,11 @@ public static class RemoteMicroservices
 		Log.Information($"Deleting this stack's remote microservices in {cluster}...");
 
 		// One deadline over every call: each aws call retries on its own, so per-call timeouts alone don't bound a stop
-		// on a dead network. Calls still running past it finish (or fail) in the background.
+		// on a dead network. Past it no new call starts (one already running finishes on its own), so a slow stop
+		// can't delete services a later deploy recreated.
+		// Not disposed: the worker may still read it after the wait gives up. Cancelled explicitly below, so a wait that
+		// times out a moment before the timer fires still stops the worker.
+		var deadline = new CancellationTokenSource(budget);
 		var found = 0;
 		var work = Task.Run(() =>
 		{
@@ -1008,6 +1012,11 @@ public static class RemoteMicroservices
 			{
 				var hint = LooksLikeExpiredSso(assume.output) ? " Your AWS sign-in has expired (`aws sso login`)." : string.Empty;
 				Log.Warning($"Can't delete this stack's remote microservices: can't assume {roleArn}; {LeftToReaper}.{hint} ({assume.output?.Trim()})");
+				return;
+			}
+
+			if (deadline.IsCancellationRequested)
+			{
 				return;
 			}
 
@@ -1026,7 +1035,19 @@ public static class RemoteMicroservices
 			var services = ServiceNames(list.output);
 			found = services.Count;
 			// A few at a time: each is two aws processes, and Application Auto Scaling throttles bursts.
-			Parallel.ForEach(services, new ParallelOptions { MaxDegreeOfParallelism = 4 }, service =>
+			try
+			{
+				Parallel.ForEach(services, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = deadline.Token }, service =>
+				{
+					DeleteOne(service);
+				});
+			}
+			catch (OperationCanceledException)
+			{
+				// The deadline passed; the wait below says so.
+			}
+
+			void DeleteOne(string service)
 			{
 				var calls = DeleteServiceArgs(region, cluster, service);
 
@@ -1036,6 +1057,11 @@ public static class RemoteMicroservices
 				if (!deregister.ok && deregister.output?.Contains("ObjectNotFoundException") != true)
 				{
 					Log.Warning($"Couldn't remove the scaling target of remote microservice {cluster}/{service}; {LeftToReaper}. ({deregister.output?.Trim()})");
+					return;
+				}
+
+				if (deadline.IsCancellationRequested)
+				{
 					return;
 				}
 
@@ -1052,7 +1078,7 @@ public static class RemoteMicroservices
 				{
 					Log.Warning($"Couldn't delete remote microservice {cluster}/{service}; {LeftToReaper}. ({delete.output?.Trim()})");
 				}
-			});
+			}
 		});
 
 		try
@@ -1066,6 +1092,10 @@ public static class RemoteMicroservices
 		{
 			// Stopping never fails over this.
 			Log.Warning($"Deleting this stack's remote microservices failed; {LeftToReaper}. ({e.InnerException?.Message})");
+		}
+		finally
+		{
+			deadline.Cancel();
 		}
 
 		lock (deleted)
