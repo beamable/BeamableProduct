@@ -843,8 +843,10 @@ public class LocalStackRemoteMicroservicesTests
 			return arguments.StartsWith("application-autoscaling") ? Deregister(service) : Delete(service);
 		}
 
+		public TimeSpan Budget = TimeSpan.FromSeconds(10);
+
 		public List<string> DeleteServices(string roleArn = RoleArn, string region = "us-west-2", string cid = "42") =>
-			RemoteMicroservices.DeleteServices(roleArn, region, cid, "aws", Run, TimeSpan.FromSeconds(10)).OrderBy(n => n).ToList();
+			RemoteMicroservices.DeleteServices(roleArn, region, cid, "aws", Run, Budget).OrderBy(n => n).ToList();
 	}
 
 	[Test]
@@ -886,6 +888,27 @@ public class LocalStackRemoteMicroservicesTests
 			Delete = s => s == "a" ? new AwsPreflightService.CliOutcome(false, "An error occurred (ServiceNotActiveException)") : new AwsPreflightService.CliOutcome(false, "ThrottlingException")
 		};
 		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a" }));
+	}
+
+	[TestCase("ServiceNotActiveException")]
+	[TestCase("ServiceNotFoundException")]
+	public void DeleteServices_CountsAServiceAlreadyGone(string error)
+	{
+		var aws = new FakeAws { Delete = _ => new AwsPreflightService.CliOutcome(false, $"An error occurred ({error}) when calling the DeleteService operation") };
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a", "b" }));
+	}
+
+	[Test]
+	public void DeleteServices_GivesUpAtItsBudget()
+	{
+		// A dead network: the first call alone would outlast the budget.
+		var aws = new FakeAws { Budget = TimeSpan.FromMilliseconds(200) };
+		var slow = new FakeAws();
+		var watch = Stopwatch.StartNew();
+		var deleted = RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
+			(a, arguments, c) => { Thread.Sleep(3000); return slow.Run(a, arguments, c); }, aws.Budget);
+		Assert.That(deleted, Is.Empty);
+		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
 	}
 
 	[Test]
