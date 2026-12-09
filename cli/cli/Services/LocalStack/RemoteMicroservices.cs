@@ -946,77 +946,120 @@ public static class RemoteMicroservices
 		$"ecs delete-service --region {region} --cluster {cluster} --service {service} --force --output text --query service.serviceName",
 	};
 
+	/// <summary>How long stopping waits for <see cref="DeleteServices"/> before leaving the rest to the reaper.</summary>
+	public static readonly TimeSpan DeleteBudget = TimeSpan.FromSeconds(20);
+
+	// Bounds each call, so a dead network can't hold a stop for minutes.
+	private const string AwsTimeouts = "--cli-connect-timeout 5 --cli-read-timeout 15";
+	private static readonly Regex RegionPattern = new(@"^[a-z]{2}(-[a-z]+)+-\d+$");
+	private const string LeftToReaper = "the reaper deletes what's left within about an hour";
+
 	/// <summary>
 	/// Deletes every Fargate service this stack deployed (cluster <see cref="ClusterName"/>), as the tunnel role, so
 	/// they don't keep restarting with no tunnel to reach. The next <c>beam deploy release</c> recreates them. Best
-	/// effort: anything it can't delete is left to the shared infrastructure's reaper, so stopping never fails over it.
+	/// effort, within <see cref="DeleteBudget"/>: anything it can't delete is left to the shared infrastructure's reaper,
+	/// so stopping never fails over it.
 	/// </summary>
-	public static void DeleteServices(string roleArn, string region, string cid)
+	public static void DeleteServices(string roleArn, string region, string cid) =>
+		DeleteServices(roleArn, region, cid, AwsPreflightService.FindAwsCli(),
+			(aws, arguments, credentials) => AwsPreflightService.Run(aws, arguments, credentials), DeleteBudget);
+
+	/// <inheritdoc cref="DeleteServices(string, string, string)"/>
+	/// <returns>The services deleted (or already being deleted).</returns>
+	internal static List<string> DeleteServices(string roleArn, string region, string cid, string aws,
+		Func<string, string, string, AwsPreflightService.CliOutcome> run, TimeSpan budget)
 	{
-		if (string.IsNullOrEmpty(roleArn) || string.IsNullOrEmpty(region) || string.IsNullOrEmpty(cid))
+		var deleted = new List<string>();
+		if (string.IsNullOrEmpty(roleArn))
 		{
-			return;
+			return deleted; // not a :remote-ms stack, or one recorded before stop deleted its services
 		}
 
-		// Everything below goes onto aws command lines.
-		if (!RoleArnPattern.IsMatch(roleArn) || !ScriptSafe.IsMatch(region) || !cid.All(char.IsAsciiDigit))
+		if (string.IsNullOrEmpty(cid))
+		{
+			Log.Warning($"Can't delete this stack's remote microservices: its local login (and so its cid) isn't known; {LeftToReaper}.");
+			return deleted;
+		}
+
+		// Everything below goes onto aws command lines, and the cid alone keeps this to the developer's own cluster.
+		if (!RoleArnPattern.IsMatch(roleArn) || string.IsNullOrEmpty(region) || !RegionPattern.IsMatch(region) || !cid.All(char.IsAsciiDigit))
 		{
 			Log.Warning($"Not deleting remote microservices: unexpected role, region or cid ({roleArn}, {region}, {cid}).");
-			return;
+			return deleted;
 		}
 
-		const string leftToReaper = "the reaper deletes them within about an hour";
-		var aws = AwsPreflightService.FindAwsCli();
 		if (aws == null)
 		{
-			Log.Warning($"Can't delete this stack's remote microservices: no aws CLI found; {leftToReaper}.");
-			return;
-		}
-
-		// The output holds temporary credentials on success, so it's only ever shown on failure.
-		var assume = AwsPreflightService.Run(aws, AwsPreflightService.AssumeRoleArgs(roleArn, $"beam-stop-{cid}"), null);
-		if (!assume.ok)
-		{
-			Log.Warning($"Can't delete this stack's remote microservices: can't assume {roleArn}; {leftToReaper}. ({assume.output?.Trim()})");
-			return;
+			Log.Warning($"Can't delete this stack's remote microservices: no aws CLI found; {LeftToReaper}.");
+			return deleted;
 		}
 
 		var cluster = ClusterName(cid);
-		var list = AwsPreflightService.Run(aws,
-			$"ecs list-services --region {region} --cluster {cluster} --output text --query serviceArns", assume.output);
+		Log.Information($"Deleting this stack's remote microservices in {cluster} (Ctrl+C again skips this)...");
+
+		// The output holds temporary credentials on success, so it's only ever shown on failure.
+		var assume = run(aws, $"{AwsPreflightService.AssumeRoleArgs(roleArn, $"beam-stop-{cid}")} {AwsTimeouts}", null);
+		if (!assume.ok)
+		{
+			var hint = LooksLikeExpiredSso(assume.output) ? " Your AWS sign-in has expired (`aws sso login`)." : string.Empty;
+			Log.Warning($"Can't delete this stack's remote microservices: can't assume {roleArn}; {LeftToReaper}.{hint} ({assume.output?.Trim()})");
+			return deleted;
+		}
+
+		var list = run(aws, $"ecs list-services --region {region} --cluster {cluster} --output text --query serviceArns {AwsTimeouts}", assume.output);
 		if (!list.ok)
 		{
 			// Nothing was ever deployed from this stack.
-			if (list.output?.Contains("ClusterNotFoundException") == true)
+			if (list.output?.Contains("ClusterNotFoundException") != true)
 			{
-				return;
+				Log.Warning($"Can't list this stack's remote microservices in {cluster}; {LeftToReaper}. ({list.output?.Trim()})");
 			}
 
-			Log.Warning($"Can't list this stack's remote microservices in {cluster}; {leftToReaper}. ({list.output?.Trim()})");
-			return;
+			return deleted;
 		}
 
 		var services = ServiceNames(list.output);
-		var deleted = 0;
-		foreach (var service in services)
+		var deletes = Task.WhenAll(services.Select(service => Task.Run(() =>
 		{
 			var calls = DeleteServiceArgs(region, cluster, service);
-			// The first fails harmlessly when the service has no scaling target.
-			AwsPreflightService.Run(aws, calls[0], assume.output);
-			var outcome = AwsPreflightService.Run(aws, calls[1], assume.output);
-			if (outcome.ok)
+
+			// Like the reaper: a service whose scaling target can't be removed is left alone, or the target and its
+			// alarms would outlive it with nothing left to find them by.
+			var deregister = run(aws, $"{calls[0]} {AwsTimeouts}", assume.output);
+			if (!deregister.ok && deregister.output?.Contains("ObjectNotFoundException") != true)
 			{
-				deleted++;
+				Log.Warning($"Couldn't remove the scaling target of remote microservice {cluster}/{service}; {LeftToReaper}. ({deregister.output?.Trim()})");
+				return;
+			}
+
+			var delete = run(aws, $"{calls[1]} {AwsTimeouts}", assume.output);
+			// Already being deleted (by the reaper, or an earlier stop) is as good as deleted.
+			if (delete.ok || delete.output?.Contains("ServiceNotActiveException") == true || delete.output?.Contains("ServiceNotFoundException") == true)
+			{
+				lock (deleted)
+				{
+					deleted.Add(service);
+				}
 			}
 			else
 			{
-				Log.Warning($"Couldn't delete remote microservice {cluster}/{service}; {leftToReaper}. ({outcome.output?.Trim()})");
+				Log.Warning($"Couldn't delete remote microservice {cluster}/{service}; {LeftToReaper}. ({delete.output?.Trim()})");
 			}
+		})));
+
+		if (!deletes.Wait(budget))
+		{
+			Log.Warning($"Stopped waiting for remote microservices to delete after {budget.TotalSeconds:0}s; {LeftToReaper}.");
 		}
 
-		if (services.Count > 0)
+		lock (deleted)
 		{
-			Log.Information($"Deleted {deleted} of {services.Count} remote microservice(s) in {cluster}; `beam deploy release` recreates them.");
+			if (services.Count > 0)
+			{
+				Log.Information($"Deleted {deleted.Count} of {services.Count} remote microservice(s) in {cluster}; `beam deploy release` recreates them.");
+			}
+
+			return deleted.ToList();
 		}
 	}
 }
