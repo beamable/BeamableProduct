@@ -409,7 +409,14 @@ public class LocalStackPsCommand
 
 		Log.Information($"Asking the stack running in another terminal (pid {board.runnerPid}) to {action} {(items.Count == 0 ? "everything" : string.Join(", ", items))}...");
 		var answer = await LocalStackControl.Ask(runStatePath, new LocalStackControlRequest { action = action, items = items },
-			TimeSpan.FromMinutes(30), token);
+			TimeSpan.FromMinutes(30), token, () => !LocalStackBoardIO.IsStale(board));
+		// It was already stopping (a stop it acknowledged, then its teardown): now it's gone, there's nothing attached.
+		if (answer == null && LocalStackBoardIO.IsStale(board))
+		{
+			Log.Information($"The stack in the other terminal (pid {board.runnerPid}) has stopped.");
+			return null;
+		}
+
 		if (answer == null)
 			throw new CliException($"The stack in the other terminal (pid {board.runnerPid}) didn't answer. Is it still starting? Try again once it's up.");
 		if (!answer.ok)

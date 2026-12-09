@@ -912,6 +912,36 @@ public class LocalStackRemoteMicroservicesTests
 	}
 
 	[Test]
+	public void DeleteServices_StartsNoCallAfterItsBudget()
+	{
+		// Past the deadline a later deploy may have recreated the services, so the worker must not go on to delete them.
+		var aws = new FakeAws();
+		RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
+			(a, arguments, c) =>
+			{
+				if (arguments.StartsWith("sts assume-role"))
+				{
+					Thread.Sleep(500);
+				}
+
+				return aws.Run(a, arguments, c);
+			}, TimeSpan.FromMilliseconds(100));
+		Thread.Sleep(1000);
+		Assert.That(aws.Calls, Has.Count.EqualTo(1), string.Join("\n", aws.Calls));
+	}
+
+	[Test]
+	public async Task Ask_StopsWaitingWhenTheRunThatWouldAnswerIsGone()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"control-{Guid.NewGuid():N}", "local-stack.run.json");
+		var watch = Stopwatch.StartNew();
+		var answer = await LocalStackControl.Ask(path, new LocalStackControlRequest { action = "stop", items = new List<string>() },
+			TimeSpan.FromMinutes(1), CancellationToken.None, () => false);
+		Assert.That(answer, Is.Null);
+		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
+	}
+
+	[Test]
 	public void DeleteServices_StopsAtAMissingCluster()
 	{
 		var aws = new FakeAws { List = new AwsPreflightService.CliOutcome(false, "An error occurred (ClusterNotFoundException)") };
