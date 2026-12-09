@@ -11,17 +11,22 @@ namespace Beamable.Serialization.SmallerJSON
 	/// Most of the time is spent in them. And each has a simple contract (a start index in, an
 	/// index out), so one of them can be given a faster body without a change to its callers.
 	///
-	/// This file is the portable version. It is the only version that Unity compiles. The searches
+	/// This file is the portable version. It is the version that Unity compiles, up to the Unity
+	/// that runs scripts on .NET (see below). The searches
 	/// inside strings look at eight bytes, or four characters, in one step: they read them as one
 	/// 64-bit number and test all of them with a few operations on that number. That needs
 	/// pointers, and nothing else that Unity lacks.
 	///
 	/// On modern .NET the methods wrapped in <c>#if !NET8_0_OR_GREATER</c> have a vectorized body
-	/// in the partial class in the <c>Modern</c> folder, which is compiled only for net8.0 and
-	/// later and is never copied to Unity. To move another method over:
+	/// in the partial class in the <c>Modern</c> folder. That folder is copied to Unity with the
+	/// rest, and each of its files is wrapped in <c>#if NET8_0_OR_GREATER</c> as a whole: an older
+	/// Unity sees nothing in it and uses the methods here, and a Unity that defines
+	/// <c>NET8_0_OR_GREATER</c> (version 7, on CoreCLR) gets the same split as the net8.0 build.
+	/// To move another method over:
 	/// <list type="number">
 	/// <item>wrap the method here in <c>#if !NET8_0_OR_GREATER</c>;</item>
-	/// <item>add a method with the same signature to the partial class in the <c>Modern</c> folder;</item>
+	/// <item>add a method with the same signature to the partial class in the <c>Modern</c> folder,
+	/// inside the <c>#if NET8_0_OR_GREATER</c> of its file;</item>
 	/// <item>run the tests in both modes (see the README). The golden files must not change.</item>
 	/// </list>
 	/// </summary>
@@ -76,8 +81,8 @@ namespace Beamable.Serialization.SmallerJSON
 
 #if !NET8_0_OR_GREATER
 		/// <summary>
-		/// Which version of this class was compiled: "portable" without the <c>Modern</c> folder,
-		/// "modern" with it. The tests use it to check which build they are running against.
+		/// Which version of this class was compiled: "portable" before .NET 8,
+		/// "modern" from there on (the one in the <c>Modern</c> folder). The tests use it to check which build they are running against.
 		/// </summary>
 		public const string Build = "portable";
 #endif

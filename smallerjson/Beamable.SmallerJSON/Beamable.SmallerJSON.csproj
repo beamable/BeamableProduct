@@ -42,8 +42,13 @@
             in the Modern folder can use APIs that netstandard2.0 does not have.
 
             Everything under Runtime and Streams is also compiled by Unity, from source, so it must
-            stay C# 8. The netstandard2.0 build enforces that. The Modern folder is compiled only for
-            net8.0 and may use a newer language version.
+            stay C# 8. The netstandard2.0 build enforces that.
+
+            The Modern folder is for .NET 8 and later and may use a newer language version. Unity
+            gets it as source too, because Unity runs scripts on .NET from version 7 on and then
+            defines NET8_0_OR_GREATER like the net8.0 build here. So every file in it is wrapped
+            in "#if NET8_0_OR_GREATER" as a whole. The netstandard2.0 build compiles the folder as
+            well, to nothing: a file that is not wrapped fails there, as it would in an older Unity.
         -->
         <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
         <LangVersion>8</LangVersion>
@@ -62,10 +67,6 @@
         -->
         <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
-
-    <ItemGroup Label="Modern: net8.0 and later only">
-        <Compile Remove="Modern/**/*.cs" Condition="'$(TargetFramework)' != 'net8.0'" />
-    </ItemGroup>
 
     <ItemGroup>
         <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath=""/>

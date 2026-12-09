@@ -63,7 +63,7 @@
     >
         <!-- run the CLI, only building it if it needs to be built by using `dotnet run`. Make sure to pass the BEAM_COPY_CODE_TO_UNITY=false property to prevent a recursive loop. -->
         <Message Text="Copying commmon code to unity!" Importance="high" />
-        <Exec Command="dotnet run -f $(TargetFramework) --project ../cli/ -p:BEAM_COPY_CODE_TO_UNITY=false $(BeamCopyCommonFlags) -- unity release-shared-code ../beamable.common/beamable.common.csproj ../../client com.beamable Common . --extra-source ../../smallerjson/Beamable.SmallerJSON/Runtime=Runtime/SmallerJSON --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable=Runtime/JsonSerializable --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/Pooling=Runtime/Pooling --logs v --no-redirect --emit-log-streams --no-log-file" EnvironmentVariables="BEAM_AUTO_SETUP_TELEMETRY=false"/>
+        <Exec Command="dotnet run -f $(TargetFramework) --project ../cli/ -p:BEAM_COPY_CODE_TO_UNITY=false $(BeamCopyCommonFlags) -- unity release-shared-code ../beamable.common/beamable.common.csproj ../../client com.beamable Common . --extra-source ../../smallerjson/Beamable.SmallerJSON/Runtime=Runtime/SmallerJSON --extra-source ../../smallerjson/Beamable.SmallerJSON/Modern=Runtime/SmallerJSON/Modern --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable=Runtime/JsonSerializable --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/Pooling=Runtime/Pooling --logs v --no-redirect --emit-log-streams --no-log-file" EnvironmentVariables="BEAM_AUTO_SETUP_TELEMETRY=false"/>
     </Target>
     
 </Project>

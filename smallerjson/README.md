@@ -204,7 +204,7 @@ handlers to its `BeamableLogProvider`, unless you set them first.
 | `Beamable.SmallerJSON/Runtime/TypeModel/` | The type model: which fields a type has, and how to reach them. |
 | `Beamable.SmallerJSON/Runtime/Internal/JsonScan.cs` | The scanning loops of the parsers and the serializer. |
 | `Beamable.SmallerJSON/Streams/` | `JsonSerializable` and the pools. In Unity these files are part of the Common assembly; see below. |
-| `Beamable.SmallerJSON/Modern/` | Code for net8.0 and later only. Never copied to Unity. |
+| `Beamable.SmallerJSON/Modern/` | Code for .NET 8 and later. Copied to Unity with the rest; every file is wrapped in `#if NET8_0_OR_GREATER`, so only a Unity that runs scripts on .NET (version 7) compiles it. |
 | `Beamable.SmallerJSON.Tests/` | NUnit tests. |
 | `Beamable.SmallerJSON.UnityLayoutCheck/` | Compiles `Streams/` the way Unity does. Ships nothing; it exists to fail the build. |
 | `Beamable.SmallerJSON.Benchmarks/` | BenchmarkDotNet benchmarks. Not packed, not part of CI gating. |
@@ -220,8 +220,14 @@ The package holds two builds of the library:
 - `net8.0` is what a modern .NET application gets. It exists so that code in the `Modern` folder can use APIs that
   `netstandard2.0` does not have, such as `System.Runtime.Intrinsics`.
 
-Both builds have the same public API; `dotnet pack` fails when they do not (`EnablePackageValidation`). Today they
-also run the same code, because the `Modern` folder holds nothing but a marker.
+Both builds have the same public API; `dotnet pack` fails when they do not (`EnablePackageValidation`). They do not
+run the same code: the `net8.0` build takes the vectorized searches, the span-based number code and the compiled
+field access from the `Modern` folder, and leaves the portable versions of those methods out.
+
+Unity gets the `Modern` folder as source too. Unity 7 runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`, so it
+makes the same choice as the `net8.0` build; every Unity before it sees nothing in the folder. For that to hold,
+**every file in `Modern/` is wrapped as a whole in `#if NET8_0_OR_GREATER`**. The `netstandard2.0` build compiles the
+folder as well and fails on a file that is not wrapped.
 
 Everything under `Runtime/` and `Streams/` must stay compatible with C# 8 and `netstandard2.0`, because the Unity
 SDK compiles the same files from source. The `netstandard2.0` build enforces that.
@@ -231,7 +237,8 @@ SDK compiles the same files from source. The `netstandard2.0` build enforces tha
 - **Scanning.** The loops that look at one byte or character after another are in `JsonScan`: skip whitespace, find
   the end of a run of plain text in a string, scan a number, find the next character that must be escaped. Each takes
   a start index and returns an index. To give one a vectorized body, wrap the portable method in
-  `#if !NET8_0_OR_GREATER` and add a method with the same signature to the partial class in `Modern/`.
+  `#if !NET8_0_OR_GREATER` and add a method with the same signature to the partial class in `Modern/`, inside that
+  file's `#if NET8_0_OR_GREATER`.
 - **Field access.** A `TypeModelCache` takes an `IFieldAccessorFactory`. The default reads and writes fields with
   reflection, which works everywhere, including IL2CPP. A factory that compiles delegates can take its place on
   runtimes with a JIT.

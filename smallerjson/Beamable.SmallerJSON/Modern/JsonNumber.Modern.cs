@@ -1,3 +1,9 @@
+// This file is for runtimes that have .NET 8 or later: the net8.0 build of the package, and Unity
+// from the version that runs scripts on CoreCLR. Unity gets every file of this folder as source,
+// and an older Unity (C# 9, .NET Standard 2.1) must see nothing in it, so the whole file is
+// inside this condition. The shared code leaves out its portable version of each method under the
+// opposite condition.
+#if NET8_0_OR_GREATER
 using System;
 using System.Globalization;
 
@@ -43,3 +49,4 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 	}
 }
+#endif
