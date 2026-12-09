@@ -9,6 +9,11 @@ This package is versioned on its own. Its version is not tied to the Beamable CL
 
 ## [Unreleased]
 
+### Fixed
+
+- The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
+  `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
+
 ## [1.0.0] - Unreleased
 
 ### Added
