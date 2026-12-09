@@ -8,8 +8,8 @@ using UnityEngine;
 namespace Beamable.SmallerJSON.Tests.Features;
 
 /// <summary>
-/// <see cref="Json.Deserialize{T}"/> fills objects while it reads the text. Before, it parsed the
-/// whole text into a tree and converted the tree. Both ways are still there, and these tests run
+/// <see cref="Json.Deserialize{T}"/> reads through a tape without building the full tree. Before, it parsed
+/// the whole text into a tree and converted the tree. Both ways are still there, and these tests run
 /// every input through both and compare: the same object, or the same exception.
 ///
 /// The inputs are a set of documents, each of them cut off after every character, and each of
@@ -18,7 +18,7 @@ namespace Beamable.SmallerJSON.Tests.Features;
 /// </summary>
 [SetCulture("")]
 [NonParallelizable]
-public class OnePassReadTests
+public class TypedTapeReadTests
 {
 	public enum Kind { None, Sword, Shield }
 
@@ -44,6 +44,43 @@ public class OnePassReadTests
 
 		public void OnBeforeSerialize() { }
 		public void OnAfterDeserialize() { doubled = raw * 2; }
+	}
+
+	[Serializable]
+	public class ThrowsOnce : ISerializationCallbackReceiver
+	{
+		public static int Calls;
+		public int value;
+
+		public void OnBeforeSerialize() { }
+		public void OnAfterDeserialize()
+		{
+			if (++Calls == 1) throw new InvalidOperationException("callback failure");
+		}
+	}
+
+	[Test]
+	public void Typed_read_propagates_the_first_callback_failure()
+	{
+		ThrowsOnce.Calls = 0;
+		var error = Assert.Throws<InvalidOperationException>(() => Json.Deserialize<ThrowsOnce>("{\"value\":17}"));
+		Assert.That(error.Message, Is.EqualTo("callback failure"));
+		Assert.That(ThrowsOnce.Calls, Is.EqualTo(1));
+	}
+
+	[Test]
+	public void Broken_root_does_not_invoke_a_completed_child_callback()
+	{
+		ThrowsOnce.Calls = 0;
+		var result = Json.Deserialize<ThrowsOnceContainer>("{\"child\":{\"value\":17},");
+		Assert.That(result.child.value, Is.Zero);
+		Assert.That(ThrowsOnce.Calls, Is.Zero);
+	}
+
+	[Serializable]
+	public class ThrowsOnceContainer
+	{
+		public ThrowsOnce child;
 	}
 
 	[Serializable]
@@ -128,10 +165,10 @@ public class OnePassReadTests
 		typeof(IList<int>), typeof(List<int>), typeof(int[,])
 	};
 
-	private static string Outcome(string json, Type target, bool onePass)
+	private static string Outcome(string json, Type target, bool fromTape)
 	{
-		bool before = Json.ReadTypedInOnePass;
-		Json.ReadTypedInOnePass = onePass;
+		bool before = Json.ReadTypedFromTape;
+		Json.ReadTypedFromTape = fromTape;
 		try
 		{
 			object result = Json.Deserialize(json, target);
@@ -153,7 +190,7 @@ public class OnePassReadTests
 		}
 		finally
 		{
-			Json.ReadTypedInOnePass = before;
+			Json.ReadTypedFromTape = before;
 		}
 	}
 
@@ -163,7 +200,7 @@ public class OnePassReadTests
 		string actual = Outcome(json, target, true);
 		if (expected != actual)
 		{
-			Assert.Fail($"reading as {target}:\n{json}\nfrom the tree: {expected}\nin one pass:  {actual}");
+			Assert.Fail($"reading as {target}:\n{json}\nfrom the tree: {expected}\nfrom the tape:  {actual}");
 		}
 	}
 

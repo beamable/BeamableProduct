@@ -31,6 +31,38 @@ namespace Beamable.Serialization.SmallerJSON
 		TKey[] _keys;
 		TValue[] _values;
 		int _size;
+		string _deferredJson;
+		int _deferredStart;
+
+		// Keep the source and offset rather than the pooled tape. A serializer can retain
+		// LoadStream.curDict after the call or pass it to other code.
+		internal ArrayDict(string json, int start)
+		{
+			_deferredJson = json;
+			_deferredStart = start;
+		}
+
+		internal bool IsDeferredObject(string json, int start)
+		{
+			return ReferenceEquals(_deferredJson, json) && _deferredStart == start;
+		}
+
+		void EnsureMaterialized()
+		{
+			if (_deferredJson == null)
+			{
+				return;
+			}
+
+			using (var parser = new StringBasedParser(_deferredJson, _deferredStart))
+			{
+				var parsed = (ArrayDict)parser.ParseValue();
+				_keys = parsed._keys;
+				_values = parsed._values;
+				_size = parsed._size;
+				_deferredJson = null;
+			}
+		}
 
 		// what is known about the keys: see HasRepeatedKeys.
 		byte _keyState;
@@ -168,6 +200,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		public void Add(TKey key, TValue value)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -190,6 +223,7 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		internal bool HasRepeatedKeys()
 		{
+			EnsureMaterialized();
 			if (_keyState == KeysNotChecked)
 			{
 				_keyState = FindRepeatedKey() ? KeysRepeat : KeysAllDifferent;
@@ -223,6 +257,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		public void AddUnchecked(TKey key, TValue value)
 		{
+			EnsureMaterialized();
 			_keyState = KeysNotChecked;
 			GrowIfNeeded(1);
 			_keys[_size] = key;
@@ -249,6 +284,7 @@ namespace Beamable.Serialization.SmallerJSON
 		#region IDictionary implementation
 		public bool ContainsKey(TKey key)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -261,6 +297,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public bool Remove(TKey key)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -277,6 +314,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public bool TryGetValue(TKey key, out TValue value)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -448,14 +486,8 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
-				for (int i = 0; i < _size; ++i)
-				{
-					if (string.Equals(key, _keys[i], StringComparison.Ordinal))
-					{
-						return _values[i];
-					}
-				}
-				return null;
+				TryGetValue(key, out var value);
+				return value;
 			}
 			set
 			{
@@ -466,6 +498,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TKey[_size];
 				Array.Copy(_keys, result, _size);
 				return result;
@@ -475,6 +508,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TValue[_size];
 				Array.Copy(_values, result, _size);
 				return result;
@@ -488,6 +522,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public void Clear()
 		{
+			EnsureMaterialized();
 			_keyState = KeysNotChecked;
 			_size = 0;
 		}
@@ -507,6 +542,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				return _size;
 			}
 		}
@@ -526,6 +562,7 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public TKey KeyAt(int index)
 		{
+			EnsureMaterialized();
 			if ((uint)index >= (uint)_size)
 			{
 				throw new ArgumentOutOfRangeException(nameof(index));
@@ -539,6 +576,7 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public TValue ValueAt(int index)
 		{
+			EnsureMaterialized();
 			if ((uint)index >= (uint)_size)
 			{
 				throw new ArgumentOutOfRangeException(nameof(index));
@@ -548,16 +586,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		#region IEnumerable implementation
-		/// <summary>
-		/// Get an enumerator over the entries. It is a struct, so a <c>foreach</c> over an
-		/// ArrayDict allocates nothing.
-		/// </summary>
-		public Enumerator GetEnumerator()
-		{
-			return new Enumerator(this);
-		}
-
-		IEnumerator<KeyValuePair<TKey, TValue>> IEnumerable<KeyValuePair<TKey, TValue>>.GetEnumerator()
+		public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
 		{
 			return new Enumerator(this);
 		}
@@ -573,7 +602,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		bool IDictionary.IsFixedSize { get { return false; } }
 		bool IDictionary.IsReadOnly { get { return false; } }
-		int ICollection.Count { get { return _size; } }
+		int ICollection.Count { get { return Count; } }
 		bool ICollection.IsSynchronized { get { return false; } }
 		object ICollection.SyncRoot { get { return this; } }
 
@@ -581,6 +610,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TKey[_size];
 				Array.Copy(_keys, result, _size);
 				return result;
@@ -591,6 +621,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TValue[_size];
 				Array.Copy(_values, result, _size);
 				return result;
@@ -617,8 +648,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		void IDictionary.Clear()
 		{
-			_keyState = KeysNotChecked;
-			_size = 0;
+			Clear();
 		}
 
 		IDictionaryEnumerator IDictionary.GetEnumerator()
@@ -654,6 +684,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 			internal Enumerator(ArrayDict dict)
 			{
+				dict.EnsureMaterialized();
 				_dict = dict;
 				_index = -1;
 			}

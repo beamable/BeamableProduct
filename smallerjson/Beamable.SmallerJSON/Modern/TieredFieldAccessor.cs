@@ -260,6 +260,11 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 		/// </summary>
 		public static MethodInfo Find(Type fieldType)
 		{
+			if (fieldType.IsGenericParameter)
+			{
+				return null;
+			}
+
 			if (fieldType.IsEnum)
 			{
 				// an enum is written as an int. For these underlying types that is the value

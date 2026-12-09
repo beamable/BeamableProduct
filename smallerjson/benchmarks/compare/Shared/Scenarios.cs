@@ -342,6 +342,7 @@ namespace SmallerJsonCompare
 			add("ToJson_Small", "JsonSerializable.ToJson, one item", () => JsonSerializable.ToJson(smallStream), r => (string)r == smallStreamJson);
 			add("ToJson_Medium", "JsonSerializable.ToJson, 20 items", () => JsonSerializable.ToJson(mediumStream), r => (string)r == mediumStreamJson);
 			add("ToJson_Large", "JsonSerializable.ToJson, 500 items", () => JsonSerializable.ToJson(largeStream), r => (string)r == largeStreamJson);
+			ContentScenarios.AddTo(add);
 			return list;
 		}
 	}

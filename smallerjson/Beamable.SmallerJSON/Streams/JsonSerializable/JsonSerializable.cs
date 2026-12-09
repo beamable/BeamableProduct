@@ -251,19 +251,25 @@ namespace Beamable.Serialization
 					}
 
 					LoadStream ls = LoadStream.Spawn();
-					ls.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
-					if (factories != null)
+					try
 					{
-						foreach (var factory in factories)
+						ls.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
+						if (factories != null)
 						{
-							ls.RegisterISerializableFactory(factory);
+							foreach (var factory in factories)
+							{
+								ls.RegisterISerializableFactory(factory);
+							}
 						}
-					}
-					T obj = new T();
-					obj.Serialize(ls);
-					ls.Recycle();
+						T obj = new T();
+						obj.Serialize(ls);
 
-					return obj;
+						return obj;
+					}
+					finally
+					{
+						ls.Recycle();
+					}
 				}
 			}
 
@@ -324,20 +330,26 @@ namespace Beamable.Serialization
 					}
 
 					LoadStream tapeStream = LoadStream.Spawn();
-					tapeStream.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
-					if (factories != null)
+					try
 					{
-						foreach (var factory in factories)
+						tapeStream.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
+						if (factories != null)
 						{
-							tapeStream.RegisterISerializableFactory(factory);
+							foreach (var factory in factories)
+							{
+								tapeStream.RegisterISerializableFactory(factory);
+							}
 						}
+
+						TElem[] fromTape = null;
+						tapeStream.SerializeArrayNode(SmallerJSON.JsonTape.Root, ref fromTape);
+
+						return new List<TElem>(fromTape);
 					}
-
-					TElem[] fromTape = null;
-					tapeStream.SerializeArrayNode(SmallerJSON.JsonTape.Root, ref fromTape);
-					tapeStream.Recycle();
-
-					return new List<TElem>(fromTape);
+					finally
+					{
+						tapeStream.Recycle();
+					}
 				}
 			}
 

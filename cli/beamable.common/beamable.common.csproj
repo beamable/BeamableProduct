@@ -46,6 +46,7 @@
         <!-- the Unity SDK still vendors the SmallerJSON source next to the rest of the shared code,
              so it is packed at the path it has always had. -->
         <None Include="../../smallerjson/Beamable.SmallerJSON/Runtime/**/*.cs" LinkBase="SmallerJSON" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+        <None Include="../../smallerjson/Beamable.SmallerJSON/Modern/**/*.cs" LinkBase="SmallerJSON/Modern" PackagePath="content/sourceCode/Runtime/SmallerJSON/Modern" Pack="True" />
         <!-- the JsonSerializable streams and the pools live in the SmallerJSON package too. In Unity
              they stay part of the Common assembly, in the folders they have always been in. -->
         <None Include="../../smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable/**/*.cs" LinkBase="SmallerJSON.Streams/JsonSerializable" PackagePath="content/sourceCode/Runtime/JsonSerializable" Pack="True" />

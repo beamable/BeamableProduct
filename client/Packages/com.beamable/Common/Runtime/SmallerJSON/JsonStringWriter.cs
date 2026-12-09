@@ -177,7 +177,7 @@ namespace Beamable.Serialization.SmallerJSON
 		public JsonStringWriter Value(int value)
 		{
 			BeforeValue();
-			_builder.Append(value);
+			JsonNumberFormat.Append(_builder, value);
 			return this;
 		}
 
@@ -187,7 +187,7 @@ namespace Beamable.Serialization.SmallerJSON
 		public JsonStringWriter Value(long value)
 		{
 			BeforeValue();
-			_builder.Append(value);
+			JsonNumberFormat.Append(_builder, value);
 			return this;
 		}
 
@@ -197,7 +197,7 @@ namespace Beamable.Serialization.SmallerJSON
 		public JsonStringWriter Value(ulong value)
 		{
 			BeforeValue();
-			_builder.Append(value);
+			JsonNumberFormat.Append(_builder, value);
 			return this;
 		}
 
@@ -212,7 +212,7 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 
 			BeforeValue();
-			_builder.Append(value.ToString("R", CultureInfo.InvariantCulture));
+			JsonNumberFormat.Append(_builder, value);
 			return this;
 		}
 
@@ -227,7 +227,7 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 
 			BeforeValue();
-			_builder.Append(value.ToString("R", CultureInfo.InvariantCulture));
+			JsonNumberFormat.Append(_builder, value);
 			return this;
 		}
 

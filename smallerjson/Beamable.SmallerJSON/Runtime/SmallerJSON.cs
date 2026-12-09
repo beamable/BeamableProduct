@@ -108,10 +108,8 @@ namespace Beamable.Serialization.SmallerJSON
 			return (T)Deserialize(json, typeof(T));
 		}
 
-		// a switch for tests and for finding the cause of a difference: with false,
-		// Deserialize(string, Type) parses the whole document into the tree before it makes
-		// the first object, as it did before.
-		internal static bool ReadTypedInOnePass = true;
+		// The tree path is kept for compatibility tests.
+		internal static bool ReadTypedFromTape = true;
 
 		/// <summary>
 		/// Deserialize JSON into a concrete type (runtime type overload).
@@ -121,24 +119,11 @@ namespace Beamable.Serialization.SmallerJSON
 			if (json == null) return null;
 			if (targetType == null) throw new ArgumentNullException(nameof(targetType));
 
-			// objects, lists, arrays and dictionaries of the usual kinds are filled while the
-			// text is read. Everything else is parsed into the tree first, as below, value by
-			// value. See StringBasedParser.ParseValueAs.
-			if (ReadTypedInOnePass)
+			if (ReadTypedFromTape)
 			{
-				try
+				using (var tape = JsonTape.Parse(json))
 				{
-					using (var parser = new StringBasedParser(json))
-					{
-						return parser.ParseValueAs(targetType);
-					}
-				}
-				catch (Exception)
-				{
-					// a value did not fit its field. When the text is broken further on, the
-					// tree says so before any value is looked at, and the result is the default
-					// of the type and not an exception. So the tree decides: the text is read
-					// again below, which ends in the same exception when the text is whole.
+					return ObjectMapper.ConvertFromTape(tape, JsonTape.Root, targetType);
 				}
 			}
 
@@ -1458,6 +1443,84 @@ namespace Beamable.Serialization.SmallerJSON
 			// NOTE: We cannot reference Beamable.Common.Semantics directly from this folder.
 			// We detect semantic types via reflection by interface full name instead
 			private const string BeamSemanticInterfaceFullName = "Beamable.Common.Semantics.IBeamSemanticType`1";
+
+			// The tape establishes the structure before any constructor or callback runs.
+			// Visit fields in model order, just as when converting a parsed tree.
+			public static object ConvertFromTape(JsonTape tape, int node, Type targetType)
+			{
+				var kind = tape.KindOf(node);
+				if (kind == JsonTapeKind.Object || kind == JsonTapeKind.Array)
+				{
+					var shape = GetReadShape(targetType);
+					if (shape != null)
+					{
+						if (kind == JsonTapeKind.Object)
+						{
+							if (shape.ForObject == ReadShape.PlainObject)
+							{
+								var model = TypeModels.Get(shape.Type);
+								var instance = CreateInstance(model);
+								int hint = 0;
+								foreach (var field in model.FieldArray)
+								{
+									int member = field.FindOnTape(tape, node, ref hint);
+									field.SetValue(instance, member < 0
+										? CreateJsonUtilityDefault(field.FieldType, 0)
+										: ConvertFromTape(tape, member, field.FieldType));
+								}
+
+								if (instance is ISerializationCallbackReceiver receiver)
+								{
+									receiver.OnAfterDeserialize();
+								}
+
+								return instance;
+							}
+
+							if (shape.ForObject == ReadShape.StringDictionary)
+							{
+								var dictionary = (IDictionary)Activator.CreateInstance(shape.Type);
+								int name = tape.FirstChild(node);
+								for (int i = 0, count = tape.CountOf(node); i < count; i++)
+								{
+									int value = name + 1;
+									dictionary[tape.GetString(name)] = ConvertFromTape(tape, value, shape.ValueType);
+									name = tape.Next(value);
+								}
+
+								return dictionary;
+							}
+						}
+						else if (shape.ForArray == ReadShape.Array || shape.ForArray == ReadShape.List)
+						{
+							int count = tape.CountOf(node);
+							int child = tape.FirstChild(node);
+							if (shape.ForArray == ReadShape.Array)
+							{
+								var array = Array.CreateInstance(shape.ElementType, count);
+								for (int i = 0; i < count; i++)
+								{
+									array.SetValue(ConvertFromTape(tape, child, shape.ElementType), i);
+									child = tape.Next(child);
+								}
+
+								return array;
+							}
+
+							var list = (IList)Activator.CreateInstance(shape.Type);
+							for (int i = 0; i < count; i++)
+							{
+								list.Add(ConvertFromTape(tape, child, shape.ElementType));
+								child = tape.Next(child);
+							}
+
+							return list;
+						}
+					}
+				}
+
+				return ConvertToType(tape.ToObject(node), targetType);
+			}
 
 			public static object ConvertToType(object node, Type targetType)
 			{

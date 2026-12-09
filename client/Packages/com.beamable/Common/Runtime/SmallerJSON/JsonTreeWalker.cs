@@ -88,11 +88,10 @@ namespace Beamable.Serialization.SmallerJSON
 				// the common case, without an allocation for the enumerator.
 				var count = arrayDict.Count;
 				visitor.BeginObject(count);
-				var index = 0;
-				foreach (var entry in arrayDict)
+				for (int index = 0; index < count; index++)
 				{
-					visitor.Key(entry.Key, index++);
-					WalkValue(entry.Value, visitor);
+					visitor.Key(arrayDict.KeyAt(index), index);
+					WalkValue(arrayDict.ValueAt(index), visitor);
 				}
 
 				visitor.EndObject(count);

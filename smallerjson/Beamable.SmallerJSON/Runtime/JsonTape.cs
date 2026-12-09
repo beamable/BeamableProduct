@@ -191,6 +191,25 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// Get a dictionary that reads this object from its source text on first use.
+		/// The dictionary keeps working after the tape is disposed.
+		/// </summary>
+		public ArrayDict GetDeferredObject(int node)
+		{
+			return KindOf(node) == JsonTapeKind.Object
+				? new ArrayDict(_json, _slots[node * Slots + 1])
+				: null;
+		}
+
+		/// <summary>
+		/// Whether the dictionary still represents this object directly from the source text.
+		/// </summary>
+		public bool UsesSourceObject(int node, System.Collections.Generic.IDictionary<string, object> dictionary)
+		{
+			return dictionary is ArrayDict arrayDict && arrayDict.IsDeferredObject(_json, _slots[node * Slots + 1]);
+		}
+
+		/// <summary>
 		/// What the value at <paramref name="node"/> is.
 		/// </summary>
 		public JsonTapeKind KindOf(int node)
@@ -382,8 +401,11 @@ namespace Beamable.Serialization.SmallerJSON
 					return JsonNumber.False;
 				case JsonTapeKind.String:
 					return GetString(node);
+				case JsonTapeKind.Number:
+					TryGetNumber(node, out bool isWhole, out long whole, out double real);
+					return isWhole ? JsonNumber.Box(whole) : (object)real;
 				default:
-					// a number, an object or an array: read again from where it starts.
+					// An object or an array is read again from where it starts.
 					using (var parser = new StringBasedParser(_json, _slots[at + 1]))
 					{
 						return parser.ParseValue();

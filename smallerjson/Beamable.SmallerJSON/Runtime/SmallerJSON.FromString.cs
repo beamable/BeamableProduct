@@ -155,7 +155,9 @@ namespace Beamable.Serialization.SmallerJSON
 			// a name that is there twice has to be known, because a search finds the first one
 			// only. Names are told apart roughly by a bit each; two names with the same bit are
 			// compared.
+			const int LinearNameCheckLimit = 16;
 			ulong namesSeen = 0;
+			HashSet<string> wideNames = null;
 			bool repeatedNames = false;
 
 			// ditch opening brace
@@ -195,6 +197,19 @@ namespace Beamable.Serialization.SmallerJSON
 							if (!simple)
 							{
 								repeatedNames = true;
+							}
+							else if (count >= LinearNameCheckLimit)
+							{
+								if (wideNames == null)
+								{
+									wideNames = new HashSet<string>(StringComparer.Ordinal);
+									for (int previous = tape.FirstChild(node); previous < nameNode; previous = tape.Next(previous + 1))
+									{
+										wideNames.Add(tape.GetString(previous));
+									}
+								}
+
+								repeatedNames = !wideNames.Add(tape.GetString(nameNode));
 							}
 							else
 							{
@@ -374,275 +389,6 @@ namespace Beamable.Serialization.SmallerJSON
 						return _scratch.PopArray(stackStart);
 					default:
 						_scratch.Push(ParseByToken(nextToken));
-						break;
-				}
-			}
-		}
-
-		/// <summary>
-		/// Read the next value as an instance of <paramref name="targetType"/>. The result is
-		/// what <c>Json.ObjectMapper.ConvertToType(ParseValue(), targetType)</c> gives.
-		///
-		/// An object, a list, an array or a dictionary of the usual kind is filled while its
-		/// text is read: the methods below go through the text exactly as
-		/// <see cref="ParseObject"/> and <see cref="ParseArray"/> do, and hand each value to its
-		/// place in the result where those two put it on the stack. Any other value is parsed
-		/// into the tree and converted from there, as it always was.
-		///
-		/// What differs from converting a finished tree is the order of things, which only code
-		/// that runs during the conversion can see: the values of an object are converted in the
-		/// order of the text and not in the order of the fields, and when the text is broken, the
-		/// values before the broken place have been converted (and then dropped) by the time it
-		/// is found.
-		/// </summary>
-		public object ParseValueAs(Type targetType)
-		{
-			return ReadByTokenAs(NextToken(), targetType);
-		}
-
-		object ReadByTokenAs(TOKEN token, Type targetType)
-		{
-			if (token == TOKEN.CURLY_OPEN)
-			{
-				var shape = Json.ObjectMapper.GetReadShape(targetType);
-				if (shape != null)
-				{
-					if (shape.ForObject == Json.ObjectMapper.ReadShape.PlainObject)
-					{
-						var model = Json.TypeModels.Get(shape.Type);
-						if (model.CanBeReadInOnePass)
-						{
-							return ReadObjectAs(model, targetType);
-						}
-					}
-					else if (shape.ForObject == Json.ObjectMapper.ReadShape.StringDictionary)
-					{
-						return ReadDictionaryAs(shape, targetType);
-					}
-				}
-			}
-			else if (token == TOKEN.SQUARED_OPEN)
-			{
-				var shape = Json.ObjectMapper.GetReadShape(targetType);
-				if (shape != null)
-				{
-					if (shape.ForArray == Json.ObjectMapper.ReadShape.List)
-					{
-						return ReadListAs(shape, targetType);
-					}
-
-					if (shape.ForArray == Json.ObjectMapper.ReadShape.Array)
-					{
-						return ReadArrayAs(shape, targetType);
-					}
-				}
-			}
-
-			return Json.ObjectMapper.ConvertToType(ParseByToken(token), targetType);
-		}
-
-		/// <summary>
-		/// What a container that could not be read turns into: the parser gives null for it,
-		/// and null is converted to the default of the type.
-		/// </summary>
-		static object Unreadable(Type targetType)
-		{
-			return Json.ObjectMapper.ConvertToType(null, targetType);
-		}
-
-		object ReadObjectAs(TypeModel.SerializedTypeModel model, Type targetType)
-		{
-			object instance = Json.ObjectMapper.CreateInstance(model);
-			var fields = model.FieldArray;
-
-			// one bit for each field that has been given a value.
-			ulong seen = 0;
-
-			// the members of a document are most often in the order of the fields.
-			int expected = 0;
-
-			// ditch opening brace
-			_pos++;
-
-			// {
-			while (true)
-			{
-				switch (NextToken())
-				{
-					case TOKEN.NONE:
-						return Unreadable(targetType);
-					case TOKEN.COMMA:
-						continue;
-					case TOKEN.CURLY_CLOSE:
-						for (int i = 0; i < fields.Length; i++)
-						{
-							if ((seen & (1UL << i)) == 0)
-							{
-								// Field omitted from JSON: default to a JsonUtility-parity non-null value
-								// so downstream code keeps its historical non-nullable guarantees.
-								fields[i].SetValue(instance, Json.ObjectMapper.CreateJsonUtilityDefault(fields[i].FieldType, 0));
-							}
-						}
-
-						if (instance is ISerializationCallbackReceiver receiver)
-						{
-							receiver.OnAfterDeserialize();
-						}
-
-						return instance;
-					default:
-						// name
-						string name = ParseString(true);
-						if (name == null)
-						{
-							return Unreadable(targetType);
-						}
-
-						// :
-						if (NextToken() != TOKEN.COLON)
-						{
-							return Unreadable(targetType);
-						}
-						// ditch the colon
-						_pos++;
-
-						int index = -1;
-						if (expected < fields.Length && string.Equals(name, fields[expected].ReadName, StringComparison.Ordinal))
-						{
-							index = expected;
-						}
-						else
-						{
-							for (int i = 0; i < fields.Length; i++)
-							{
-								if (string.Equals(name, fields[i].ReadName, StringComparison.Ordinal))
-								{
-									index = i;
-									break;
-								}
-							}
-						}
-
-						// a name no field is read from, or a name that is there for the second
-						// time: the value is read and dropped. A lookup finds the first one only.
-						if (index < 0 || (seen & (1UL << index)) != 0)
-						{
-							ParseValue();
-							break;
-						}
-
-						seen |= 1UL << index;
-						expected = index + 1;
-						var field = fields[index];
-						field.SetValue(instance, ReadByTokenAs(NextToken(), field.FieldType));
-						break;
-				}
-			}
-		}
-
-		object ReadDictionaryAs(Json.ObjectMapper.ReadShape shape, Type targetType)
-		{
-			var dictionary = (System.Collections.IDictionary)Activator.CreateInstance(shape.Type);
-
-			// ditch opening brace
-			_pos++;
-
-			// {
-			while (true)
-			{
-				switch (NextToken())
-				{
-					case TOKEN.NONE:
-						return Unreadable(targetType);
-					case TOKEN.COMMA:
-						continue;
-					case TOKEN.CURLY_CLOSE:
-						return dictionary;
-					default:
-						// name
-						string name = ParseString(true);
-						if (name == null)
-						{
-							return Unreadable(targetType);
-						}
-
-						// :
-						if (NextToken() != TOKEN.COLON)
-						{
-							return Unreadable(targetType);
-						}
-						// ditch the colon
-						_pos++;
-
-						dictionary[name] = ReadByTokenAs(NextToken(), shape.ValueType);
-						break;
-				}
-			}
-		}
-
-		object ReadListAs(Json.ObjectMapper.ReadShape shape, Type targetType)
-		{
-			var list = (System.Collections.IList)Activator.CreateInstance(shape.Type);
-
-			// ditch opening bracket
-			_pos++;
-
-			// [
-			while (true)
-			{
-				TOKEN nextToken = NextToken();
-
-				switch (nextToken)
-				{
-					case TOKEN.NONE:
-					// a colon is not consumed by NextToken, so as a value it would be read forever.
-					case TOKEN.COLON:
-						return Unreadable(targetType);
-					case TOKEN.COMMA:
-						continue;
-					case TOKEN.SQUARED_CLOSE:
-						return list;
-					default:
-						list.Add(ReadByTokenAs(nextToken, shape.ElementType));
-						break;
-				}
-			}
-		}
-
-		object ReadArrayAs(Json.ObjectMapper.ReadShape shape, Type targetType)
-		{
-			// the length of an array is not known before its end, so the elements wait on the stack.
-			int stackStart = _scratch.Count;
-
-			// ditch opening bracket
-			_pos++;
-
-			// [
-			while (true)
-			{
-				TOKEN nextToken = NextToken();
-
-				switch (nextToken)
-				{
-					case TOKEN.NONE:
-					// a colon is not consumed by NextToken, so as a value it would be read forever.
-					case TOKEN.COLON:
-						_scratch.Drop(stackStart);
-						return Unreadable(targetType);
-					case TOKEN.COMMA:
-						continue;
-					case TOKEN.SQUARED_CLOSE:
-						int length = _scratch.Count - stackStart;
-						var array = Array.CreateInstance(shape.ElementType, length);
-						for (int i = 0; i < length; i++)
-						{
-							array.SetValue(_scratch.ValueAt(stackStart + i), i);
-						}
-
-						_scratch.Drop(stackStart);
-						return array;
-					default:
-						_scratch.Push(ReadByTokenAs(nextToken, shape.ElementType));
 						break;
 				}
 			}

@@ -49,8 +49,8 @@ namespace Beamable.Serialization
 			/// are then taken straight from the text of the document, and the dictionaries and lists
 			/// of the tree are only made for the members that are asked for as such.
 			///
-			/// <see cref="curDict"/> is null while the stream reads from a tape. The tape has to
-			/// stay as it is until the stream is done with it.
+			/// <see cref="curDict"/> holds a dictionary that materializes the object on demand.
+			/// Once accessed or replaced, it becomes the source for subsequent stream reads.
 			/// </summary>
 			/// <param name="tape">The document.</param>
 			/// <param name="objectNode">The node of the object to read, <see cref="JsonTape.Root"/> for the document itself.</param>
@@ -58,7 +58,7 @@ namespace Beamable.Serialization
 			public void Init(JsonTape tape, int objectNode, JsonSerializable.ListMode m)
 			{
 				mode = m;
-				curDict = null;
+				curDict = tape.GetDeferredObject(objectNode);
 				_tape = tape;
 				_node = objectNode;
 				_hint = 0;
@@ -77,24 +77,10 @@ namespace Beamable.Serialization
 
 			public bool HasKey(string key)
 			{
-				return _node >= 0 ? Find(key) >= 0 : curDict.ContainsKey(key);
+				return UsesTape ? Find(key) >= 0 : curDict.ContainsKey(key);
 			}
 
-			public object GetValue(string key)
-			{
-				if (_node >= 0)
-				{
-					int value = Find(key);
-					if (value < 0)
-					{
-						throw new KeyNotFoundException();
-					}
-
-					return _tape.ToObject(value);
-				}
-
-				return curDict[key];
-			}
+			public object GetValue(string key) { return curDict[key]; }
 			public void SetValue(string key, object value) { JsonLog.Error("Set value called on load"); }
 
 			public ListMode Mode { get { return mode; } }
@@ -105,12 +91,13 @@ namespace Beamable.Serialization
 			private List<ISerializableFactory> factories = new List<ISerializableFactory>();
 
 			// the other source: an object on a tape. _node is that object while the stream reads
-			// from the tape, and NoNode while it reads from curDict. A value that has to be a
-			// dictionary or a list (for a factory, for a merge, for a field of that type) is made
-			// from the tape, and the stream reads it as it always did.
+			// from the tape, and NoNode while it reads from curDict. A serializer that accesses
+			// the dictionary can change it, so subsequent reads must then see the dictionary.
 			private const int NoNode = -1;
 			private JsonTape _tape;
 			private int _node = NoNode;
+
+			private bool UsesTape => _node >= 0 && _tape.UsesSourceObject(_node, curDict);
 
 			// where the next member is expected in the object on the tape. See JsonTape.FindMember.
 			private int _hint;
@@ -129,7 +116,7 @@ namespace Beamable.Serialization
 			/// </summary>
 			private bool TryGetMember(string key, out object value)
 			{
-				if (_node < 0)
+				if (!UsesTape)
 				{
 					return curDict.TryGetValue(key, out value);
 				}
@@ -319,7 +306,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref bool target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -357,7 +344,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref int target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -388,7 +375,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref int? target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -424,7 +411,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref long target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -455,7 +442,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref long? target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -491,7 +478,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref ulong target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -522,7 +509,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref ulong? target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -558,7 +545,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref float target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -589,7 +576,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref float? target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -625,7 +612,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref double target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -655,7 +642,7 @@ namespace Beamable.Serialization
 			}
 			public bool Serialize(string key, ref double? target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -691,7 +678,7 @@ namespace Beamable.Serialization
 
 			public bool Serialize(string key, ref string target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -938,7 +925,7 @@ namespace Beamable.Serialization
 			public bool Serialize<T>(string key, ref T value)
 			   where T : ISerializable
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node < 0)
@@ -1134,10 +1121,16 @@ namespace Beamable.Serialization
 				int oldHint = _hint;
 				curDict = dict;
 				_node = NoNode;
-				serializable.Serialize(this);
-				curDict = old;
-				_node = oldNode;
-				_hint = oldHint;
+				try
+				{
+					serializable.Serialize(this);
+				}
+				finally
+				{
+					curDict = old;
+					_node = oldNode;
+					_hint = oldHint;
+				}
 			}
 
 			/// <summary>
@@ -1149,13 +1142,19 @@ namespace Beamable.Serialization
 				IDictionary<string, object> old = curDict;
 				int oldNode = _node;
 				int oldHint = _hint;
-				curDict = null;
+				curDict = _tape.GetDeferredObject(objectNode);
 				_node = objectNode;
 				_hint = 0;
-				serializable.Serialize(this);
-				curDict = old;
-				_node = oldNode;
-				_hint = oldHint;
+				try
+				{
+					serializable.Serialize(this);
+				}
+				finally
+				{
+					curDict = old;
+					_node = oldNode;
+					_hint = oldHint;
+				}
 			}
 
 			/// <summary>
@@ -1353,7 +1352,7 @@ namespace Beamable.Serialization
 			}
 			public bool SerializeList<TList>(string key, ref TList value) where TList : IList, new()
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int arrayNode = Find(key);
 					if (arrayNode < 0)
@@ -1409,7 +1408,7 @@ namespace Beamable.Serialization
 
 			public bool SerializeArray<T>(string key, ref T[] target)
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int arrayNode = Find(key);
 					if (arrayNode < 0)
@@ -1473,7 +1472,7 @@ namespace Beamable.Serialization
 			private bool InternalSerialize<T>(string key, ref T value)
 			   where T : ISerializable
 			{
-				if (_node >= 0)
+				if (UsesTape)
 				{
 					int node = Find(key);
 					if (node >= 0 && _tape.KindOf(node) == JsonTapeKind.Object)

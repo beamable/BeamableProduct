@@ -51,7 +51,7 @@ else
 fi
 cp "$COMMON/SmallerJSON/SmallerJSON.asmdef" "$P/Assets/Lib/SmallerJSON/"
 cp "$HERE/Unity/MainStubs/EditorStubs.cs" "$P/Assets/Lib/Streams/"
-cp "$HERE/Shared/Scenarios.cs" "$HERE/Unity/Bench/UnityBench.cs" "$P/Assets/Bench/"
+cp "$HERE"/Shared/*.cs "$HERE/Unity/Bench/UnityBench.cs" "$P/Assets/Bench/"
 mkdir -p "$P/Assets/Bench/Editor"
 cp "$HERE/Unity/Bench/Editor/BuildBench.cs" "$P/Assets/Bench/Editor/"
 

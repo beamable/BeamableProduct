@@ -154,6 +154,17 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 			return false;
 		}
 
+		internal int FindOnTape(JsonTape tape, int node, ref int hint)
+		{
+			int member = tape.FindMember(node, ReadName, ref hint);
+			for (int i = 0; member < 0 && i < _formerNames.Length; i++)
+			{
+				member = tape.FindMember(node, _formerNames[i], ref hint);
+			}
+
+			return member;
+		}
+
 		public override string ToString()
 		{
 			return $"{RawField.DeclaringType?.Name}.{RawField.Name} as \"{SerializedName}\"";

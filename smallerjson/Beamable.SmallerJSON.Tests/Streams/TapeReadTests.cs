@@ -17,6 +17,51 @@ namespace Beamable.SmallerJSON.Tests.Streams;
 /// </summary>
 public class TapeReadTests
 {
+	private sealed class DictionaryReader : JsonSerializable.ISerializable
+	{
+		public IDictionary<string, object> dictionary;
+		public int count;
+		public DictionaryReader child;
+
+		public void Serialize(JsonSerializable.IStreamSerializer stream)
+		{
+			var load = (JsonSerializable.LoadStream)stream;
+			dictionary = load.curDict;
+			if (stream.HasKey("child"))
+			{
+				stream.Serialize("child", ref child);
+				dictionary["count"] = 42L;
+			}
+			stream.Serialize("count", ref count);
+		}
+	}
+
+	[Test]
+	public void CurDict_is_mutable_and_can_outlive_the_tape()
+	{
+		var result = JsonSerializable.FromJson<DictionaryReader>("{\"child\":{\"count\":12},\"count\":10}");
+		JsonSerializable.FromJson<DictionaryReader>("{\"count\":3}");
+
+		Assert.That(result.count, Is.EqualTo(42));
+		Assert.That(result.dictionary, Is.TypeOf<ArrayDict>());
+		Assert.That(result.child.count, Is.EqualTo(12));
+		Assert.That(result.child.dictionary["count"], Is.EqualTo(12L));
+	}
+
+	[Test]
+	public void Wide_objects_keep_the_first_duplicate_even_when_looking_up_in_a_different_order()
+	{
+		var json = new StringBuilder("{\"early\":1");
+		for (int i = 0; i < 128; i++) json.Append(",\"field").Append(i).Append("\":0");
+		json.Append(",\"early\":2,\"late\":3}");
+
+		using var tape = JsonTape.Parse(json.ToString());
+		int hint = 0;
+		Assert.That(tape.ToObject(tape.FindMember(JsonTape.Root, "field110", ref hint)), Is.EqualTo(0L));
+		Assert.That(tape.ToObject(tape.FindMember(JsonTape.Root, "early", ref hint)), Is.EqualTo(1L));
+		Assert.That(tape.ToObject(tape.FindMember(JsonTape.Root, "late", ref hint)), Is.EqualTo(3L));
+	}
+
 	/// <summary>
 	/// Makes every kind of call on the stream, and notes what each one returned.
 	/// </summary>

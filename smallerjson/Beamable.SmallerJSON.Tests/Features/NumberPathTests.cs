@@ -14,6 +14,13 @@ namespace Beamable.SmallerJSON.Tests.Features;
 /// </summary>
 public class NumberPathTests
 {
+	[Test]
+	public void ArrayDict_exposes_the_original_enumerator_signature()
+	{
+		var method = typeof(ArrayDict).GetMethod(nameof(ArrayDict.GetEnumerator), Type.EmptyTypes);
+		Assert.That(method.ReturnType, Is.EqualTo(typeof(IEnumerator<KeyValuePair<string, object>>)));
+	}
+
 	/// <summary>
 	/// What the parsers did for every number before the fast path, and still do for the numbers
 	/// the fast path leaves alone.

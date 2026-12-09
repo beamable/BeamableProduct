@@ -36,11 +36,11 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 		public int Count => _models.Count;
 
 		/// <param name="convention">The rules to build models with.</param>
-		/// <param name="accessorFactory">Makes the field accessors. Defaults to <see cref="ReflectionFieldAccessorFactory"/>.</param>
+		/// <param name="accessorFactory">Makes the field accessors. Without one, reflection is used, and on modern .NET delegates that are compiled for the fields that are used often.</param>
 		public TypeModelCache(ITypeModelConvention convention, IFieldAccessorFactory accessorFactory = null)
 		{
 			Convention = convention ?? throw new ArgumentNullException(nameof(convention));
-			AccessorFactory = accessorFactory ?? ReflectionFieldAccessorFactory.Instance;
+			AccessorFactory = accessorFactory ?? FieldAccessDefaults.Factory;
 			_build = Build;
 		}
 

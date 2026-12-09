@@ -9,7 +9,7 @@ in a built Unity player (what a game runs).
 | package | `feature/smallerjson-package` | `ff92a2da8` | The library as its own package, with new features, before any speed work. |
 | perf | `feature/smallerjson-perf-pass` | `8b0911dc9` | The package after the performance work. |
 
-Measured on 2026-12-08 on one machine (Apple M4 Pro, macOS).
+Measured on 2026-12-08 on one machine (Apple M4 Pro, macOS). The results below describe the commits listed above.
 
 ## Summary
 
@@ -117,13 +117,17 @@ Behaviour that differs, all of it in perf:
 
 ## How it was measured
 
-One file of scenarios, [compare/Shared/Scenarios.cs](compare/Shared/Scenarios.cs), is compiled unchanged against each
-version in both environments. It only uses API that all three have. Every scenario is checked once before it is
+The shared scenarios in [compare/Shared](compare/Shared) compile unchanged against each revision in both environments.
+They use the APIs shared by all three revisions. Every scenario is checked once before it is
 timed: its result has to be right (most are compared with the original text after a round trip).
 
 The payload is an inventory of items as the SDK sends them: scalars, a nested object, a list, a dictionary and an
 array for each item. Small is one item (0.5 KB), Medium is 20 items (9 KB), Large is 500 items (242 KB).
 `LongStrings` is 16 strings of 1 to 16 KB; `Numbers` is 5000 ints and 5000 doubles.
+
+The current harness also verifies and parses JSON client manifests with 12 and 4,096 items, plus a request
+with 250 content definitions. The definitions include checksums, tags, and nested property data. Each payload
+is parsed into an untyped tree and read into stream models.
 
 **.NET (microservice).** BenchmarkDotNet 0.14, in-process, 6 warm-up and 12 measured iterations, with its memory
 diagnoser. For main the harness references `cli/beamable.common`, which is `netstandard2.0`; for package and perf it

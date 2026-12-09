@@ -3,6 +3,7 @@
 
 using System;
 using System.Reflection;
+using System.Text;
 
 namespace Beamable.Serialization.SmallerJSON.TypeModel
 {
@@ -36,7 +37,33 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 	}
 
 	/// <summary>
-	/// The default <see cref="IFieldAccessorFactory"/>. Its accessors call
+	/// An accessor that can write the value of its field straight into a JSON text, without
+	/// handing the value out as an <see cref="object"/> first. For a number or a bool that saves
+	/// the box. The serializer asks for it; an accessor does not have to offer it.
+	/// </summary>
+	internal interface IJsonFieldWriter
+	{
+		/// <summary>
+		/// Append the value of the field on <paramref name="target"/> as JSON.
+		/// </summary>
+		/// <returns>false when the accessor does not write this field itself; nothing was appended then</returns>
+		bool TryAppend(object target, StringBuilder builder);
+	}
+
+	/// <summary>
+	/// What a <see cref="TypeModelCache"/> uses when it is not given a factory. The portable
+	/// build, which is what Unity compiles, uses reflection. Modern .NET has its own answer in
+	/// the <c>Modern</c> folder.
+	/// </summary>
+	internal static partial class FieldAccessDefaults
+	{
+#if !NET8_0_OR_GREATER
+		public static IFieldAccessorFactory Factory => ReflectionFieldAccessorFactory.Instance;
+#endif
+	}
+
+	/// <summary>
+	/// The <see cref="IFieldAccessorFactory"/> that works everywhere. Its accessors call
 	/// <see cref="FieldInfo.GetValue"/> and <see cref="FieldInfo.SetValue(object, object)"/>, which
 	/// works on every runtime, including ones that cannot generate code (IL2CPP).
 	/// </summary>

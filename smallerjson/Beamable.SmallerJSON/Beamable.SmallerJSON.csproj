@@ -80,6 +80,7 @@
     <ItemGroup Label="Pack: source code">
         <!-- the Unity SDK vendors this source; see the CopyCodeToUnity target in beamable.common.csproj -->
         <None Include="Runtime/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+        <None Include="Modern/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON/Modern" Pack="True" />
         <!-- In Unity the stream serializers and the pools are compiled into the Common assembly,
              at the paths they have always had. -->
         <None Include="Streams/JsonSerializable/**/*.cs" PackagePath="content/sourceCode/Runtime/JsonSerializable" Pack="True" />
