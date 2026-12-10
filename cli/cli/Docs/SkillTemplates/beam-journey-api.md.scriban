@@ -14,8 +14,8 @@ Client ──HTTP──▶ Gateway /api/journeys ──▶ JourneyService ──
                                                 │
                         submit preflight ───────┴──▶ rail federation CheckMessageRailConfig
                                                 │
-Journey runtime ◀── directory desired state ───┘
-  enrol → walk graph → Send node ──▶ Message Rail runtime ──▶ customer rail microservice
+Journey worker ◀── directory desired state ────┘
+  enrol → walk graph → Send node ──▶ Message Rail worker ───▶ customer rail microservice
      ▲                                                              │
      └── analytics events (opened/clicked/goal) ◀── player / rail ──┘
                     │
