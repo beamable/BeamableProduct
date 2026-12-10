@@ -1294,6 +1294,17 @@ public class LocalStackToolchainTests
 		Assert.That(LogForwarder.SeverityOf("{ \"t\": \"2026\", \"l\": \"Error\", \"m\": \"0 warnings\" }"), Is.EqualTo("ERROR"), "a JSON line's own level");
 		Assert.That(LogForwarder.SeverityOf("  \"l\": \"Information\","), Is.EqualTo("INFO"));
 
+		// A step that logs in a loop: its first lines go, the rest become one WARN line; other steps are untouched.
+		var flood = Enumerable.Range(0, 1200).Select(i => ("c# segmentation runtime", $"ERROR failed {i}")).Append(("scala: auth", "started")).ToList();
+		var capped = LogForwarder.Cap(flood);
+		Assert.That(capped.Count, Is.EqualTo(LogForwarder.MaxLinesPerStep + 2));
+		Assert.That(capped.Take(2).Select(l => l.line), Is.EqualTo(new[] { "ERROR failed 0", "ERROR failed 1" }), "the first lines, in order");
+		Assert.That(capped, Does.Contain(("scala: auth", "started")));
+		var notice = capped.Last();
+		Assert.That((notice.step, LogForwarder.SeverityOf(notice.line)), Is.EqualTo(("c# segmentation runtime", "WARN")));
+		Assert.That(notice.line, Does.Contain("700 more lines"));
+		Assert.That(LogForwarder.Cap(flood.Take(500)).Count, Is.EqualTo(500), "at the limit nothing is added");
+
 		// Against the local backend, the workspace's services send their own telemetry to the same collector.
 		var env = LocalStackRunCommand.WithLocalTelemetry(new Dictionary<string, string> { ["BEAM_OTEL_EXPORTER_OTLP_PROTOCOL"] = "Grpc" });
 		Assert.That((env["BEAM_OTEL_EXPORTER_OTLP_ENDPOINT"], env["BEAM_OTEL_EXPORTER_OTLP_PROTOCOL"]), Is.EqualTo(("http://localhost:4318", "Grpc")), "a value already set wins");

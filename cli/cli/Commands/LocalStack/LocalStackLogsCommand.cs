@@ -217,7 +217,8 @@ public class LocalStackLogsCommand
 /// <summary>
 /// Follows every log file of the stack running here, those of steps a restart starts later too, and sends each line
 /// to an OTLP/HTTP collector as a log record, with the stack, workspace, step and kind as attributes (Loki indexes
-/// them). Lines while the collector is away are dropped; the files still have them.
+/// them). Lines while the collector is away are dropped, and so are a step's lines past <see cref="MaxLinesPerStep"/> in
+/// one pass; the files still have them.
 /// </summary>
 public static class LogForwarder
 {
@@ -228,6 +229,28 @@ public static class LogForwarder
 
 	/// <summary>A JSON line's own level field: the C# hosts' "l", Serilog's "@l", "level", "severity".</summary>
 	private static readonly Regex JsonLevel = new Regex(@"""(?:@?l|level|severity)""\s*:\s*""(\w+)""", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+	/// <summary>How many lines of one step a pass (a second) forwards. A step that logs in a loop writes thousands a
+	/// second, which fills the collector and Loki and takes the machine's memory with them.</summary>
+	public const int MaxLinesPerStep = 500;
+
+	/// <summary>Each step's first <paramref name="maxPerStep"/> lines, in order, then one WARN line per step that had
+	/// more, saying how many were left out.</summary>
+	public static List<(string step, string line)> Cap(IEnumerable<(string step, string line)> lines, int maxPerStep = MaxLinesPerStep)
+	{
+		var kept = new List<(string step, string line)>();
+		var counts = new Dictionary<string, int>();
+		foreach (var entry in lines)
+		{
+			counts.TryGetValue(entry.step, out var count);
+			counts[entry.step] = ++count;
+			if (count <= maxPerStep) kept.Add(entry);
+		}
+
+		foreach (var (step, count) in counts.Where(c => c.Value > maxPerStep))
+			kept.Add((step, $"WARN beam local: {count - maxPerStep} more lines from this step were not forwarded (over {maxPerStep} a second); its log file has them."));
+		return kept;
+	}
 
 	public static async Task Run(string runStatePath, string workspace, string endpoint, CancellationToken token)
 	{
@@ -256,6 +279,7 @@ public static class LogForwarder
 				var lines = new List<(string step, string line)>();
 				foreach (var (step, tailer) in followed.Values)
 					lines.AddRange(tailer.ReadAvailableLines().Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => (step, l)));
+				lines = Cap(lines);
 
 				if (lines.Count > 0)
 				{
