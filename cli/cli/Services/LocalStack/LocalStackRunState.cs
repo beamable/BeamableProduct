@@ -118,7 +118,7 @@ public static class LocalStackLiveness
 	{
 		"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
 		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
-		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
+		"BeamableSegmentationRuntime", "BeamableWorkerRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
 	};
 
 	/// <summary>Tolerance when comparing a live process's start time to the recorded one (clock/rounding slack).</summary>
@@ -746,8 +746,9 @@ public static class LocalStackControl
 
 	/// <summary>
 	/// The build steps that build what <paramref name="step"/> runs: the one named after it (<c>build: c# gateway</c>
-	/// for <c>c# gateway</c>), otherwise the ones of its kind before it (<c>build: scala</c> for a Scala service,
-	/// <c>build: portal deps</c> for the portal, <c>build: microservices</c> for a microservice).
+	/// for <c>c# gateway</c>), otherwise the one whose required output is the binary it runs (the worker's role
+	/// steps share <c>build: c# worker runtime</c>), otherwise the ones of its kind before it (<c>build: scala</c>
+	/// for a Scala service, <c>build: portal deps</c> for the portal, <c>build: microservices</c> for a microservice).
 	/// </summary>
 	public static List<LocalStackStep> BuildsFor(LocalStackStep step, IReadOnlyList<LocalStackStep> steps, Func<LocalStackStep, IEnumerable<string>> tagsOf)
 	{
@@ -755,12 +756,33 @@ public static class LocalStackControl
 		var named = steps.Where(s => s.build && string.Equals(s.name, "build: " + step.name, StringComparison.OrdinalIgnoreCase)).ToList();
 		if (named.Count > 0) return named;
 
+		var binary = BinaryRunBy(step);
+		var producing = binary == null
+			? new List<LocalStackStep>()
+			: steps.Where(s => s.build && string.Equals(s.requiredOutput, binary, StringComparison.Ordinal)).ToList();
+		if (producing.Count > 0) return producing;
+
 		var kinds = tagsOf(step).Where(t => t is "scala" or "portal" or LocalStackStacks.MicroservicesTag).ToList();
 		var index = steps.ToList().IndexOf(step);
 		return steps.Take(index < 0 ? steps.Count : index)
 			.Where(s => s.build && tagsOf(s).Any(t => kinds.Contains(t, StringComparer.OrdinalIgnoreCase))
 			            && !s.name.StartsWith("build: c# ", StringComparison.OrdinalIgnoreCase))
 			.ToList();
+	}
+
+	/// <summary>The path of the binary a step launches from its working directory (<c>./name</c> or <c>name.exe</c>), or
+	/// null when its command is not a file there.</summary>
+	private static string BinaryRunBy(LocalStackStep step)
+	{
+		if (string.IsNullOrEmpty(step.workingDirectory) || string.IsNullOrEmpty(step.command) || step.beam || step.shell)
+		{
+			return null;
+		}
+
+		var command = step.command.StartsWith("./", StringComparison.Ordinal) ? step.command[2..] : step.command;
+		return command.Contains('/') || command.Contains('\\') || command.Contains('$')
+			? null
+			: Path.Combine(step.workingDirectory, command);
 	}
 
 	private static string LabelOf(LocalStackStep step) =>

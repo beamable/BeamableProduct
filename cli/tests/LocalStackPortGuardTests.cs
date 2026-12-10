@@ -203,12 +203,12 @@ public class LocalStackPortGuardTests
 		LocalStackStep Step(string name) => config.steps.First(s => s.name == name);
 
 		Assert.That(Step("c# gateway").port, Is.EqualTo(5000));
-		Assert.That(Step("c# message rail runtime").port, Is.EqualTo(5030));
-		// 5045: 5040 is held exclusively by Windows' Connected Devices Platform service, and 5050/5031 are
-		// already claimed by BeamableAPI's own launchSettings (BeamableScheduler.Loader/.Dispatcher use 5050).
-		Assert.That(Step("c# journey runtime").port, Is.EqualTo(5045));
-		// 5055 rather than the 5050 its own launchSettings declares, for that same BeamableScheduler clash.
-		Assert.That(Step("c# segmentation runtime").port, Is.EqualTo(5055));
+		// The worker's roles take the ports of the three runtimes it replaced. 5045: 5040 is held exclusively by
+		// Windows' Connected Devices Platform service, and 5050/5031 are already claimed by BeamableAPI's own
+		// launchSettings (BeamableScheduler.Loader/.Dispatcher use 5050).
+		Assert.That(Step("c# worker director").port, Is.EqualTo(5045));
+		Assert.That(Step("c# worker consumer").port, Is.EqualTo(5030));
+		Assert.That(Step("c# worker federation").port, Is.EqualTo(5055));
 		Assert.That(Step("c# bundle runtime").port, Is.EqualTo(5060));
 		Assert.That(Step("portal frontend").port, Is.EqualTo(4950));
 		Assert.That(Step("scala: gateway").port, Is.EqualTo(9002),
