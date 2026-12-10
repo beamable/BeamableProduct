@@ -2015,7 +2015,7 @@ export interface BeamPaginationProps extends DetailedHTMLProps<HTMLAttributes<HT
   /** Total number of items across all pages. @default 0 */
   total?: number;
   /**
-   * Optional comma-separated list of page-size choices, e.g. "10,25,50,100". When set, a `<select>` dropdown is rendered to the left of the info text.
+   * Optional comma-separated list of page-size choices, e.g. "10,25,50,100". When set, a `<select>` dropdown is rendered to the left of the info text.
    * @default ''
    */
   'page-size-options'?: string;
@@ -2161,12 +2161,12 @@ export interface BeamKpiCardProps extends DetailedHTMLProps<HTMLAttributes<HTMLE
   /** Delta indicator string, e.g. "+12%" or "-5.2%". Omit to hide. @default '' */
   change?: string;
   /**
-   * Coloring for the change text. `positive` → success green, `negative` → error red, `neutral` → muted gray. Defaults to `neutral`.
+   * Coloring for the change text. `positive` → success green, `negative` → error red, `neutral` → muted gray. Defaults to `neutral`.
    * @default 'neutral'
    */
   tone?: 'positive' | 'negative' | 'neutral';
   /**
-   * Shortcut for the `icon` slot — set this to a Font Awesome name (e.g. `"bolt"`, `"file-lines"`) and the card renders a softly-tinted `<beam-icon>` for you. Slotted content always wins.
+   * Shortcut for the `icon` slot — set this to a Font Awesome name (e.g. `"bolt"`, `"file-lines"`) and the card renders a softly-tinted `<beam-icon>` for you. Slotted content always wins.
    * @default ''
    */
   icon?: string;
@@ -2357,7 +2357,7 @@ BeamTagInput.displayName = 'BeamTagInput';
  */
 export interface BeamDatePickerProps extends DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> {
   /**
-   * The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is set. Empty string means nothing selected. Same format as a native `datetime-local` / `date` input, so this is a drop-in replacement for one.
+   * The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is set. Empty string means nothing selected. Same format as a native `datetime-local` / `date` input, so this is a drop-in replacement for one.
    * @default ''
    */
   value?: string;
