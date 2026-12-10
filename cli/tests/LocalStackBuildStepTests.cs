@@ -350,6 +350,7 @@ public class LocalStackBuildStepTests
 			("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
 			("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 			("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
+			("build: c# dataset runtime", "c# dataset runtime", "BeamableDatasetRuntime"),
 		})
 		{
 			var build = Step(config, buildName);
@@ -366,14 +367,14 @@ public class LocalStackBuildStepTests
 			Assert.That(IndexOf(config, buildName), Is.LessThan(IndexOf(config, runName)));
 		}
 
-		// Six .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
+		// Seven .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
 		// ASPNETCORE_URLS default, so it has no entry — stand in a sentinel to keep the comparison honest.
 		// This is the assertion that catches a future port collision, which otherwise surfaces as whichever
 		// host started second silently failing to bind.
 		var ports = new[]
 		{
 			"c# gateway", "c# message rail runtime", "c# journey runtime", "c# segmentation runtime",
-			"c# analytics loader", "c# bundle runtime"
+			"c# analytics loader", "c# bundle runtime", "c# dataset runtime"
 		}
 			.Select(n => Step(config, n))
 			.Select(s => s.environment.TryGetValue("ASPNETCORE_URLS", out var url) ? url : "gateway-default")
@@ -385,7 +386,7 @@ public class LocalStackBuildStepTests
 			Is.LessThan(IndexOf(config, "c# journey runtime")));
 	}
 
-	/// <summary>The six .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
+	/// <summary>The seven .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
 	private static readonly (string build, string run, string project)[] DotnetHosts =
 	{
 		("build: c# gateway", "c# gateway", "BeamableGateway"),
@@ -394,6 +395,7 @@ public class LocalStackBuildStepTests
 		("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
 		("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 		("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
+		("build: c# dataset runtime", "c# dataset runtime", "BeamableDatasetRuntime"),
 	};
 
 	/// <summary>
