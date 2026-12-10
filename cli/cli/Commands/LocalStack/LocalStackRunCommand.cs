@@ -976,6 +976,9 @@ public class LocalStackRunCommand
 				host = config.host, portalUrl = config.portalUrl,
 				logsDir = logsDir, ephemeralLogs = !args.saveLogs,
 				remoteMsHost = _remoteMs?.GatewayHost,
+				remoteMsRoleArn = _remoteMs?.RoleArn,
+				remoteMsRegion = _remoteMs?.Region,
+				remoteMsTarget = _remoteMs != null ? _targetName : null,
 				steps = aliveByName.Values.ToList()
 			};
 			LocalStackRunStateIO.Save(runStatePath, runState);
@@ -986,6 +989,9 @@ public class LocalStackRunCommand
 		PruneStaleTempLogs(path, logsDir, aliveByName.Values.Select(e => Path.GetDirectoryName(e.stdoutLog)));
 
 		var launched = new List<Launched>();
+		// Attached, Ctrl+C waits for TearDown to delete the stack's Fargate services instead of exiting a quarter
+		// second later.
+		using var exitHold = _remoteMs != null && !args.runDetached ? args.Lifecycle.HoldExit() : null;
 		using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(args.Lifecycle.CancellationToken, args.cancel);
 		var token = cancelled.Token;
 		// A remote target is already logged into; only the local realm is ensured once the backend is up.
@@ -3885,6 +3891,15 @@ public class LocalStackRunCommand
 
 		if (_localWebPackages)
 			WebPackagesService.RemoveOverlay(_workspaceRoot);
+
+		// With the tunnel down, the services deployed from this stack can't reach it.
+		if (_remoteMs != null && snapshot.Any(l => string.Equals(l.Step.name, RemoteMicroservices.TunnelStepName, StringComparison.OrdinalIgnoreCase)))
+		{
+			// A bring-up that failed or was cancelled before the realm login still has the last run's saved login.
+			var cid = _targetLogin?.cid ?? LocalStackTargets.Load(_workspaceRoot, _targetName)?.cid;
+			Log.Information("Ctrl+C again skips deleting this stack's remote microservices; the shared reaper deletes them later.");
+			RemoteMicroservices.DeleteServices(_remoteMs.RoleArn, _remoteMs.Region, cid);
+		}
 	}
 
 	private static void KillPid(int pid)

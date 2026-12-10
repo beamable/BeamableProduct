@@ -28,6 +28,17 @@ public class LocalStackRunState
 	/// it. Kept while any of the steps it changes runs, so a later run can't mix modes or names with them.</summary>
 	public string remoteMsHost;
 
+	/// <summary>With <c>:remote-ms</c>, what <c>stop</c> needs to delete the services this stack deployed
+	/// (<see cref="RemoteMicroservices.DeleteServices"/>): the tunnel role, the region, and the target whose saved login
+	/// names the CID.</summary>
+	public string remoteMsRoleArn;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsRegion;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsTarget;
+
 	/// <summary>The steps that run on another port than their settings say (theirs was taken), by name: a later run
 	/// that carries them over points what it launches at them again (see <c>LocalStackPorts</c>).</summary>
 	public Dictionary<string, int> ports;
@@ -644,9 +655,11 @@ public static class LocalStackControl
 	public static string DirFor(string runStatePath) =>
 		Path.Combine(Path.GetDirectoryName(runStatePath) ?? ".", DirName);
 
-	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time.</summary>
+	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time, or when
+	/// <paramref name="answererAlive"/> says the run that would answer has exited (it can be tearing down after
+	/// acknowledging a stop, and then never answers).</summary>
 	public static async Task<LocalStackControlResponse> Ask(string runStatePath, LocalStackControlRequest request, TimeSpan timeout,
-		CancellationToken token)
+		CancellationToken token, Func<bool> answererAlive = null)
 	{
 		var dir = DirFor(runStatePath);
 		Directory.CreateDirectory(dir);
@@ -662,6 +675,8 @@ public static class LocalStackControl
 			while (DateTime.UtcNow < deadline)
 			{
 				token.ThrowIfCancellationRequested();
+				// Checked first, so an answer written just before the run exited still counts.
+				var gone = answererAlive != null && !answererAlive();
 				if (File.Exists(responseFile))
 				{
 					try
@@ -672,6 +687,11 @@ public static class LocalStackControl
 					{
 						// Still being written.
 					}
+				}
+
+				if (gone)
+				{
+					return null;
 				}
 
 				await Task.Delay(250, token);
