@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading a list that holds a `null` through `JsonSerializable` no longer throws.
 - `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
 
+## [7.4.1]
+
+### Fixed
+
+- `ContentManifestEvent` now exists only in `Beamable.Tooling.Common`, so code that names it (e.g. `Subscribe<ContentManifestEvent>(...)`) builds again instead of failing with CS0433.
+
 ## [7.4.0]
 
 ### Added
