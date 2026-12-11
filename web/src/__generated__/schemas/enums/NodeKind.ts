@@ -8,5 +8,7 @@ export enum NodeKind {
   Segment = "Segment",
   Schedule = "Schedule",
   Send = "Send",
-  AnalyticsGate = "AnalyticsGate"
+  AnalyticsGate = "AnalyticsGate",
+  Message = "Message",
+  Offer = "Offer"
 }

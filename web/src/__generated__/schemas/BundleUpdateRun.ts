@@ -9,6 +9,7 @@ import type { UpdateTrigger } from './enums/UpdateTrigger';
 
 export type BundleUpdateRun = { 
   attempts?: number; 
+  brakes?: number; 
   bundle?: string; 
   createdAt?: Date; 
   failures?: number; 

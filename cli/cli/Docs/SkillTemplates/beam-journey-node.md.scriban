@@ -41,9 +41,9 @@ Journey Node Editor (zone extension, owner of the `journey-node` site, presentat
 
 ## Business Goals Constraints
 
-- Operators author journeys as a graph. Each Journey System node kind — `Entry`, `Segment`, `Schedule`, `AnalyticsGate`, `Send` — is edited through one node type extension.
+- Operators author journeys as a graph. Each Journey System node kind — `Entry`, `Segment`, `Schedule`, `AnalyticsGate`, `Message`, `Offer`, `Send` — is edited through one node type extension.
 - A team changes how a kind is edited (its Inspector, its defaults, what the node shows) by shipping a node type with a higher `priority`. The editor needs no change.
-- Behavior belongs to the Journey System. A node type authors one of the five kinds and can only declare outcomes the runtime produces for it.
+- Behavior belongs to the Journey System. A node type authors one of the seven kinds and can only declare outcomes the runtime produces for it.
 - One type per kind is active. A stored node records no type: the active type for its kind reads it.
 
 ## Performance Constraints
@@ -57,7 +57,7 @@ Journey Node Editor (zone extension, owner of the `journey-node` site, presentat
 | `activate()` | once per kind (the active type), nothing mounted | editor |
 | Inspector instances | one: the selected node's | editor |
 | Nodes / edges per journey | 500 / 2 000 | Journey System |
-| Goals / offers / offer groups per Send | 32 / 48 / 48 | Journey System |
+| Goals / offers / offer groups per Message, Offer or Send | 32 / 48 / 48 | Journey System |
 | `customProperties` per node | 64 entries; key ≤ 256 chars; value ≤ 65 536 chars | Journey System |
 
 ## Usage Guide
@@ -157,7 +157,7 @@ An override is the built-in type's mount for the same `kind` with a `priority` a
 
 | `static` field | Type | Rule |
 |---|---|---|
-| `kind` | `"Entry"` \| `"Segment"` \| `"Schedule"` \| `"Send"` \| `"AnalyticsGate"` | Required |
+| `kind` | `"Entry"` \| `"Segment"` \| `"Schedule"` \| `"Message"` \| `"Offer"` \| `"Send"` \| `"AnalyticsGate"` | Required |
 | `title` | string, non-empty | Required. Shown in the Add node menu and on the node |
 | `icon` | string | Required. Icon name, as in `navIcon` |
 | `hasInput` | boolean | Required. `false` only for `Entry` |
@@ -212,7 +212,7 @@ import { useSite } from '@beamable/portal-toolkit/react'
 
 export const JOURNEY_NODE_SITE = 'journey-node'
 
-export type NodeKind = 'Entry' | 'Segment' | 'Schedule' | 'Send' | 'AnalyticsGate'
+export type NodeKind = 'Entry' | 'Segment' | 'Schedule' | 'Message' | 'Offer' | 'Send' | 'AnalyticsGate'
 export type OutcomeTiming = 'Immediate' | 'Delayed'
 
 export interface NodeOutput { key: string; label: string; timing: OutcomeTiming }
@@ -512,28 +512,39 @@ describe('Schedule', () => {
 | `outcomes` | `[{ key: "Met", timing: "Delayed" }]`, plus `{ key: "NotMet", timing: "Delayed" }` only when `maxWaitMs` is set |
 | `pids` | `observePid` and every leaf `observePid` |
 
-### Wire reference: Send
+### Wire reference: Message, Offer, Send
+
+The three kinds that reach a player share one shape: a Message is a Send's message part with no offers, an Offer its offers part with no message. A Send needs at least one offer (`OutreachOffersRequired`); a message alone is a Message node. The built-in Message, Offer and Send types each live in their own bundle (`journey-node-message`, `journey-node-offer`, `journey-node-send`) and declare which parts and outputs they have; what they share (the config, goals and wire mapping, and the Inspector) is in the `journey-node` library (`outreachFields.ts`, `OutreachInspector`).
+
+| Kind | `body` |
+|---|---|
+| Message | `{ kind: "Message", message: { railFederationId, targetPid, message, goals, maxWaitMs, deliveryMaxWaitMs? }, customProperties }` |
+| Offer | `{ kind: "Offer", offer: { targetPid, journeyOffers, journeyOfferGroups, offerDelivery?, offerMaxGrantWaitMs?, goals, maxWaitMs }, customProperties }` — no `portalRailBeamId` in `customProperties` |
 
 | | |
 |---|---|
 | `body` | `{ kind: "Send", send: { railFederationId, targetPid, message, journeyOffers, journeyOfferGroups, goals, maxWaitMs, offerDelivery?, offerMaxGrantWaitMs?, deliveryMaxWaitMs? }, customProperties }` |
 | `message` | `` `${journeyId}:${railFederationId}` `` |
 | `targetPid` | Required: the realm the message goes to and offers are granted in |
-| `goals` | `[{ label, predicate, observePid, timerMs: null }]` — labels unique per node, no `.`, no leading `$`; events not `beam_*` |
+| `goals` | `[{ label, predicate, observePid, timerMs: null }]` — labels unique per node, no `.`, no leading `$`; events not `beam_*`, except `beam_offer_redeemed` |
 | `maxWaitMs` | The conversion window, > 0 and ≥ every leaf `withinMs`. The built-in Send writes the larger of 604 800 000 and the longest leaf window |
-| `journeyOffers` | `[{ entryId, offerId, federationId, label, invalidatesEntryIds \| null, condition?, extraData \| null, durationMs \| null, required }]`; `[]` with none |
+| `journeyOffers` | `[{ entryId, offerId, federationId, label, invalidatesEntryIds \| null, condition?, extraData \| null, durationMs \| null, required }]`; at least one on a Send or Offer |
 | `journeyOfferGroups` | `[{ id, label \| null, memberEntryIds, mode: "All" \| "Exclusive" }]` or `null` |
 | `offerDelivery`, `offerMaxGrantWaitMs` | Only when the node has offers. `"AllOrNothing"` \| `"AtLeastOne"` \| `"BestEffort"` |
 | `customProperties` | The rail's `extraData` keys (none starting with `portal`), then `portalRailBeamId`, `portalLane`, `portalLaneName`, `portalGoalNames` (JSON goal id → name, only when a goal is renamed), then any other stored `portal*` key — in this order. The rail reads the whole map |
 | `pids` | `targetPid` and every goal `observePid` |
 
+A node with offers gets a **Claimed** goal when its first offer is added (a removed one stays removed): `{ label: "claimed@{targetPid}", predicate: { kind: "EventOccurred", event: "beam_offer_redeemed", properties: [{ propertyName: "originId", setOp: "IsOneOf", values: [journeyId] }, { propertyName: "originNode", setOp: "IsOneOf", values: [nodeId] }] }, observePid: targetPid, timerMs: null }`. A Claimed goal on a node with no offers is a compile error.
+
 | Outcome | Timing | Declared |
 |---|---|---|
 | `NoGoal` — no goal met when the window closes | `Delayed` | Always |
+| (none) — a goal met whose `beam_met_{label}` has no edge: counted, then the player takes the stage or `Granted` edge it reached, else leaves the lane; never `NoGoal` | `Delayed` | — |
 | `beam_met_{goal label}` — a goal met; the player moves at once | `Immediate` | Only when connected |
-| `Sent`, `Delivered`, `Opened`, `Clicked` — the deepest stage reached when the window closes | `Delayed` | Only when connected |
-| `NotSent` — the rail never acknowledged the send | `Delayed` | Only when connected |
+| `Sent`, `Delivered`, `Opened`, `Clicked` — the deepest stage reached when the window closes (Message, Send) | `Delayed` | Only when connected |
+| `Granted` — the offers were granted and no goal met when the window closes (Offer) | `Delayed` | Only when connected |
+| `NotSent` — the rail never acknowledged the send (Message, Send) | `Delayed` | Only when connected |
 | `Skipped` — no player in `targetPid` | `Immediate` | Only when connected |
-| `OffersNotGranted` — offers failed under `offerDelivery` | `Immediate` | Only when connected |
+| `OffersNotGranted` — offers failed under `offerDelivery` (Offer, Send) | `Immediate` | Only when connected |
 
-A Send Inspector that keeps the message and offer pickers renders the `message-rail` and `journey-offer` sites, so the extension declares them in `beamable.sites` with the Journeys extension's declarations, passes `{ laneId: nodeId, laneName, realmPid: targetPid, draft }` as their input, and applies their `draftChanged` events to the node's config.
+A Message, Offer or Send Inspector that keeps the message and offer pickers renders the `message-rail` and `journey-offer` sites, so the extension declares them in `beamable.sites` with the Journeys extension's declarations, passes `{ laneId: nodeId, laneName, realmPid: targetPid, draft }` as their input, and applies their `draftChanged` events to the node's config.

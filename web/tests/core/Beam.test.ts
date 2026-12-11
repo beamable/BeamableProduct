@@ -231,6 +231,16 @@ describe('Beam', () => {
       expect(seen).toEqual([change]);
     });
 
+    it('delivers offers.refresh to its handler', async () => {
+      const { beam, ws } = await initBeam();
+      const seen: unknown[] = [];
+      beam.on('offers.refresh', (data) => seen.push(data));
+
+      ws.emit('offers.refresh', {});
+
+      expect(seen).toEqual([{}]);
+    });
+
     it('does not refresh a service for a notification context', async () => {
       const { beam, ws } = await initBeam();
       const refresh = vi.spyOn(ContentService.prototype, 'refresh');

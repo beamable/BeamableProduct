@@ -4,10 +4,13 @@
  */
 
 import type { InstallationSiteState } from './enums/InstallationSiteState';
+import type { SiteFailureKind } from './enums/SiteFailureKind';
 
 export type InstallationSite = { 
   at?: Date; 
   error?: string | null; 
+  failure?: SiteFailureKind; 
   manifestId?: string | null; 
+  savedManifestId?: string | null; 
   state?: InstallationSiteState; 
 };
