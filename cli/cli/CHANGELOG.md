@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
 
+## [7.4.1]
+
+### Fixed
+
+- `ContentManifestEvent` now exists only in `Beamable.Tooling.Common`, so code that names it (e.g. `Subscribe<ContentManifestEvent>(...)`) builds again instead of failing with CS0433.
+
 ## [7.4.0]
 
 ### Added

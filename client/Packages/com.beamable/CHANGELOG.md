@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
+- The Content window no longer reports "Publishing paused" after a publish succeeds.
+
+## [6.3.1]
+
+### Changed
+
+- Update CLI to 7.4.1
 
 ## [6.3.0]
 
@@ -42,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Update CLI to 7.4.0
 - Local Mode defaults to off and is saved per developer and project. Shared configuration values are ignored.
 - Review incoming changes and conflicts before leaving Local Mode. A new realm revision that needs review keeps Local Mode on. After exit, later publications sync normally and unrelated edits stay local.
 - Local Mode pauses auto-sync while History tracks realm publications. Resolve validation errors, conflicts, and incoming changes before publishing.
