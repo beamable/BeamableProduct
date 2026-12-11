@@ -396,6 +396,10 @@ namespace Beamable.Editor.UI.ContentWindow
 			{
 				ResetHistorySelection();
 			}
+			if (previousWindowStatus == ContentWindowStatus.Publish)
+			{
+				_publishInFlight = false;
+			}
 			if (_windowStatus == ContentWindowStatus.History)
 			{
 				ResetHistorySelection();
