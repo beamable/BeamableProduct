@@ -70,6 +70,30 @@ describe('BeamRequester', () => {
     );
   });
 
+  it('keeps a JSON.rawJSON integer past 2^53 exact in an object body', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValue({ status: 200, headers: {}, body: '' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+
+    const id = (JSON as any).rawJSON('1234567890123456789');
+    await requester.request({ url: '/test', body: { id } });
+
+    expect((inner.request as any).mock.calls[0][0].body).toBe(
+      '{"id":1234567890123456789}',
+    );
+  });
+
   it('parses and re-serializes JSON string body', async () => {
     const inner = {
       request: vi
@@ -213,6 +237,42 @@ describe('BeamRequester', () => {
       expect.objectContaining({ accessToken: 'at', refreshToken: 'nrt' }),
     );
     expect(res.body).toBe('ok');
+  });
+
+  it('shares one token refresh between concurrent 401s', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValue({ status: 200, headers: {}, body: '"ok"' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    (tokenStorage.getTokenData as any).mockResolvedValue({
+      accessToken: 'test_token',
+      refreshToken: 'rt',
+      expiresIn: null,
+    });
+    vi.spyOn(apis, 'authPostTokenBasic').mockResolvedValue({
+      status: 200,
+      headers: {},
+      body: { access_token: 'at', refresh_token: 'nrt' },
+    } as any);
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+    const [a, b] = await Promise.all([
+      requester.request<unknown, unknown>({ url: '/a' }),
+      requester.request<unknown, unknown>({ url: '/b' }),
+    ]);
+    expect(apis.authPostTokenBasic).toHaveBeenCalledTimes(1);
+    expect(inner.request).toHaveBeenCalledTimes(4);
+    expect([a.body, b.body]).toEqual(['ok', 'ok']);
   });
 
   it('throws NoRefreshTokenError if no refresh token is available', async () => {

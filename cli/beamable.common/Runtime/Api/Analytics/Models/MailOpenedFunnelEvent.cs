@@ -27,23 +27,27 @@ namespace Beamable.Api.Analytics
 		/// </summary>
 		public const string OpenedStage = "beam_opened";
 
-		public MailOpenedFunnelEvent(string outreachId, string trackId, long mailId)
-			: base(MailCategory, OpenedStage, BuildParams(outreachId, trackId, mailId))
+		public MailOpenedFunnelEvent(string outreachId, string trackId, string federationId, long gamerTag,
+			string cidPid, long mailId)
+			: base(MailCategory, OpenedStage, BuildParams(outreachId, trackId, federationId, gamerTag, cidPid, mailId))
 		{
 		}
 
-		private static Dictionary<string, object> BuildParams(string outreachId, string trackId, long mailId)
+		private static Dictionary<string, object> BuildParams(string outreachId, string trackId,
+			string federationId, long gamerTag, string cidPid, long mailId)
 		{
-			// outreachId is the only key the platform matches on; the journey and node come off the row
-			// it matched. trackId is no longer read by the journey path, so it rides along for BI only.
-			var p = new Dictionary<string, object>
+			// The built-in beam_opened schema requires every one of these. The fallbacks are its own
+			// rule for trackId, and the in-game rail's id for mail stamped before the rail sent its own.
+			return new Dictionary<string, object>
 			{
 				{ "outreachId", outreachId },
+				{ "trackId", string.IsNullOrEmpty(trackId) ? outreachId : trackId },
+				{ "federationId", string.IsNullOrEmpty(federationId) ? "ingame" : federationId },
+				{ "gamerTag", gamerTag },
+				{ "cidPid", cidPid },
 				{ "funnelType", "ingame" },
 				{ "mailId", mailId.ToString() }
 			};
-			if (!string.IsNullOrEmpty(trackId)) p["trackId"] = trackId;
-			return p;
 		}
 	}
 }

@@ -1061,6 +1061,10 @@ public class LocalStackRunCommand
 		// rather than duplicating it). Returned as a local function so readiness can relaunch on early exit.
 		Launched LaunchAndRegister(LocalStackStep step)
 		{
+			LocalStackBuildRecord last = null;
+			if (step.build && _builds != null)
+				lock (_launchedLock) _builds.steps.TryGetValue(step.name, out last);
+			if (last?.interrupted == true) LocalStackBuilds.ClearInterruptedOutput(step, config);
 			var l = StartStep(step, config, beamExe, beamLeading, beamWorkspaceFallback, logsDir, attached, args.saveLogs, job);
 			lock (_launchedLock)
 			{
@@ -3484,6 +3488,17 @@ public class LocalStackRunCommand
 			// Stopped, so it doesn't run on unwatched: the extension repoint once kept reinstalling packages for ten
 			// more minutes after the stack said it was up, while the services that need them had already started.
 			KillLaunched(l);
+			if (step.build && _builds != null)
+			{
+				try
+				{
+					lock (_launchedLock) LocalStackBuilds.RecordInterrupted(step, _builds, _buildsPath);
+				}
+				catch (Exception e)
+				{
+					Log.Debug($"[{step.name}] could not record the interrupted build: {e.Message}");
+				}
+			}
 			Fail(step, $"didn't finish in {seconds}s", $"did not complete within {seconds}s, so it was stopped", baseProgress, l);
 			return;
 		}

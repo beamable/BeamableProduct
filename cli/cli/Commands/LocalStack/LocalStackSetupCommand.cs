@@ -582,6 +582,14 @@ public class LocalStackSetupCommand
 			config.logRetentionDays = existing.logRetentionDays;
 			config.dockerWatchdogSeconds = existing.dockerWatchdogSeconds;
 			LocalStackCustomSteps.Keep(existing, config);
+
+			// Hand edits to generated steps (JVM flags, pool sizes) don't survive a rebuild, so keep a copy and name them.
+			var replaced = LocalStackCustomSteps.Replaced(existing, config);
+			if (replaced.Count > 0 && File.Exists(path))
+			{
+				File.Copy(path, path + ".bak", overwrite: true);
+				Log.Warning($"Recreating replaced the arguments or environment of {string.Join(", ", replaced)}; the previous settings are in {path}.bak.");
+			}
 		}
 
 		LocalStackConfigIO.Save(path, config);
@@ -1231,6 +1239,17 @@ public static class LocalStackCustomSteps
 			recreated.steps.Insert(before >= 0 ? before + 1 : recreated.steps.Count, steps[i]);
 		}
 	}
+
+	/// <summary>Names of the steps in both catalogues whose arguments or environment the recreated one changed.</summary>
+	public static List<string> Replaced(LocalStackConfig previous, LocalStackConfig recreated) =>
+		recreated.steps
+			.Select(s => (now: s, was: previous?.steps?.FirstOrDefault(p => string.Equals(p.name, s.name, StringComparison.OrdinalIgnoreCase))))
+			.Where(x => x.was != null && x.was.custom != true &&
+			            ((x.was.arguments ?? "") != (x.now.arguments ?? "") ||
+			             !(x.was.environment ?? new Dictionary<string, string>()).OrderBy(e => e.Key)
+				             .SequenceEqual((x.now.environment ?? new Dictionary<string, string>()).OrderBy(e => e.Key))))
+			.Select(x => x.now.name)
+			.ToList();
 
 	public static List<LocalStackCatalogueEntry> Catalogue(LocalStackConfig config) =>
 		config.steps.Select(s => new LocalStackCatalogueEntry

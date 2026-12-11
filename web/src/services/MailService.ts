@@ -40,6 +40,7 @@ export interface MailUpdateParams {
 /** Wire keys a journey message rail stamps onto a mail's metadata. */
 const OUTREACH_KEY = 'beam_outreach';
 const TRACK_ID_KEY = 'trackId';
+const FEDERATION_KEY = 'beam_federation';
 
 /** How many attributed mails to remember. Bounds a long session that pages through a big mailbox. */
 const MAX_REMEMBERED = 256;
@@ -67,7 +68,10 @@ export class MailService extends ApiService {
    * Attribution for mail this session has seen, keyed by message id, so a state change can be
    * reported without the caller handing the message back.
    */
-  private readonly attributed = new Map<string, { outreachId: string; trackId?: string }>();
+  private readonly attributed = new Map<
+    string,
+    { outreachId: string; trackId?: string; federationId?: string }
+  >();
 
   constructor(props: ApiServiceProps) {
     super(props);
@@ -169,6 +173,7 @@ export class MailService extends ApiService {
       const metadata = (message as Message & { metadata?: Record<string, string> }).metadata;
       const outreachId = metadata?.[OUTREACH_KEY];
       const trackId = metadata?.[TRACK_ID_KEY];
+      const federationId = metadata?.[FEDERATION_KEY];
 
       // outreachId is the only key the platform matches on. trackId is no longer read by the journey
       // path — the coordinates come off the row the outreachId matched — so it is carried for BI when
@@ -182,7 +187,11 @@ export class MailService extends ApiService {
         if (!oldest.done) this.attributed.delete(oldest.value);
       }
 
-      this.attributed.set(String(message.id), trackId ? { outreachId, trackId } : { outreachId });
+      this.attributed.set(String(message.id), {
+        outreachId,
+        trackId,
+        federationId,
+      });
     }
   }
 
@@ -199,6 +208,14 @@ export class MailService extends ApiService {
     const analytics = this.analytics();
     if (!analytics) return;
 
+    // Gamer tags pass 2^53, so a JS number would round them; JSON.rawJSON writes the exact digits.
+    // Engines without it send the string: exact, but flagged by the schema's integer type.
+    const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
+    const gamerTag =
+      rawJSON && /^\d+$/.test(this.accountId)
+        ? rawJSON(this.accountId)
+        : this.accountId;
+
     for (const id of ids) {
       const key = String(id);
       const attribution = this.attributed.get(key);
@@ -212,7 +229,11 @@ export class MailService extends ApiService {
         name: FunnelStage.Opened,
         params: {
           outreachId: attribution.outreachId,
-          ...(attribution.trackId ? { trackId: attribution.trackId } : {}),
+          // The schema's own fallback for trackId; 'ingame' for mail stamped before the rail sent its id.
+          trackId: attribution.trackId || attribution.outreachId,
+          federationId: attribution.federationId || 'ingame',
+          gamerTag,
+          cidPid: `${this.beam.cid}.${this.beam.pid}`,
           funnelType: 'ingame',
           mailId: key,
         },

@@ -211,6 +211,8 @@ public struct JourneyIntentData: Codable, Equatable {
     /// The send's coordinates, carried on the push as `trackId`
     /// ("journey:{journey}:{version}:{node}").
     public var trackId: String?
+    /// The rail that delivered the push; nil on pushes sent before the rail stamped it.
+    public var federationId: String?
     public var offers: [NotificationOffer]?
     public var journeyData: [String: JSONValue]?
 
@@ -222,6 +224,7 @@ public struct JourneyIntentData: Codable, Equatable {
                 deeplink: String? = nil,
                 outreachId: String? = nil,
                 trackId: String? = nil,
+                federationId: String? = nil,
                 offers: [NotificationOffer]? = nil,
                 journeyData: [String: JSONValue]? = nil) {
         self.journeyId = journeyId
@@ -232,6 +235,7 @@ public struct JourneyIntentData: Codable, Equatable {
         self.deeplink = deeplink
         self.outreachId = outreachId
         self.trackId = trackId
+        self.federationId = federationId
         self.offers = offers
         self.journeyData = journeyData
     }
@@ -281,6 +285,7 @@ public extension Dictionary where Key == String, Value == JSONValue {
         // field name, so both are accepted (mirrors Android's KEY_OUTREACH_ID/_ALT).
         intent.outreachId = self["beam_outreach"]?.stringValue ?? self["outreachId"]?.stringValue
         intent.trackId = self["trackId"]?.stringValue
+        intent.federationId = self["federationId"]?.stringValue
 
         if let offers = self["offers"] {
             intent.offers = JSONValue.bmnDecodeStringified([NotificationOffer].self, from: offers)
@@ -394,6 +399,7 @@ public struct NotificationData: Codable, Equatable {
                            accountId: accountId, cidPid: cidPid,
                            deeplink: deepLink ?? userInfo.bmnDeepLink,
                            outreachId: outreachId, trackId: trackId,
+                           federationId: userInfo["federationId"]?.stringValue,
                            offers: offers, journeyData: journeyData)
     }
 }
@@ -576,8 +582,8 @@ public struct AuthConfig: Codable, Equatable {
 /// assembled by `BeamableAnalytics` when POSTing; this struct is what we persist for replay
 /// when a closed-app POST can't finish in the NSE budget (fallback).
 public struct FunnelEvent: Codable, Equatable {
-    /// The stage LABEL (`FunnelType.label`: Sent | Received | Opened | Clicked), emitted as the
-    /// `funnelType` param. The event name on the wire is `eventName`, never this.
+    /// The stage LABEL (`FunnelType.label`: Sent | Received | Opened | Clicked), reported on
+    /// `FunnelResult`. The event name on the wire is `eventName`, never this.
     public var funnelType: String
     public var journeyId: String
     public var nodeId: String
@@ -590,6 +596,7 @@ public struct FunnelEvent: Codable, Equatable {
     /// the funnel wasn't triggered by a journey push.
     public var outreachId: String?
     public var trackId: String?
+    public var federationId: String?
     /// The offer(s) this event concerns (omitted when none). Stage events (Sent/Received/Opened)
     /// carry every offer the push held; Clicked carries only the concerned offer. Emitted
     /// as a single `offerData` JSON-array column so any offer shape survives intact.
@@ -609,6 +616,7 @@ public struct FunnelEvent: Codable, Equatable {
                 deeplink: String? = nil,
                 outreachId: String? = nil,
                 trackId: String? = nil,
+                federationId: String? = nil,
                 offers: [NotificationOffer]? = nil,
                 journeyData: [String: JSONValue]? = nil,
                 timestamp: Double = Date().timeIntervalSince1970) {
@@ -621,6 +629,7 @@ public struct FunnelEvent: Codable, Equatable {
         self.deeplink = deeplink
         self.outreachId = outreachId
         self.trackId = trackId
+        self.federationId = federationId
         self.offers = offers
         self.journeyData = journeyData
         self.timestamp = timestamp
@@ -678,9 +687,8 @@ public enum FunnelType: String, CaseIterable {
     case opened = "beam_opened"
     case clicked = "beam_clicked"
 
-    /// The human-readable stage label carried in the `funnelType` PARAM and in `FunnelResult`. Kept
-    /// at its pre-`beam_` spelling on purpose: the Portal renders it as the analytics detail
-    /// table's "Step" column, and engine wrappers surface it on `funnelResult`.
+    /// The human-readable stage label carried in `FunnelResult`. Kept at its pre-`beam_` spelling
+    /// on purpose: engine wrappers surface it on `funnelResult`.
     public var label: String {
         switch self {
         case .sent: return "Sent"

@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace cli.Services.PortalExtension;
 
@@ -249,6 +250,11 @@ public class PortalExtensionObserver
 	{
 		using var childActivity = _rootActivity.CreateChild("Install Dependencies");
 
+		// Vite resolves a file:-linked library's own imports (e.g. portal-ui's antlr4) from the library's folder,
+		// and npm never installs a linked package's deps, so each library needs its own node_modules (as CI does).
+		foreach (var libDir in LinkedLibraryDirs(AppFilesPath))
+			InstallLibraryDeps(libDir);
+
 		StartProcessResult result = StartProcessUtil.Run("npm", "install", useShell: true, workingDirectoryPath: AppFilesPath).WaitForResult();
 		if (result.exit != 0)
 		{
@@ -264,6 +270,70 @@ public class PortalExtensionObserver
 
 		childActivity.SetTag(TelemetryAttributes.PortalExtensionName(_metaData.Name));
 		// Don't need to track for Duration for install as Activity already does it
+	}
+
+	/// <summary>The folders of the portal extension libraries <paramref name="packageDir"/> links with <c>file:</c>, transitively.</summary>
+	public static List<string> LinkedLibraryDirs(string packageDir)
+	{
+		var found = new List<string>();
+		var pending = new Stack<string>();
+		pending.Push(packageDir);
+		while (pending.Count > 0)
+		{
+			var dir = pending.Pop();
+			JObject root;
+			try { root = JObject.Parse(File.ReadAllText(Path.Combine(dir, "package.json"))); }
+			catch { continue; }
+
+			foreach (var block in new[] { "dependencies", "devDependencies" })
+			{
+				if (root[block] is not JObject deps) continue;
+				foreach (var (_, token) in deps)
+				{
+					var value = token?.ToString();
+					if (value == null || !value.StartsWith("file:")) continue;
+					var libDir = Path.GetFullPath(Path.Combine(dir, value.Substring("file:".Length)));
+					if (found.Contains(libDir, StringComparer.OrdinalIgnoreCase)) continue;
+					var info = BeamoLocalSystem.TryReadPortalExtensionPackage(Path.Combine(libDir, "package.json"));
+					if (info?.BeamableProperties?.IsPortalExtensionLib != true) continue;
+					found.Add(libDir);
+					pending.Push(libDir);
+				}
+			}
+		}
+
+		return found;
+	}
+
+	/// <summary>
+	/// Runs <c>npm install</c> in a library folder unless its last install is newer than its package.json and lockfile.
+	/// Extensions start as parallel processes that share libraries, so a machine-wide mutex keeps two installs out of
+	/// one folder.
+	/// </summary>
+	private static void InstallLibraryDeps(string libDir)
+	{
+		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(libDir.ToLowerInvariant())))[..32];
+		using var mutex = new Mutex(false, "beam-npm-install-" + key);
+		try { mutex.WaitOne(); }
+		catch (AbandonedMutexException) { /* a killed install held it; we own it now */ }
+
+		try
+		{
+			// npm rewrites node_modules/.package-lock.json last on every successful install.
+			var installed = File.GetLastWriteTimeUtc(Path.Combine(libDir, "node_modules", ".package-lock.json"));
+			if (installed >= File.GetLastWriteTimeUtc(Path.Combine(libDir, "package.json"))
+			    && installed >= File.GetLastWriteTimeUtc(Path.Combine(libDir, "package-lock.json")))
+				return;
+
+			var result = StartProcessUtil.Run("npm", "install", useShell: true, workingDirectoryPath: libDir).WaitForResult();
+			if (result.exit != 0)
+				throw new CliException($"Failed to install the dependencies of portal extension library [{libDir}]. \nCheck errors: \n{result.stderr} \nAll logs: {result.stdout}"
+					.Trim());
+		}
+		finally
+		{
+			mutex.ReleaseMutex();
+		}
 	}
 
 	/// <summary>
