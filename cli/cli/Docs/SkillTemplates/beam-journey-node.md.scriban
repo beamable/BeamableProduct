@@ -526,7 +526,7 @@ The three kinds that reach a player share one shape: a Message is a Send's messa
 | `body` | `{ kind: "Send", send: { railFederationId, targetPid, message, journeyOffers, journeyOfferGroups, goals, maxWaitMs, offerDelivery?, offerMaxGrantWaitMs?, deliveryMaxWaitMs? }, customProperties }` |
 | `message` | `` `${journeyId}:${railFederationId}` `` |
 | `targetPid` | Required: the realm the message goes to and offers are granted in |
-| `goals` | `[{ label, predicate, observePid, timerMs: null }]` — labels unique per node, no `.`, no leading `$`; events not `beam_*` |
+| `goals` | `[{ label, predicate, observePid, timerMs: null }]` — labels unique per node, no `.`, no leading `$`; events not `beam_*`, except `beam_offer_redeemed` |
 | `maxWaitMs` | The conversion window, > 0 and ≥ every leaf `withinMs`. The built-in Send writes the larger of 604 800 000 and the longest leaf window |
 | `journeyOffers` | `[{ entryId, offerId, federationId, label, invalidatesEntryIds \| null, condition?, extraData \| null, durationMs \| null, required }]`; at least one on a Send or Offer |
 | `journeyOfferGroups` | `[{ id, label \| null, memberEntryIds, mode: "All" \| "Exclusive" }]` or `null` |
@@ -534,9 +534,12 @@ The three kinds that reach a player share one shape: a Message is a Send's messa
 | `customProperties` | The rail's `extraData` keys (none starting with `portal`), then `portalRailBeamId`, `portalLane`, `portalLaneName`, `portalGoalNames` (JSON goal id → name, only when a goal is renamed), then any other stored `portal*` key — in this order. The rail reads the whole map |
 | `pids` | `targetPid` and every goal `observePid` |
 
+A node with offers gets a **Claimed** goal when its first offer is added (a removed one stays removed): `{ label: "claimed@{targetPid}", predicate: { kind: "EventOccurred", event: "beam_offer_redeemed", properties: [{ propertyName: "originId", setOp: "IsOneOf", values: [journeyId] }, { propertyName: "originNode", setOp: "IsOneOf", values: [nodeId] }] }, observePid: targetPid, timerMs: null }`. A Claimed goal on a node with no offers is a compile error.
+
 | Outcome | Timing | Declared |
 |---|---|---|
 | `NoGoal` — no goal met when the window closes | `Delayed` | Always |
+| (none) — a goal met whose `beam_met_{label}` has no edge: counted, then the player takes the stage or `Granted` edge it reached, else leaves the lane; never `NoGoal` | `Delayed` | — |
 | `beam_met_{goal label}` — a goal met; the player moves at once | `Immediate` | Only when connected |
 | `Sent`, `Delivered`, `Opened`, `Clicked` — the deepest stage reached when the window closes (Message, Send) | `Delayed` | Only when connected |
 | `Granted` — the offers were granted and no goal met when the window closes (Offer) | `Delayed` | Only when connected |
