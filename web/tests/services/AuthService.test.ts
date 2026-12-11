@@ -323,7 +323,7 @@ describe('AuthService', () => {
       );
     });
 
-    it('logs in when credential status is Assigned', async () => {
+    it('links through the link route when credential status is Assigned', async () => {
       const player = { hasThirdPartyAssociation: vi.fn() };
       const mockRequester = {} as HttpRequester;
       const beam = {
@@ -341,13 +341,28 @@ describe('AuthService', () => {
         AccountService.prototype,
         'getThirdPartyStatus',
       ).mockResolvedValue(CredentialStatus.Assigned);
-      const loginSpy = vi
-        .spyOn(authService, 'loginWithThirdParty')
-        .mockResolvedValue({} as TokenResponse);
+      const linkSpy = vi
+        .spyOn(apis, 'authPostTokensExternalLink')
+        .mockResolvedValue({
+          status: 200,
+          headers: {},
+          body: {
+            accessToken: 'a',
+            refreshToken: 'r',
+            outcome: 'merged',
+            expiresInMs: '3600000',
+          },
+        });
+      const loginSpy = vi.spyOn(authService, 'loginWithThirdParty');
 
       await authService.handleThirdPartyAuthFlow(params);
 
-      expect(loginSpy).toHaveBeenCalledWith(params);
+      expect(linkSpy).toHaveBeenCalledWith(mockRequester, {
+        provider: params.provider,
+        token: params.token,
+        context: { device: 'Desktop', platform: 'Node' },
+      });
+      expect(loginSpy).not.toHaveBeenCalled();
     });
 
     it('links to current user when credential status is NotAssigned and user not linked', async () => {
