@@ -38,11 +38,11 @@ BeamableAPI repo:
 | List filters | `BeamableShared/Services/Journeys/Model/JourneyListQuery.cs` |
 | Lifecycle state machine | `BeamableShared/Services/Journeys/Runtime/JourneyLifecycleMachine.cs` |
 | Graph walk / node behaviour | `BeamableShared/Services/Journeys/Engine/` |
-| Send queueing (lease, pace) | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneySendDirectorHost.cs` |
-| Send dispatch to rails | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneySendDispatcher.cs` |
+| Send queueing (lease, pace) | `BeamableShared/Services/Journeys/Runtime/Send/JourneySendDirectorHost.cs` |
+| Send dispatch to rails | `BeamableShared/Services/Journeys/Runtime/Send/JourneySendDispatcher.cs` |
 | Offer grants of a send (origin, confirm, abandon) | `BeamableShared/Services/Journeys/Runtime/JourneyOfferStep.cs` |
 | Closing a version's offers | `BeamableShared/Services/Journeys/Runtime/JourneyDrainMonitor.cs` |
-| Rail backpressure, send throttle | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneyRailBreaker.cs` |
+| Rail backpressure, send throttle | `BeamableShared/Services/Journeys/Runtime/Send/JourneyRailBreaker.cs` |
 | Funnel model | `BeamableShared/Services/Journeys/Model/Funnel.cs` |
 | Funnel write buffer / storage | `BeamableShared/Services/Journeys/Storage/BufferedJourneyFunnelStorage.cs`, `MongoJourneyFunnelStorage.cs` |
 | Tunables (every `Journeys:*` section) | `BeamableShared/Services/Journeys/Runtime/JourneyRuntimeOptions.cs` |

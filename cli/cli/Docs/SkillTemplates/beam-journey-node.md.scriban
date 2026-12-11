@@ -514,7 +514,7 @@ describe('Schedule', () => {
 
 ### Wire reference: Message, Offer, Send
 
-The three kinds that reach a player share one shape: a Message is a Send's message part with no offers, an Offer its offers part with no message. A Send needs at least one offer (`OutreachOffersRequired`); a message alone is a Message node. The built-in Message, Offer and Send types are one definition in the `journey-node` library (`outreach.ts`).
+The three kinds that reach a player share one shape: a Message is a Send's message part with no offers, an Offer its offers part with no message. A Send needs at least one offer (`OutreachOffersRequired`); a message alone is a Message node. The built-in Message, Offer and Send types each live in their own bundle (`journey-node-message`, `journey-node-offer`, `journey-node-send`) and declare which parts and outputs they have; what they share (the config, goals and wire mapping, and the Inspector) is in the `journey-node` library (`outreachFields.ts`, `OutreachInspector`).
 
 | Kind | `body` |
 |---|---|
