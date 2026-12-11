@@ -14,8 +14,8 @@ Client ──HTTP──▶ Gateway /api/journeys ──▶ JourneyService ──
                                                 │
                         submit preflight ───────┴──▶ rail federation CheckMessageRailConfig
                                                 │
-Journey runtime ◀── directory desired state ───┘
-  enrol → walk graph → Send node ──▶ Message Rail runtime ──▶ customer rail microservice
+Journey worker ◀── directory desired state ────┘
+  enrol → walk graph → Send node ──▶ Message Rail worker ───▶ customer rail microservice
      ▲                                                              │
      └── analytics events (opened/clicked/goal) ◀── player / rail ──┘
                     │
@@ -46,7 +46,7 @@ BeamableAPI repo:
 | Funnel model | `BeamableShared/Services/Journeys/Model/Funnel.cs` |
 | Funnel write buffer / storage | `BeamableShared/Services/Journeys/Storage/BufferedJourneyFunnelStorage.cs`, `MongoJourneyFunnelStorage.cs` |
 | Tunables (every `Journeys:*` section) | `BeamableShared/Services/Journeys/Runtime/JourneyRuntimeOptions.cs` |
-| Runtime host, shipped config | `BeamableJourneyRuntime/Program.cs`, `appsettings.json` |
+| Runtime host, shipped config | `BeamableWorkerRuntime/Program.cs` (journey module; `Worker:Roles` director, consumer, federation), `appsettings.json` |
 
 agentic-portal repo (reference client), `bundles/features/player-engagement/portal-extensions/journeys/src/`:
 

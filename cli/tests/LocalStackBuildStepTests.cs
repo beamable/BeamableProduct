@@ -332,11 +332,10 @@ public class LocalStackBuildStepTests
 
 	/// <summary>
 	/// The backend workers are as load-bearing as the gateway, and their absence is silent: without the
-	/// message-rail runtime a send stages and never delivers; without the journey runtime a journey
-	/// publishes and then never enrolls, advances or sends; without the segmentation runtime a segment ruled
-	/// on a clock-derived attribute gains members and never loses them. Two of the three were in fact missing
-	/// from this template until each was noticed only by its symptom — a journey sitting in Launching
-	/// forever, an `active-today` count that only ever grew — hence the guard.
+	/// worker runtime a send stages and never delivers, a journey publishes and then never enrolls, advances
+	/// or sends, and a segment ruled on a clock-derived attribute gains members and never loses them — each
+	/// noticed only by its symptom, a journey sitting in Launching forever, an `active-today` count that only
+	/// ever grew — hence the guard.
 	/// </summary>
 	[Test]
 	public void Emits_the_backend_worker_runtimes_with_their_own_ports()
@@ -345,9 +344,9 @@ public class LocalStackBuildStepTests
 
 		foreach (var (buildName, runName, binary) in new[]
 		{
-			("build: c# message rail runtime", "c# message rail runtime", "BeamableMessageRailRuntime"),
-			("build: c# journey runtime", "c# journey runtime", "BeamableJourneyRuntime"),
-			("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
+			("build: c# worker runtime", "c# worker director", "BeamableWorkerRuntime"),
+			("build: c# worker runtime", "c# worker consumer", "BeamableWorkerRuntime"),
+			("build: c# worker runtime", "c# worker federation", "BeamableWorkerRuntime"),
 			("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 			("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
 		})
@@ -366,32 +365,91 @@ public class LocalStackBuildStepTests
 			Assert.That(IndexOf(config, buildName), Is.LessThan(IndexOf(config, runName)));
 		}
 
-		// Six .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
+		// The .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
 		// ASPNETCORE_URLS default, so it has no entry — stand in a sentinel to keep the comparison honest.
 		// This is the assertion that catches a future port collision, which otherwise surfaces as whichever
 		// host started second silently failing to bind.
 		var ports = new[]
 		{
-			"c# gateway", "c# message rail runtime", "c# journey runtime", "c# segmentation runtime",
-			"c# analytics loader", "c# bundle runtime"
+			"c# gateway", "c# worker director", "c# worker consumer", "c# worker federation", "c# analytics loader",
+			"c# bundle runtime"
 		}
 			.Select(n => Step(config, n))
 			.Select(s => s.environment.TryGetValue("ASPNETCORE_URLS", out var url) ? url : "gateway-default")
 			.ToArray();
 		Assert.That(ports, Is.Unique);
 
-		// Both workers join the actor cluster, so the docker step bringing up Mongo + ActiveMQ runs first.
+		// The worker joins the actor cluster, so the docker step bringing up Mongo + ActiveMQ runs first.
 		Assert.That(IndexOf(config, "docker: api deps + caddy"),
-			Is.LessThan(IndexOf(config, "c# journey runtime")));
+			Is.LessThan(IndexOf(config, "c# worker director")));
+		Assert.That(Step(config, "c# journey runtime"), Is.Null);
 	}
 
-	/// <summary>The six .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
+	/// <summary>
+	/// The local stack runs the worker as every deployed environment does: one process per role, all from one
+	/// build, each with its role and the service name of its role in telemetry.
+	/// </summary>
+	[Test]
+	public void Emits_one_worker_process_per_role_from_one_build()
+	{
+		var config = CreateWithRepos();
+
+		Assert.That(config.steps.Count(s => s.build && s.arguments.Contains("BeamableWorkerRuntime")), Is.EqualTo(1));
+		Assert.That(Step(config, "c# worker runtime"), Is.Null, "the worker runs only as its role steps");
+		foreach (var role in new[] { "director", "consumer", "federation" })
+		{
+			var run = Step(config, $"c# worker {role}");
+			Assert.That(run.environment["Worker__Roles"], Is.EqualTo(role));
+			Assert.That(run.environment["DD_SERVICE"], Is.EqualTo($"worker-{role}"));
+			Assert.That(run.environment["Serilog__WriteTo__0__Args__resourceAttributes__service.name"], Is.EqualTo($"worker-{role}"));
+		}
+	}
+
+	/// <summary>
+	/// A BeamableAPI checkout from before the worker runtime has the three runtimes it replaced, and the
+	/// manifest must start those: the worker step would build a project that is not there.
+	/// </summary>
+	[Test]
+	public void Emits_the_three_runtimes_on_a_checkout_from_before_the_worker()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-local-old-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			foreach (var project in new[] { "BeamableJourneyRuntime", "BeamableMessageRailRuntime", "BeamableSegmentationRuntime" })
+			{
+				Directory.CreateDirectory(Path.Combine(apiDir, project));
+				File.WriteAllText(Path.Combine(apiDir, project, project + ".csproj"), "<Project />");
+			}
+			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+
+			Assert.That(Step(config, "c# worker director"), Is.Null);
+			Assert.That(Step(config, "build: c# worker runtime"), Is.Null);
+			Assert.That(Step(config, "c# message rail runtime").port, Is.EqualTo(5030));
+			Assert.That(Step(config, "c# journey runtime").port, Is.EqualTo(5045));
+			Assert.That(Step(config, "c# segmentation runtime").port, Is.EqualTo(5055));
+			Assert.That(Step(config, "build: c# journey runtime").arguments, Does.Contain("BeamableJourneyRuntime"));
+
+			// The worker project once added wins, even with the old folders still on disk.
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+			Assert.That(Step(config, "c# worker director"), Is.Not.Null);
+			Assert.That(Step(config, "c# journey runtime"), Is.Null);
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
+	/// <summary>The .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
 	private static readonly (string build, string run, string project)[] DotnetHosts =
 	{
 		("build: c# gateway", "c# gateway", "BeamableGateway"),
-		("build: c# message rail runtime", "c# message rail runtime", "BeamableMessageRailRuntime"),
-		("build: c# journey runtime", "c# journey runtime", "BeamableJourneyRuntime"),
-		("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
+		("build: c# worker runtime", "c# worker director", "BeamableWorkerRuntime"),
+		("build: c# worker runtime", "c# worker consumer", "BeamableWorkerRuntime"),
+		("build: c# worker runtime", "c# worker federation", "BeamableWorkerRuntime"),
 		("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 		("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
 	};
