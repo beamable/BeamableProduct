@@ -197,3 +197,8 @@ web/temp
 
 /client/UserSettings/EditorUserSettings.asset
 /client/UserSettings/Layouts/*.dwlt
+
+/smallerjson/**/bin/
+/smallerjson/**/obj/
+/smallerjson/**/nupkg/
+/smallerjson/**/BenchmarkDotNet.Artifacts/

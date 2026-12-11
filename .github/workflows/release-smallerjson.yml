@@ -1,0 +1,194 @@
+name: Release SmallerJSON
+
+# Beamable.SmallerJSON has its own version and its own release. It is not part of the
+# "Release Nuget Packages (and CLI)" workflow.
+#
+# The version that gets published is the SmallerJsonVersion committed in
+# smallerjson/Directory.Build.props. To release a new version: bump it, add a matching section to
+# smallerjson/CHANGELOG.md, merge, then run this workflow on that commit.
+#
+# Publishing uses nuget.org Trusted Publishing. It needs, once:
+#  - a Trusted Publishing policy on nuget.org for this repository, the workflow file
+#    release-smallerjson.yml and the environment "nuget",
+#  - the GitHub environment "nuget",
+#  - the repository variable NUGET_USER, set to the nuget.org user that owns the policy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        type: string
+        description: Commit hash to release
+        default: main
+      dryRun:
+        type: boolean
+        description: When true, the package is built and checked, but nothing is published or tagged
+        required: true
+        default: true
+
+run-name: Release SmallerJSON ${{ inputs.commit }} ${{ inputs.dryRun && '(dry run)' || '' }} by @${{ github.actor }}
+
+jobs:
+  smallerjson:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    # the environment is part of the nuget.org Trusted Publishing policy.
+    environment: nuget
+    permissions:
+      # needed to create the tag and the GitHub release
+      contents: write
+      # needed to get the OIDC token that nuget.org exchanges for a short lived api key
+      id-token: write
+    concurrency:
+      group: release-smallerjson
+      cancel-in-progress: false
+    steps:
+      - name: review options
+        run: |
+          echo dryRun=${{ inputs.dryRun }}
+          echo commit=${{ inputs.commit }}
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.commit }}
+
+      - name: Setup .NET Core SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(dotnet msbuild ./smallerjson/Beamable.SmallerJSON/Beamable.SmallerJSON.csproj -getProperty:Version)
+          STUBS_MIN_VERSION=$(dotnet msbuild ./smallerjson/Beamable.SmallerJSON/Beamable.SmallerJSON.csproj -getProperty:UnityEngineStubsMinVersion)
+          if [ -z "$VERSION" ] || [ -z "$STUBS_MIN_VERSION" ]; then
+            echo "::error::Could not read SmallerJsonVersion or UnityEngineStubsMinVersion from smallerjson/Directory.Build.props"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "STUBS_MIN_VERSION=$STUBS_MIN_VERSION" >> "$GITHUB_OUTPUT"
+          echo "TAG=smallerjson-$VERSION" >> "$GITHUB_OUTPUT"
+          # anything with a suffix (1.1.0-preview.1) is a prerelease
+          case "$VERSION" in
+            *-*) echo "PRERELEASE=true" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "PRERELEASE=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: review version
+        run: |
+          echo version=${{ steps.version.outputs.VERSION }}
+          echo tag=${{ steps.version.outputs.TAG }}
+          echo prerelease=${{ steps.version.outputs.PRERELEASE }}
+          echo unity stubs minimum version=${{ steps.version.outputs.STUBS_MIN_VERSION }}
+
+      # A version can only be published once, so stop early if it already was.
+      - name: Check the version is new
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          TAG: ${{ steps.version.outputs.TAG }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::The tag $TAG already exists. Bump SmallerJsonVersion in smallerjson/Directory.Build.props."
+            exit 1
+          fi
+          VERSION_LOWER=$(echo "$VERSION" | tr '[:upper:]' '[:lower:]')
+          # the index does not exist until the first version is published, so a failed download means "not published".
+          if curl --silent --fail https://api.nuget.org/v3-flatcontainer/beamable.smallerjson/index.json \
+              | jq -e --arg v "$VERSION_LOWER" '.versions | index($v) != null' > /dev/null; then
+            echo "::error::Beamable.SmallerJSON $VERSION is already on nuget.org. Bump SmallerJsonVersion in smallerjson/Directory.Build.props."
+            exit 1
+          fi
+          echo "$VERSION has not been released yet"
+
+      # The changelog must describe the version that is about to be published.
+      - name: Check the changelog
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          # the first numbered heading, skipping "## [Unreleased]"
+          TOP_VERSION=$(grep -m 1 -E '^## \[[0-9]' ./smallerjson/CHANGELOG.md | sed -E 's/^## \[([^]]+)\].*/\1/')
+          echo "top changelog version is $TOP_VERSION"
+          if [ "$TOP_VERSION" != "$VERSION" ]; then
+            echo "::error::The top version in smallerjson/CHANGELOG.md is [$TOP_VERSION], but the version being released is [$VERSION]. Add a '## [$VERSION] - YYYY-MM-DD' section."
+            exit 1
+          fi
+          # everything between this version's heading and the next heading becomes the release notes
+          awk -v version="$VERSION" '
+            /^## \[/ { printing = (index($0, "## [" version "]") == 1); next }
+            printing { print }
+          ' ./smallerjson/CHANGELOG.md > release-notes.md
+          cat release-notes.md
+
+      # The package holds two builds of the library, and both are tested.
+      - name: Test (net8.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests
+
+      - name: Test (netstandard2.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+
+      # In Unity the files under Streams are compiled into the Common assembly. This fails when
+      # they use something that is not public in the rest of the library.
+      - name: Check the Unity layout
+        run: dotnet build --configuration Release ./smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+
+      # VersionPrefix only reaches the referenced unityenginestubs project, because the SmallerJSON
+      # project sets its Version explicitly. It makes the packed dependency read
+      # "Beamable.UnityEngine >= UnityEngineStubsMinVersion", a version that exists on nuget.org.
+      - name: Pack
+        run: |
+          dotnet pack ./smallerjson/Beamable.SmallerJSON \
+            --configuration Release \
+            --output ./smallerjson-build \
+            -p:VersionPrefix=${{ steps.version.outputs.STUBS_MIN_VERSION }}
+          ls -la ./smallerjson-build
+
+      - name: Review package
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          PACKAGE="./smallerjson-build/Beamable.SmallerJSON.$VERSION.nupkg"
+          if [ ! -f "$PACKAGE" ]; then
+            echo "::error::Expected $PACKAGE to exist"
+            exit 1
+          fi
+          unzip -l "$PACKAGE"
+          unzip -p "$PACKAGE" Beamable.SmallerJSON.nuspec
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Beamable.SmallerJSON.${{ steps.version.outputs.VERSION }}
+          path: ./smallerjson-build
+          retention-days: 7
+
+      # The login is skipped on a dry run, and it sits right before the push, because the api key
+      # it returns only lasts an hour.
+      - name: NuGet login (Trusted Publishing)
+        if: ${{ inputs.dryRun == false }}
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Publish Nuget Package
+        if: ${{ inputs.dryRun == false }}
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::The NuGet login did not return an api key"
+            exit 1
+          fi
+          dotnet nuget push ./smallerjson-build/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --timeout 3600
+
+      # The tag is what the CLI release compares the source against. See build/bin/check-smallerjson-release.sh
+      - name: Create Release
+        if: ${{ inputs.dryRun == false }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.TAG }}" \
+            --target "$(git rev-parse HEAD)" \
+            --title "SmallerJSON ${{ steps.version.outputs.VERSION }}" \
+            --notes-file release-notes.md \
+            ${{ steps.version.outputs.PRERELEASE == 'true' && '--prerelease' || '' }}

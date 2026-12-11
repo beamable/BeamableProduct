@@ -11,6 +11,12 @@ public class ReleaseSharedUnityCodeCommandArgs : CommandArgs
 	public string packageRelativeTarget;
 	public string relativeSrc;
 	public string packageId;
+
+	/// <summary>
+	/// Extra source folders that live outside the csproj folder, each written as <c>srcDir=relativeDst</c>,
+	/// where <c>relativeDst</c> is relative to the folder the main source is copied into.
+	/// </summary>
+	public List<string> extraSources = new List<string>();
 }
 
 public class ReleaseSharedUnityCodeCommandOutput
@@ -75,6 +81,53 @@ public class ReleaseSharedUnityCodeCommand : AtomicCommand<ReleaseSharedUnityCod
 				}
 				args.relativeSrc = relativeSrc;
 			});
+
+		AddOption(
+			new Option<List<string>>(new string[] { "--extra-source" }, () => new List<string>(),
+				"An extra source folder to copy, written as srcDir=relativeDst, where relativeDst is relative to the folder the main source is copied into")
+			{
+				AllowMultipleArgumentsPerToken = true,
+				Arity = ArgumentArity.ZeroOrMore
+			},
+			(args, i) => args.extraSources = i);
+	}
+
+	/// <summary>
+	/// Parse the <c>srcDir=relativeDst</c> entries given through <c>--extra-source</c>.
+	/// </summary>
+	public static List<UnityProjectUtil.ExtraSource> ParseExtraSources(IEnumerable<string> entries)
+	{
+		var output = new List<UnityProjectUtil.ExtraSource>();
+		if (entries == null)
+		{
+			return output;
+		}
+
+		foreach (var entry in entries)
+		{
+			// split on the last '=', so that a source path is free to contain one.
+			var separator = entry.LastIndexOf('=');
+			if (separator <= 0 || separator == entry.Length - 1)
+			{
+				throw new CliException($"given extra-source must be written as srcDir=relativeDst. extra-source=[{entry}]");
+			}
+
+			var srcFolder = entry.Substring(0, separator);
+			var relativeDst = entry.Substring(separator + 1);
+			if (!Directory.Exists(srcFolder))
+			{
+				throw new CliException($"no directory exists at given extra-source srcDir=[{Path.GetFullPath(srcFolder)}]");
+			}
+
+			if (Path.IsPathRooted(relativeDst))
+			{
+				throw new CliException($"given extra-source relativeDst must be a relative path. relativeDst=[{relativeDst}]");
+			}
+
+			output.Add(new UnityProjectUtil.ExtraSource { srcFolder = srcFolder, relativeDst = relativeDst });
+		}
+
+		return output;
 	}
 
 	public override async Task<ReleaseSharedUnityCodeCommandOutput> GetResult(ReleaseSharedUnityCodeCommandArgs args)
@@ -93,7 +146,12 @@ public class ReleaseSharedUnityCodeCommand : AtomicCommand<ReleaseSharedUnityCod
 		}
 
 		var dstPath = Path.Combine(info.packageFolder, args.packageRelativeTarget);
+		var extraSources = ParseExtraSources(args.extraSources);
 		Log.Information($"Copying code src=[{args.csProjPath}] to dst=[{dstPath}]");
+		foreach (var extraSource in extraSources)
+		{
+			Log.Information($"Copying extra code src=[{extraSource.srcFolder}] to dst=[{Path.Combine(dstPath, extraSource.relativeDst)}]");
+		}
 
 		// capture the existing meta files before deleting anything, so established guids survive.
 		var snapshot = UnityProjectUtil.CaptureMetaSnapshot(dstPath);
@@ -104,7 +162,9 @@ public class ReleaseSharedUnityCodeCommand : AtomicCommand<ReleaseSharedUnityCod
 		var srcDir = Path.Combine(Path.GetDirectoryName(args.csProjPath), args.relativeSrc);
 
 		// CopyProject backfills the folder meta files from the snapshot once the copy has landed.
-		UnityProjectUtil.CopyProject(srcDir, dstPath, snapshot);
+		// the extra sources are written in the same pass, under the same target folder, so that their
+		// files keep the package relative paths, and therefore the guids, they have always had.
+		UnityProjectUtil.CopyProject(srcDir, dstPath, snapshot, extraSources);
 
 		// prune only after the copy, so folders that the new source still uses keep their meta files.
 		UnityProjectUtil.PruneEmptyDirectoriesAndMetaFiles(dstPath);

@@ -34,6 +34,44 @@ namespace Beamable.Serialization.SmallerJSON
 		TKey[] _keys;
 		TValue[] _values;
 		int _size;
+		string _deferredJson;
+		int _deferredStart;
+
+		// Keep the source and offset rather than the pooled tape. A serializer can retain
+		// LoadStream.curDict after the call or pass it to other code.
+		internal ArrayDict(string json, int start)
+		{
+			_deferredJson = json;
+			_deferredStart = start;
+		}
+
+		internal bool IsDeferredObject(string json, int start)
+		{
+			return ReferenceEquals(_deferredJson, json) && _deferredStart == start;
+		}
+
+		void EnsureMaterialized()
+		{
+			if (_deferredJson == null)
+			{
+				return;
+			}
+
+			using (var parser = new StringBasedParser(_deferredJson, _deferredStart))
+			{
+				var parsed = (ArrayDict)parser.ParseValue();
+				_keys = parsed._keys;
+				_values = parsed._values;
+				_size = parsed._size;
+				_deferredJson = null;
+			}
+		}
+
+		// what is known about the keys: see HasRepeatedKeys.
+		byte _keyState;
+		const byte KeysNotChecked = 0;
+		const byte KeysAllDifferent = 1;
+		const byte KeysRepeat = 2;
 
 		const int DefaultCapacity = 4;
 
@@ -41,6 +79,17 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			_keys = new TKey[DefaultCapacity];
 			_values = new TValue[DefaultCapacity];
+		}
+
+		/// <summary>
+		/// Make an ArrayDict of arrays that are already filled. The arrays belong to the ArrayDict
+		/// from here on. The parsers use this: they know the members of an object before they make it.
+		/// </summary>
+		internal ArrayDict(TKey[] keys, TValue[] values, int size)
+		{
+			_keys = keys;
+			_values = values;
+			_size = size;
 		}
 
 		/// <summary>
@@ -154,6 +203,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		public void Add(TKey key, TValue value)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -169,8 +219,49 @@ namespace Beamable.Serialization.SmallerJSON
 			++_size;
 		}
 
+		/// <summary>
+		/// Check if a key is there more than once. <see cref="AddUnchecked"/> and the parsers can
+		/// make such an ArrayDict; a lookup then gives the value of the first of the entries.
+		/// The answer is kept until the entries change.
+		/// </summary>
+		internal bool HasRepeatedKeys()
+		{
+			EnsureMaterialized();
+			if (_keyState == KeysNotChecked)
+			{
+				_keyState = FindRepeatedKey() ? KeysRepeat : KeysAllDifferent;
+			}
+
+			return _keyState == KeysRepeat;
+		}
+
+		bool FindRepeatedKey()
+		{
+			for (int i = 1; i < _size; ++i)
+			{
+				TKey key = _keys[i];
+				for (int j = 0; j < i; ++j)
+				{
+					TKey other = _keys[j];
+					if ((object)key == other)
+					{
+						return true;
+					}
+
+					if (key != null && other != null && key.Length == other.Length && string.Equals(key, other, StringComparison.Ordinal))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
 		public void AddUnchecked(TKey key, TValue value)
 		{
+			EnsureMaterialized();
+			_keyState = KeysNotChecked;
 			GrowIfNeeded(1);
 			_keys[_size] = key;
 			_values[_size] = value;
@@ -196,6 +287,7 @@ namespace Beamable.Serialization.SmallerJSON
 		#region IDictionary implementation
 		public bool ContainsKey(TKey key)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -208,11 +300,13 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public bool Remove(TKey key)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
 				{
 					--_size;
+					_keyState = KeysNotChecked;
 					_keys[i] = _keys[_size];
 					_values[i] = _values[_size];
 					return true;
@@ -223,6 +317,7 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public bool TryGetValue(TKey key, out TValue value)
 		{
+			EnsureMaterialized();
 			for (int i = 0; i < _size; ++i)
 			{
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
@@ -235,18 +330,167 @@ namespace Beamable.Serialization.SmallerJSON
 			value = default(TValue);
 			return false;
 		}
+		/// <summary>
+		/// Get the value of a key as text. A string is given as it is. A number or a bool is given
+		/// as its text, written the invariant way. Anything else, and null, is not text.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a string, a number or a bool</returns>
+		public bool TryGetString(TKey key, out string value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case string text:
+						value = text;
+						return true;
+					case bool flag:
+						value = flag ? "true" : "false";
+						return true;
+					case long whole:
+						value = whole.ToString(System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+					case double fraction:
+						value = fraction.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+					case int _:
+					case uint _:
+					case ulong _:
+					case short _:
+					case ushort _:
+					case byte _:
+					case sbyte _:
+					case float _:
+					case decimal _:
+						value = Convert.ToString(raw, System.Globalization.CultureInfo.InvariantCulture);
+						return true;
+				}
+			}
+
+			value = null;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a whole number. A number without a fraction is given as it
+		/// is, and a string is read as a number, the invariant way.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a whole number that fits a long</returns>
+		public bool TryGetLong(TKey key, out long value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case long whole:
+						value = whole;
+						return true;
+					case int small:
+						value = small;
+						return true;
+					case double fraction:
+						// 2^63 itself does not fit, and as a double it is the first value that does not.
+						if (fraction >= -9223372036854775808d && fraction < 9223372036854775808d && Math.Floor(fraction) == fraction)
+						{
+							value = (long)fraction;
+							return true;
+						}
+
+						break;
+					case string text:
+						return long.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
+				}
+			}
+
+			value = 0;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a number. A string is read as a number, the invariant way.
+		/// </summary>
+		/// <returns>true when the key is there and its value is a number</returns>
+		public bool TryGetDouble(TKey key, out double value)
+		{
+			if (TryGetValue(key, out var raw))
+			{
+				switch (raw)
+				{
+					case double fraction:
+						value = fraction;
+						return true;
+					case long whole:
+						value = whole;
+						return true;
+					case int small:
+						value = small;
+						return true;
+					case float single:
+						value = single;
+						return true;
+					case string text:
+						return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+				}
+			}
+
+			value = 0;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a bool.
+		/// </summary>
+		/// <returns>true when the key is there and its value is <c>true</c> or <c>false</c></returns>
+		public bool TryGetBool(TKey key, out bool value)
+		{
+			if (TryGetValue(key, out var raw) && raw is bool flag)
+			{
+				value = flag;
+				return true;
+			}
+
+			value = false;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a JSON object.
+		/// </summary>
+		/// <returns>true when the key is there and its value is an object</returns>
+		public bool TryGetObject(TKey key, out ArrayDict value)
+		{
+			if (TryGetValue(key, out var raw) && raw is ArrayDict dict)
+			{
+				value = dict;
+				return true;
+			}
+
+			value = null;
+			return false;
+		}
+
+		/// <summary>
+		/// Get the value of a key as a JSON array.
+		/// </summary>
+		/// <returns>true when the key is there and its value is an array</returns>
+		public bool TryGetList(TKey key, out IList value)
+		{
+			if (TryGetValue(key, out var raw) && raw is IList list && !(raw is string))
+			{
+				value = list;
+				return true;
+			}
+
+			value = null;
+			return false;
+		}
+
 		public TValue this[TKey key]
 		{
 			get
 			{
-				for (int i = 0; i < _size; ++i)
-				{
-					if (string.Equals(key, _keys[i], StringComparison.Ordinal))
-					{
-						return _values[i];
-					}
-				}
-				return null;
+				TryGetValue(key, out var value);
+				return value;
 			}
 			set
 			{
@@ -257,6 +501,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TKey[_size];
 				Array.Copy(_keys, result, _size);
 				return result;
@@ -266,6 +511,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TValue[_size];
 				Array.Copy(_values, result, _size);
 				return result;
@@ -279,6 +525,8 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 		public void Clear()
 		{
+			EnsureMaterialized();
+			_keyState = KeysNotChecked;
 			_size = 0;
 		}
 		public bool Contains(KeyValuePair<TKey, TValue> item)
@@ -297,6 +545,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				return _size;
 			}
 		}
@@ -308,6 +557,36 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 		#endregion
+
+		/// <summary>
+		/// The key of the entry at <paramref name="index"/>, in the order the entries were added.
+		/// With <see cref="ValueAt"/> and <see cref="Count"/> this walks the entries without an
+		/// enumerator and without a search for each key.
+		/// </summary>
+		public TKey KeyAt(int index)
+		{
+			EnsureMaterialized();
+			if ((uint)index >= (uint)_size)
+			{
+				throw new ArgumentOutOfRangeException(nameof(index));
+			}
+
+			return _keys[index];
+		}
+
+		/// <summary>
+		/// The value of the entry at <paramref name="index"/>. See <see cref="KeyAt"/>.
+		/// </summary>
+		public TValue ValueAt(int index)
+		{
+			EnsureMaterialized();
+			if ((uint)index >= (uint)_size)
+			{
+				throw new ArgumentOutOfRangeException(nameof(index));
+			}
+
+			return _values[index];
+		}
 
 		#region IEnumerable implementation
 		public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
@@ -326,7 +605,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		bool IDictionary.IsFixedSize { get { return false; } }
 		bool IDictionary.IsReadOnly { get { return false; } }
-		int ICollection.Count { get { return _size; } }
+		int ICollection.Count { get { return Count; } }
 		bool ICollection.IsSynchronized { get { return false; } }
 		object ICollection.SyncRoot { get { return this; } }
 
@@ -334,6 +613,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TKey[_size];
 				Array.Copy(_keys, result, _size);
 				return result;
@@ -344,6 +624,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			get
 			{
+				EnsureMaterialized();
 				var result = new TValue[_size];
 				Array.Copy(_values, result, _size);
 				return result;
@@ -370,7 +651,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		void IDictionary.Clear()
 		{
-			_size = 0;
+			Clear();
 		}
 
 		IDictionaryEnumerator IDictionary.GetEnumerator()
@@ -406,6 +687,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 			internal Enumerator(ArrayDict dict)
 			{
+				dict.EnsureMaterialized();
 				_dict = dict;
 				_index = -1;
 			}

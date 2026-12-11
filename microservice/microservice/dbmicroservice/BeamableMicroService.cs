@@ -572,7 +572,7 @@ namespace Beamable.Server
 
       private async Task SetupWebsocket(IConnection socket, CancellationToken connectionLost, CancellationToken retryToken, bool starting, bool initContent)
       {
-         socket.OnMessage(async void (s, message, messageNumber, sw) =>
+         socket.OnRawMessage(async void (s, message, messageNumber, sw) =>
          {
 	         try
 	         {
@@ -1082,13 +1082,26 @@ namespace Beamable.Server
 	      }
       }
 
-      async Task HandleWebsocketMessage(IConnection ws, JsonDocument document, Stopwatch sw)
+      async Task HandleWebsocketMessage(IConnection ws, ReadOnlyMemory<byte> message, Stopwatch sw)
       {
 	
 	      MicroserviceRequestContext ctx = null;
 	      using (var requestActivity = _activityProvider.Create(Otel.TRACE_CONSTRUCT_CTX, importance: TelemetryImportance.VERBOSE))
 	      {
-		      if (!document.TryBuildRequestContext(InstanceArgs, out ctx))
+		      bool hasContext;
+		      try
+		      {
+			      hasContext = RequestContextExtensions.TryBuildRequestContext(message, InstanceArgs, out ctx);
+		      }
+		      catch (System.Text.Json.JsonException ex)
+		      {
+			      // The connection parsed every message before and ended on one that was not JSON. It still does.
+			      requestActivity.SetStatus(ActivityStatusCode.Error);
+			      ws.Abort($"received a message that is not valid JSON. {ex.Message}");
+			      return;
+		      }
+
+		      if (!hasContext)
 		      {
 			      requestActivity.SetStatus(ActivityStatusCode.Error);
 			      Log.Debug("WS Message contains no data. Cannot handle. Skipping message.");

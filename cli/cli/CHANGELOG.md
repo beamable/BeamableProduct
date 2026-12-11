@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which has its own version. `Beamable.Common` depends on it and forwards the types, so existing code and compiled assemblies keep working.
+- `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types. `OptionalJsonString` stays in `Beamable.Common`.
+- `beam unity release-shared-code` accepts `--extra-source srcDir=relativeDst` to copy a source folder that lives outside the project folder.
+- The rules that decide which fields of a content type are serialized moved out of `TypeFieldInfoReflectionCache` and into the new `ContentFieldConvention`, on top of the type model of `Beamable.SmallerJSON`. `TypeFieldInfoReflectionCache.GetFieldInfos` gives the same fields, names and order as before.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` now keeps the field list of every type it is asked for. Before, the list was built again with reflection on every call, for every content object that was read or written. The class is now safe to use from several threads.
+- `ContentSerializer` writes a content object into one buffer, instead of a separate text for every nested value that is then copied into its parent. In a local measurement, writing a content object with many fields took about a third less time and a third of the memory. The JSON, and so every content checksum, is the same as before.
+- `ContentSerializer` converts a number or a boolean it has read straight to the type of the field. Before, it wrote the value to text and parsed it again.
+
+### Fixed
+
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
+- Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
+- `beam unity release-shared-code` no longer fails on macOS and Linux when the copy has to create a folder that does not exist yet.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
+- `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
+- `BeamContentId.ToJson`, `BeamContentManifestId.ToJson`, `BeamPid.ToJson` and `BeamStats.ToJson` escape the value.
+
 ## [7.4.1]
 
 ### Fixed

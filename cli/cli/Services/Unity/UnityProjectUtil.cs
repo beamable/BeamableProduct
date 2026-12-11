@@ -18,12 +18,27 @@ public static class UnityProjectUtil
 	/// <param name="csProjPath"></param>
 	/// <param name="targetUnityPath"></param>
 	/// <returns></returns>
-	public static CopyProjectSrcToUnityCommandOutput CopyProject(string srcFolder, string targetUnityPath, UnityMetaSnapshot snapshot = null)
+	public static CopyProjectSrcToUnityCommandOutput CopyProject(string srcFolder, string targetUnityPath, UnityMetaSnapshot snapshot = null, IEnumerable<ExtraSource> extraSources = null)
 	{
 		Log.Debug($"Copying src files from {srcFolder} to {targetUnityPath}");
 
 		// TODO: at some point, this may be too much memory to hold all at once if we are copying an absolutely massive project. In that case, consider a streaming approach.
 		var sourceFiles = Enumerable.ToList<GeneratedFileDescriptor>(GetAllSourceInDirectory(srcFolder));
+
+		if (extraSources != null)
+		{
+			foreach (var extraSource in extraSources)
+			{
+				Log.Debug($"Copying extra src files from {extraSource.srcFolder} to {Path.Combine(targetUnityPath, extraSource.relativeDst)}");
+				foreach (var file in GetAllSourceInDirectory(Path.GetFullPath(extraSource.srcFolder)))
+				{
+					// the file name is relative to the target folder, and it is also the seed for the
+					// meta guid, so prefixing it keeps the guid a file had when it lived in the main source.
+					file.FileName = Path.Combine(extraSource.relativeDst, file.FileName);
+					sourceFiles.Add(file);
+				}
+			}
+		}
 		var metaFiles = UnityCliGenerator.GenerateMetaFiles(sourceFiles);
 
 		WriteFilesAtDirectory(targetUnityPath, sourceFiles);
@@ -37,6 +52,22 @@ public static class UnityProjectUtil
 		{
 			filesCopied = sourceFiles.Count
 		};
+	}
+
+	/// <summary>
+	/// A source folder that lives outside the main source folder given to <see cref="CopyProject"/>.
+	/// </summary>
+	public class ExtraSource
+	{
+		/// <summary>
+		/// The folder to copy .cs files from.
+		/// </summary>
+		public string srcFolder;
+
+		/// <summary>
+		/// Where the files go, relative to the folder the main source is copied into.
+		/// </summary>
+		public string relativeDst;
 	}
 
 	/// <summary>
@@ -57,8 +88,10 @@ public static class UnityProjectUtil
 			}
 			else
 			{
+				// a new directory must stay writable. On macOS and Linux a read only directory rejects
+				// the file that is about to be written into it, so the copy would fail on the first
+				// folder that did not exist yet.
 				Directory.CreateDirectory(dir);
-				File.SetAttributes(dir, FileAttributes.ReadOnly);
 			}
 			
 			if (File.Exists(fullPath))

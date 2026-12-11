@@ -87,6 +87,14 @@ jobs:
           sudo apt-get install jq
           jq --version
 
+      # Beamable.Common depends on Beamable.SmallerJSON, which is released by its own workflow.
+      # Check it early, before anything is uploaded.
+      - name: Check SmallerJSON release
+        run: bash ./build/bin/check-smallerjson-release.sh
+        env:
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+          DRY_RUN: ${{ inputs.dryRun }}
+
       - name: Install Go
         uses: actions/setup-go@v6
         with:

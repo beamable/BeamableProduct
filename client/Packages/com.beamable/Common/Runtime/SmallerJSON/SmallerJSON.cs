@@ -26,8 +26,10 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+using Beamable.Serialization.SmallerJSON.TypeModel;
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -47,8 +49,26 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 	}
 
-	public static class Json
+	public static partial class Json
 	{
+		/// <summary>
+		/// The models of the types that have been written or read as plain objects: which fields
+		/// each type has, in which order, and how to reach them. A model is built the first time
+		/// its type is seen, with the rules of <see cref="UnityFieldConvention"/>.
+		///
+		/// Call <see cref="TypeModelCache.Prewarm(Type)"/> to pay for that reflection up front, or
+		/// <see cref="TypeModelCache.Register"/> to give a type a model of your own.
+		/// </summary>
+		public static TypeModelCache TypeModels { get; internal set; } = new TypeModelCache(UnityFieldConvention.Instance);
+
+		/// <summary>
+		/// The converters and instance factories that <see cref="Serialize"/>, <see cref="Deserialize{T}"/>,
+		/// <see cref="ConvertToType(object, Type)"/> and <see cref="Populate(string, object)"/> use.
+		/// A converter reads and writes a type in a way of its own; an instance factory makes the
+		/// objects for a type that has no constructor without parameters.
+		/// </summary>
+		public static JsonConverterRegistry Converters { get; } = new JsonConverterRegistry();
+
 		/// <summary>
 		/// Parses the string json into a value
 		/// </summary>
@@ -83,7 +103,7 @@ namespace Beamable.Serialization.SmallerJSON
 		
 		/// <summary>
 		/// Deserialize JSON into a concrete type. Unlike Unity JsonUtility, this supports
-		/// custom semantic wrapper types (ex: types implementing IBeamSemanticType<T>)
+		/// custom semantic wrapper types (ex: types implementing IBeamSemanticType&lt;T&gt;)
 		/// even when JSON contains only the primitive token (string/number).
 		/// </summary>
 		public static T Deserialize<T>(string json)
@@ -91,12 +111,24 @@ namespace Beamable.Serialization.SmallerJSON
 			return (T)Deserialize(json, typeof(T));
 		}
 
+		// The tree path is kept for compatibility tests.
+		internal static bool ReadTypedFromTape = true;
+
 		/// <summary>
 		/// Deserialize JSON into a concrete type (runtime type overload).
 		/// </summary>
 		public static object Deserialize(string json, Type targetType)
 		{
 			if (json == null) return null;
+			if (targetType == null) throw new ArgumentNullException(nameof(targetType));
+
+			if (ReadTypedFromTape)
+			{
+				using (var tape = JsonTape.Parse(json))
+				{
+					return ObjectMapper.ConvertFromTape(tape, JsonTape.Root, targetType);
+				}
+			}
 
 			// First parse into SmallerJSON's object model (ArrayDict/List/primitives).
 			object root;
@@ -107,6 +139,259 @@ namespace Beamable.Serialization.SmallerJSON
 
 			// Then materialize into the requested type.
 			return ObjectMapper.ConvertToType(root, targetType);
+		}
+
+		/// <summary>
+		/// Turn a JSON tree, such as the one <see cref="Deserialize(string)"/> returns, into an
+		/// instance of a type. This is the second half of <see cref="Deserialize{T}"/>; use it when
+		/// the JSON is parsed already, in place of writing the tree to text and reading it again.
+		/// </summary>
+		/// <param name="tree">an <see cref="ArrayDict"/>, a list, a string, a number, a bool or null</param>
+		/// <typeparam name="T">the type to make</typeparam>
+		public static T ConvertToType<T>(object tree)
+		{
+			return (T)ObjectMapper.ConvertToType(tree, typeof(T));
+		}
+
+		/// <summary>
+		/// Turn a JSON tree, such as the one <see cref="Deserialize(string)"/> returns, into an
+		/// instance of a type. See <see cref="ConvertToType{T}"/>.
+		/// </summary>
+		/// <param name="tree">an <see cref="ArrayDict"/>, a list, a string, a number, a bool or null</param>
+		/// <param name="targetType">the type to make</param>
+		public static object ConvertToType(object tree, Type targetType)
+		{
+			return ObjectMapper.ConvertToType(tree, targetType);
+		}
+
+		/// <summary>
+		/// Read a JSON object into an instance that exists already. A field that the JSON has is
+		/// set; a field that the JSON does not have keeps its value. A field that holds a plain
+		/// object is filled in the same way when it is not null, and replaced when it is.
+		/// Lists, arrays and dictionaries are replaced as a whole.
+		/// </summary>
+		/// <param name="json">a JSON document that is an object</param>
+		/// <param name="target">the instance to fill. It must be a class instance.</param>
+		/// <exception cref="ArgumentException">when the JSON is not an object</exception>
+		public static void Populate(string json, object target)
+		{
+			if (json == null)
+			{
+				throw new ArgumentNullException(nameof(json));
+			}
+
+			object root;
+			using (var parser = new StringBasedParser(json))
+			{
+				root = parser.ParseValue();
+			}
+
+			if (!(root is IDictionary<string, object> node))
+			{
+				throw new ArgumentException("Only a JSON object can be read into an existing instance.", nameof(json));
+			}
+
+			Populate(node, target);
+		}
+
+		/// <summary>
+		/// Read a JSON object that is parsed already into an instance that exists already.
+		/// See <see cref="Populate(string, object)"/>.
+		/// </summary>
+		/// <param name="tree">the JSON object, as the parser returns it</param>
+		/// <param name="target">the instance to fill. It must be a class instance.</param>
+		public static void Populate(IDictionary<string, object> tree, object target)
+		{
+			if (tree == null)
+			{
+				throw new ArgumentNullException(nameof(tree));
+			}
+
+			if (target == null)
+			{
+				throw new ArgumentNullException(nameof(target));
+			}
+
+			if (target.GetType().IsValueType)
+			{
+				throw new ArgumentException("A struct cannot be filled in place, because the caller would keep its own copy. Use ConvertToType.", nameof(target));
+			}
+
+			ObjectMapper.Populate(tree, target, 0);
+		}
+
+		/// <summary>
+		/// Escape a text so that it can stand between two quotes in a JSON document.
+		/// The quotes are not added.
+		///
+		/// <code>
+		/// string json = "{\"name\":\"" + Json.EscapeString(name) + "\"}";
+		/// </code>
+		/// </summary>
+		/// <param name="value">the text. A null gives an empty string.</param>
+		/// <param name="escapeNonAscii">
+		/// When true, which is the default, every character outside printable ASCII is written as
+		/// <c>\uXXXX</c>, as <see cref="Serialize"/> does. When false, only the quote, the backslash and
+		/// the control characters are escaped, which is all that JSON requires.
+		/// </param>
+		public static string EscapeString(string value, bool escapeNonAscii = true)
+		{
+			if (string.IsNullOrEmpty(value))
+			{
+				return "";
+			}
+
+			int firstEscaped = escapeNonAscii
+				? JsonScan.IndexOfEscapedInString(value, 0)
+				: JsonScan.IndexOfQuoteBackslashOrControl(value, 0);
+			if (firstEscaped >= value.Length)
+			{
+				// nothing to escape: the text is its own escaped form.
+				return value;
+			}
+
+			var builder = new StringBuilder(value.Length + 8);
+			AppendEscaped(builder, value, escapeNonAscii);
+			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Append a text to a builder as a JSON string: in quotes, and escaped. A null is appended as <c>null</c>.
+		/// </summary>
+		/// <param name="builder">the builder to append to</param>
+		/// <param name="value">the text</param>
+		/// <param name="escapeNonAscii">see <see cref="EscapeString"/></param>
+		public static void AppendString(StringBuilder builder, string value, bool escapeNonAscii = true)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			if (value == null)
+			{
+				builder.Append("null");
+				return;
+			}
+
+			builder.Append('"');
+			AppendEscaped(builder, value, escapeNonAscii);
+			builder.Append('"');
+		}
+
+		/// <summary>
+		/// Append a whole number to a builder, the way JSON writes it. Nothing is allocated, and the
+		/// culture of the thread has no part in it.
+		/// </summary>
+		public static void AppendNumber(StringBuilder builder, long value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <inheritdoc cref="AppendNumber(StringBuilder, long)"/>
+		public static void AppendNumber(StringBuilder builder, ulong value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <summary>
+		/// Append a number to a builder, in the round-trip format ("R") of the invariant culture.
+		/// NaN and the infinities are appended as that format writes them, which is not JSON; the
+		/// caller decides what to do about those.
+		/// </summary>
+		public static void AppendNumber(StringBuilder builder, double value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <inheritdoc cref="AppendNumber(StringBuilder, double)"/>
+		public static void AppendNumber(StringBuilder builder, float value)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+
+			JsonNumberFormat.Append(builder, value);
+		}
+
+		/// <summary>
+		/// Append <paramref name="value"/> as JSON to a builder, keeping what the builder holds.
+		/// <see cref="Serialize"/> empties the builder first; this does not.
+		/// </summary>
+		internal static void AppendValue(StringBuilder builder, object value)
+		{
+			Serializer.AppendValue(value, builder);
+		}
+
+		/// <summary>
+		/// The one place where the characters of a string are escaped. Runs of characters that need
+		/// no escape are appended in one go.
+		/// </summary>
+		private static void AppendEscaped(StringBuilder builder, string str, bool escapeNonAscii)
+		{
+			int length = str.Length;
+			int pos = 0;
+			while (pos < length)
+			{
+				int next = escapeNonAscii
+					? JsonScan.IndexOfEscapedInString(str, pos)
+					: JsonScan.IndexOfQuoteBackslashOrControl(str, pos);
+				if (next > pos)
+				{
+					builder.Append(str, pos, next - pos);
+				}
+
+				if (next >= length)
+				{
+					break;
+				}
+
+				char c = str[next];
+				pos = next + 1;
+				switch (c)
+				{
+					case '"':
+						builder.Append("\\\"");
+						break;
+					case '\\':
+						builder.Append("\\\\");
+						break;
+					case '\b':
+						builder.Append("\\b");
+						break;
+					case '\f':
+						builder.Append("\\f");
+						break;
+					case '\n':
+						builder.Append("\\n");
+						break;
+					case '\r':
+						builder.Append("\\r");
+						break;
+					case '\t':
+						builder.Append("\\t");
+						break;
+					default:
+						JsonNumberFormat.AppendUnicodeEscape(builder, c);
+						break;
+				}
+			}
 		}
 		
 
@@ -137,105 +422,96 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 
+		/// <summary>
+		/// Put a compact JSON document on several lines, one entry or element on each, indented.
+		///
+		/// The text is not parsed. Numbers, strings and anything else between the brackets and
+		/// commas are kept as they are written, and so is white space that is there already; the
+		/// method is meant for documents without white space, such as <see cref="Serialize"/> writes.
+		/// </summary>
+		/// <param name="json">the document</param>
+		/// <param name="indent">the character to indent with</param>
+		/// <param name="times">how many of them make one level</param>
 		public static string FormatJson(string json, char indent = ' ', int times = 2)
 		{
 			var indentation = 0;
-			var quoteCount = 0;
-			var indentString = string.Concat(Enumerable.Repeat(indent, times));
-			var result = "";
+			var inString = false;
+			var escaped = false;
+			var newLine = Environment.NewLine;
+			var result = new StringBuilder(json.Length * 2);
 			foreach (var ch in json)
 			{
+				if (inString)
+				{
+					// inside a string nothing has a meaning, apart from the quote that ends it.
+					// A backslash takes the meaning away from the character after it.
+					result.Append(ch);
+					if (escaped)
+					{
+						escaped = false;
+					}
+					else if (ch == '\\')
+					{
+						escaped = true;
+					}
+					else if (ch == '"')
+					{
+						inString = false;
+					}
+
+					continue;
+				}
+
 				switch (ch)
 				{
 					case '"':
-						quoteCount++;
-						result += ch;
+						inString = true;
+						result.Append(ch);
 						break;
 					case ',':
-						if (quoteCount % 2 == 0)
-						{
-							result += ch + Environment.NewLine +
-									  string.Concat(Enumerable.Repeat(indentString, indentation));
-						}
-
+						result.Append(ch).Append(newLine);
+						AppendIndent(result, indent, times * indentation);
 						break;
 					case '{':
 					case '[':
-						var openFormatted = string.Concat(Enumerable.Repeat(indentString, ++indentation));
-						result += string.Format("{0}{1}{2}", ch, Environment.NewLine, openFormatted);
+						++indentation;
+						result.Append(ch).Append(newLine);
+						AppendIndent(result, indent, times * indentation);
 						break;
 					case '}':
 					case ']':
-						var closeFormatted = string.Concat(Enumerable.Repeat(indentString, --indentation));
-						result += string.Format("{0}{1}{2}", Environment.NewLine, closeFormatted, ch);
+						--indentation;
+						if (indentation < 0)
+						{
+							throw new ArgumentOutOfRangeException(nameof(json), "The document closes an object or array that it did not open.");
+						}
+
+						result.Append(newLine);
+						AppendIndent(result, indent, times * indentation);
+						result.Append(ch);
 						break;
 					default:
-						result += ch;
+						result.Append(ch);
 						break;
 				}
 			}
 
-			return result;
+			return result.ToString();
 		}
 
-		// a slice into the byte array representing a utf8 string
-		struct StringSlice : IEquatable<StringSlice>
+		private static void AppendIndent(StringBuilder builder, char indent, int count)
 		{
-			public readonly byte[] array;
-			public readonly int start;
-			public readonly int length;
-			readonly bool ascii;
-
-			public StringSlice(byte[] array, int start, int length, bool ascii)
+			if (count > 0)
 			{
-				this.array = array;
-				this.start = start;
-				this.length = length;
-				this.ascii = ascii;
+				builder.Append(indent, count);
 			}
-
-			public bool Equals(StringSlice other)
-			{
-				if (length != other.length) return false;
-				for (int i = 0; i < length; ++i)
-				{
-					if (array[start + i] != other.array[other.start + i])
-					{
-						return false;
-					}
-				}
-
-				return true;
-			}
-
-			public override string ToString()
-			{
-				var encoding = ascii ? Encoding.ASCII : Encoding.UTF8;
-				return encoding.GetString(array, start, length);
-			}
-		}
-
-		struct StringCacheEntry
-		{
-			public StringSlice key;
-			public string result;
-			public int counter;
 		}
 
 		sealed class Parser : IDisposable
 		{
 			public static bool IsWhiteSpace(byte c)
 			{
-				switch (c)
-				{
-					case (byte)' ':
-					case (byte)'\t':
-					case (byte)'\n':
-					case (byte)'\r':
-						return true;
-					default:
-						return false;
-				}
+				return JsonScan.IsWhiteSpace(c);
 			}
 
 			enum TOKEN
@@ -257,12 +533,14 @@ namespace Beamable.Serialization.SmallerJSON
 			byte[] _bytes;
 			int _pos;
 
-			StringCacheEntry[] _stringCache = new StringCacheEntry[20];
-			int _stringCacheCounter;
+			// the stack the open containers collect their content on, and the table of keys.
+			// See JsonParseScratch.
+			JsonParseScratch _scratch;
 
 			Parser(byte[] jsonBytes)
 			{
 				_bytes = jsonBytes;
+				_scratch = JsonParseScratch.Rent();
 			}
 
 			public static object Parse(byte[] jsonBytes)
@@ -277,11 +555,14 @@ namespace Beamable.Serialization.SmallerJSON
 			{
 				_bytes = null;
 				_pos = 0;
+				JsonParseScratch.Return(_scratch);
+				_scratch = null;
 			}
 
 			IDictionary<string, object> ParseObject()
 			{
-				var table = new ArrayDict();
+				// the members are collected on the stack, and the object is made when it closes.
+				int stackStart = _scratch.Count;
 
 				// ditch opening brace
 				_pos++;
@@ -292,22 +573,25 @@ namespace Beamable.Serialization.SmallerJSON
 					switch (NextToken())
 					{
 						case TOKEN.NONE:
+							_scratch.Drop(stackStart);
 							return null;
 						case TOKEN.COMMA:
 							continue;
 						case TOKEN.CURLY_CLOSE:
-							return table;
+							return _scratch.PopObject(stackStart);
 						default:
 							// name
 							string name = ParseString(true);
 							if (name == null)
 							{
+								_scratch.Drop(stackStart);
 								return null;
 							}
 
 							// :
 							if (NextToken() != TOKEN.COLON)
 							{
+								_scratch.Drop(stackStart);
 								return null;
 							}
 
@@ -315,72 +599,41 @@ namespace Beamable.Serialization.SmallerJSON
 							_pos++;
 
 							// value
-							table.AddUnchecked(name, ParseValue());
+							_scratch.Push(name, ParseValue());
 							break;
 					}
 				}
 			}
 
-			// re-use string keys using lru cache
-			string StringFromCache(StringSlice slice)
-			{
-				int length = _stringCache.Length;
-				int lowestCounter = int.MaxValue;
-				int lowestCounterIndex = 0;
-				for (int i = 0; i < length; ++i)
-				{
-					if (slice.Equals(_stringCache[i].key))
-					{
-						_stringCache[i].counter = ++_stringCacheCounter;
-						return _stringCache[i].result;
-					}
-
-					var counter = _stringCache[i].counter;
-					if (counter < lowestCounter)
-					{
-						lowestCounter = counter;
-						lowestCounterIndex = i;
-					}
-				}
-
-				string result = slice.ToString();
-				_stringCache[lowestCounterIndex].key = slice;
-				_stringCache[lowestCounterIndex].result = result;
-				_stringCache[lowestCounterIndex].counter = ++_stringCacheCounter;
-				return result;
-			}
-
 			List<object> ParseArray()
 			{
-				var array = new List<object>();
+				// the elements are collected on the stack, and the list is made when the array closes.
+				int stackStart = _scratch.Count;
 
 				// ditch opening bracket
 				_pos++;
 
 				// [
-				var parsing = true;
-				while (parsing)
+				while (true)
 				{
 					TOKEN nextToken = NextToken();
 
 					switch (nextToken)
 					{
 						case TOKEN.NONE:
+						// a colon is not consumed by NextToken, so as a value it would be read forever.
+						case TOKEN.COLON:
+							_scratch.Drop(stackStart);
 							return null;
 						case TOKEN.COMMA:
 							continue;
 						case TOKEN.SQUARED_CLOSE:
-							parsing = false;
-							break;
+							return _scratch.PopArray(stackStart);
 						default:
-							object value = ParseByToken(nextToken);
-
-							array.Add(value);
+							_scratch.Push(ParseByToken(nextToken));
 							break;
 					}
 				}
-
-				return array;
 			}
 
 			object ParseValue()
@@ -402,9 +655,9 @@ namespace Beamable.Serialization.SmallerJSON
 					case TOKEN.SQUARED_OPEN:
 						return ParseArray();
 					case TOKEN.TRUE:
-						return true;
+						return JsonNumber.True;
 					case TOKEN.FALSE:
-						return false;
+						return JsonNumber.False;
 					case TOKEN.NULL:
 						return null;
 					default:
@@ -430,12 +683,29 @@ namespace Beamable.Serialization.SmallerJSON
 						break;
 					}
 
-					byte c = _bytes[_pos++];
-					if ((c & 0x80) != 0)
+					// a run of plain bytes, up to the next quote or backslash. The string is
+					// unescaped in place, so once an escape has made the text shorter, the run is
+					// moved down to where the text has got to.
+					int runEnd = JsonScan.IndexOfQuoteOrBackslash(_bytes, _pos, _bytes.Length, ref ascii);
+					if (runEnd > _pos)
 					{
-						ascii = false;
+						int runLength = runEnd - _pos;
+						if (currentInPos != _pos)
+						{
+							Buffer.BlockCopy(_bytes, _pos, _bytes, currentInPos, runLength);
+						}
+
+						currentInPos += runLength;
+						_pos = runEnd;
+						if (_pos >= _bytes.Length)
+						{
+							parsing = false;
+							break;
+						}
 					}
 
+					// a quote or a backslash
+					byte c = _bytes[_pos++];
 					switch (c)
 					{
 						case (byte)'"':
@@ -497,9 +767,6 @@ namespace Beamable.Serialization.SmallerJSON
 							}
 
 							break;
-						default:
-							_bytes[currentInPos++] = c;
-							break;
 					}
 				}
 
@@ -508,15 +775,15 @@ namespace Beamable.Serialization.SmallerJSON
 					return string.Empty;
 				}
 
-				var slice = new StringSlice(_bytes, stringStartPos, currentInPos - stringStartPos, ascii);
-				if (useCache)
+				int length = currentInPos - stringStartPos;
+				if (!ascii)
 				{
-					return StringFromCache(slice);
+					return Encoding.UTF8.GetString(_bytes, stringStartPos, length);
 				}
-				else
-				{
-					return slice.ToString();
-				}
+
+				return useCache
+					? _scratch.GetAsciiKey(_bytes, stringStartPos, length)
+					: Encoding.ASCII.GetString(_bytes, stringStartPos, length);
 			}
 
 			// writes a utf8 code point returns the index after the end
@@ -580,70 +847,21 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 
 				int numberStart = _pos;
-				while (_pos < _bytes.Length)
+				_pos = JsonScan.ScanNumber(_bytes, _pos, _bytes.Length, ref floatingPoint);
+
+				// most numbers are read straight from the input. The rest, and everything that is
+				// not quite a number, is read from its text as before.
+				if (JsonNumber.TryRead(_bytes, numberStart, _pos, negative, out var simple))
 				{
-					byte current = PeekByte();
-					if (current >= (byte)'0' && current <= (byte)'9')
-					{
-						++_pos;
-						continue;
-					}
-
-					if (current == (byte)'.' ||
-						current == (byte)'e' ||
-						current == (byte)'E' ||
-						current == (byte)'+' ||
-						current == (byte)'-')
-					{
-						floatingPoint = true;
-						++_pos;
-						continue;
-					}
-
-					break;
+					return simple;
 				}
 
-				string numberString = Encoding.ASCII.GetString(_bytes, numberStart, _pos - numberStart);
-
-				if (floatingPoint)
-				{
-					return ParseFloatingPoint(numberString, negative);
-				}
-				else
-				{
-					long result;
-					if (long.TryParse(numberString, System.Globalization.NumberStyles.Any,
-									  System.Globalization.CultureInfo.InvariantCulture, out result))
-					{
-						if (negative)
-							result = -result;
-
-						return result;
-					}
-					else
-						return ParseFloatingPoint(numberString, negative);
-				}
-			}
-
-			double ParseFloatingPoint(string numberString, bool negative)
-			{
-				double parsedDouble;
-				double.TryParse(numberString, System.Globalization.NumberStyles.Any,
-								System.Globalization.CultureInfo.InvariantCulture, out parsedDouble);
-				if (negative)
-				{
-					parsedDouble = -parsedDouble;
-				}
-
-				return parsedDouble;
+				return JsonNumber.ReadSlow(_bytes, numberStart, _pos, negative, floatingPoint);
 			}
 
 			void EatWhitespace()
 			{
-				while (_pos < _bytes.Length && IsWhiteSpace(_bytes[_pos]))
-				{
-					++_pos;
-				}
+				_pos = JsonScan.SkipWhiteSpace(_bytes, _pos, _bytes.Length);
 			}
 
 			byte PeekByte()
@@ -790,7 +1008,12 @@ namespace Beamable.Serialization.SmallerJSON
 				return builder.ToString();
 			}
 
-			private static void SerializeValue(object value, StringBuilder builder)
+			public static void AppendValue(object value, StringBuilder builder)
+			{
+				SerializeValue(value, builder);
+			}
+
+			private static void SerializeValue(object value, StringBuilder builder, bool skipConverters = false)
 			{
 				IList asList;
 				IDictionary asDict;
@@ -801,6 +1024,14 @@ namespace Beamable.Serialization.SmallerJSON
 				{
 					builder.Append("null");
 				}
+				else if (!skipConverters && Converters.ConverterCount > 0 && Converters.TryGetConverter(value.GetType(), out var converter))
+				{
+					// the converter gives a value of the tree, which is written in place of the instance.
+					// When it gives back a value of the type it was asked about, that value is written
+					// the usual way; asking the converter again would never end.
+					var node = converter.ToJson(value);
+					SerializeValue(node, builder, node != null && node.GetType() == value.GetType());
+				}
 				else if ((asStr = value as string) != null)
 				{
 					SerializeString(asStr, builder);
@@ -808,6 +1039,10 @@ namespace Beamable.Serialization.SmallerJSON
 				else if (value is bool)
 				{
 					builder.Append((bool)value ? "true" : "false");
+				}
+				else if (TrySerializeNumber(value, builder))
+				{
+					// written.
 				}
 				else if ((asList = value as IList) != null)
 				{
@@ -830,7 +1065,15 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 				else if (value is char)
 				{
-					SerializeString(new string((char)value, 1), builder);
+					char c = (char)value;
+					if (JsonScan.IsPlainInString(c))
+					{
+						builder.Append('\"').Append(c).Append('\"');
+					}
+					else
+					{
+						SerializeString(new string(c, 1), builder);
+					}
 				}
 				else if ((asEnumerable = value as IEnumerable) != null)
 				{
@@ -852,11 +1095,171 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 			}
 
+			/// <summary>
+			/// Write a boxed number of one of the built-in types. An enum is not one of them, although
+			/// it has the type code of its underlying type; it is written further down.
+			/// </summary>
+			/// <returns>false when <paramref name="value"/> is something else, and nothing was written</returns>
+			private static bool TrySerializeNumber(object value, StringBuilder builder)
+			{
+				switch (Type.GetTypeCode(value.GetType()))
+				{
+					case TypeCode.Int32:
+						if (value is int int32)
+						{
+							JsonNumberFormat.Append(builder, (long)int32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Int64:
+						if (value is long int64)
+						{
+							JsonNumberFormat.Append(builder, int64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Double:
+						if (value is double float64)
+						{
+#if !BEAMABLE_JSON_ALLOW_NAN
+							if (double.IsNaN(float64) || double.IsInfinity(float64))
+							{
+								throw new CannotSerializeException("Beamable cannot serialize values that are NaN.");
+							}
+#endif
+							JsonNumberFormat.Append(builder, float64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Single:
+						if (value is float float32)
+						{
+							JsonNumberFormat.Append(builder, float32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt64:
+						if (value is ulong uint64)
+						{
+							JsonNumberFormat.Append(builder, uint64);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt32:
+						if (value is uint uint32)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint32);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Int16:
+						if (value is short int16)
+						{
+							JsonNumberFormat.Append(builder, (long)int16);
+							return true;
+						}
+
+						return false;
+					case TypeCode.UInt16:
+						if (value is ushort uint16)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint16);
+							return true;
+						}
+
+						return false;
+					case TypeCode.Byte:
+						if (value is byte uint8)
+						{
+							JsonNumberFormat.Append(builder, (ulong)uint8);
+							return true;
+						}
+
+						return false;
+					case TypeCode.SByte:
+						if (value is sbyte int8)
+						{
+							JsonNumberFormat.Append(builder, (long)int8);
+							return true;
+						}
+
+						return false;
+					default:
+						return false;
+				}
+			}
+
 			private static void SerializeObject(IDictionary obj, StringBuilder builder)
 			{
 				bool first = true;
 
 				builder.Append('{');
+
+				// the two kinds of dictionary that fill the trees are walked directly. Going through
+				// IDictionary costs a copy of the keys and a search for the value of each key.
+				// An ArrayDict that holds a key twice is left to the loop below, which writes the
+				// value of the first of the entries for each of them, as it always has.
+				if (obj is ArrayDict arrayDict && !arrayDict.HasRepeatedKeys())
+				{
+					for (int i = 0, count = arrayDict.Count; i < count; i++)
+					{
+						if (i > 0)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(arrayDict.KeyAt(i), builder);
+						builder.Append(':');
+						SerializeValue(arrayDict.ValueAt(i), builder);
+					}
+
+					builder.Append('}');
+					return;
+				}
+
+				if (obj is Dictionary<string, object> objectDict)
+				{
+					foreach (var entry in objectDict)
+					{
+						if (!first)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(entry.Key, builder);
+						builder.Append(':');
+						SerializeValue(entry.Value, builder);
+						first = false;
+					}
+
+					builder.Append('}');
+					return;
+				}
+
+				if (obj is Dictionary<string, string> stringDict)
+				{
+					foreach (var entry in stringDict)
+					{
+						if (!first)
+						{
+							builder.Append(',');
+						}
+
+						SerializeString(entry.Key, builder);
+						builder.Append(':');
+						SerializeValue(entry.Value, builder);
+						first = false;
+					}
+
+					builder.Append('}');
+					return;
+				}
 
 				foreach (object e in obj.Keys)
 				{
@@ -922,108 +1325,65 @@ namespace Beamable.Serialization.SmallerJSON
 
 			private static void SerializeRaw(IRawJsonProvider provider, StringBuilder builder)
 			{
+				// the text is written as it is, apart from characters outside printable ASCII,
+				// which are written as \uXXXX. Runs of plain characters are appended in one go.
 				var str = provider.ToJson();
-				char[] charArray = str.ToCharArray();
-				for (int i = 0; i < charArray.Length; i++)
+				int length = str.Length;
+				int pos = 0;
+				while (pos < length)
 				{
-					char c = charArray[i];
-					switch (c)
+					int next = JsonScan.IndexOfNonPrintableAscii(str, pos);
+					if (next > pos)
 					{
-						default:
-							int codepoint = Convert.ToInt32(c);
-							if ((codepoint >= 32) && (codepoint <= 126))
-							{
-								builder.Append(c);
-							}
-							else
-							{
-								builder.Append("\\u");
-								builder.Append(codepoint.ToString("x4"));
-							}
-
-							break;
+						builder.Append(str, pos, next - pos);
 					}
+
+					if (next >= length)
+					{
+						break;
+					}
+
+					JsonNumberFormat.AppendUnicodeEscape(builder, str[next]);
+					pos = next + 1;
 				}
 			}
 
 			private static void SerializeString(string str, StringBuilder builder)
 			{
 				builder.Append('\"');
-
-				char[] charArray = str.ToCharArray();
-				for (int i = 0; i < charArray.Length; i++)
-				{
-					char c = charArray[i];
-					switch (c)
-					{
-						case '"':
-							builder.Append("\\\"");
-							break;
-						case '\\':
-							builder.Append("\\\\");
-							break;
-						case '\b':
-							builder.Append("\\b");
-							break;
-						case '\f':
-							builder.Append("\\f");
-							break;
-						case '\n':
-							builder.Append("\\n");
-							break;
-						case '\r':
-							builder.Append("\\r");
-							break;
-						case '\t':
-							builder.Append("\\t");
-							break;
-						default:
-							int codepoint = Convert.ToInt32(c);
-							if ((codepoint >= 32) && (codepoint <= 126))
-							{
-								builder.Append(c);
-							}
-							else
-							{
-								builder.Append("\\u");
-								builder.Append(codepoint.ToString("x4"));
-							}
-
-							break;
-					}
-				}
-
+				AppendEscaped(builder, str, true);
 				builder.Append('\"');
 			}
 
 			private static void SerializeClass(object obj, StringBuilder builder)
 			{
-				Type serializeFieldType = typeof(SerializeField);
-				Type compilerGeneratedType = typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute);
-				Type type = obj.GetType();
+				// which fields are written, and in which order, is decided once for each type.
+				// See UnityFieldConvention for the rules.
+				SerializedFieldModel[] fields = TypeModels.Get(obj.GetType()).FieldArray;
 
-				FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-				builder.Append("{");
-				bool isFirst = true;
-				// Serialize fields
+				// a converter may claim any type, a number included, so a field may only write
+				// itself while there is none.
+				bool fieldsMayWrite = Converters.ConverterCount == 0;
+				builder.Append('{');
 				for (int i = 0; i < fields.Length; i++)
 				{
-					FieldInfo field = fields[i];
-					var hasSerializeField = field.GetCustomAttribute(serializeFieldType) != null;
-					// Compiler-generated backing fields are included only when explicitly marked [SerializeField].
-					var isGeneratedByCompiler = field.GetCustomAttribute(compilerGeneratedType) != null;
-					var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-					if (!canBeSerialized)
-						continue;
-					if (!isFirst)
+					SerializedFieldModel field = fields[i];
+					if (i > 0)
 					{
-						builder.Append(",");
+						builder.Append(',');
 					}
-					builder.Append($"\"{field.Name}\":{Serialize(field.GetValue(obj), new StringBuilder())}");
-					isFirst = false;
+
+					// the name is written as it is, without escaping.
+					builder.Append('"').Append(field.SerializedName).Append("\":");
+					if (fieldsMayWrite && field.TryAppend(obj, builder))
+					{
+						continue;
+					}
+
+					SerializeValue(field.GetValue(obj), builder);
 				}
 
-				builder.Append("}");
+				builder.Append('}');
 			}
 
 			private static void SerializeOther(object value, StringBuilder builder)
@@ -1067,8 +1427,8 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 				else if (value is Enum)
 				{
-					var result = Convert.ChangeType(value, typeof(int));
-					builder.Append(result);
+					// an enum is written as an int. A value that does not fit one throws, as it always has.
+					JsonNumberFormat.Append(builder, (long)((IConvertible)value).ToInt32(System.Globalization.CultureInfo.CurrentCulture));
 				}
 				else if (value is { } obj)
 				{
@@ -1081,14 +1441,89 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 		
-		private static class ObjectMapper
+		internal static class ObjectMapper
 		{
-			private static readonly Type SerializeFieldType = typeof(SerializeField);
-			private static readonly Type CompilerGeneratedType = typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute);
-
 			// NOTE: We cannot reference Beamable.Common.Semantics directly from this folder.
 			// We detect semantic types via reflection by interface full name instead
 			private const string BeamSemanticInterfaceFullName = "Beamable.Common.Semantics.IBeamSemanticType`1";
+
+			// The tape establishes the structure before any constructor or callback runs.
+			// Visit fields in model order, just as when converting a parsed tree.
+			public static object ConvertFromTape(JsonTape tape, int node, Type targetType)
+			{
+				var kind = tape.KindOf(node);
+				if (kind == JsonTapeKind.Object || kind == JsonTapeKind.Array)
+				{
+					var shape = GetReadShape(targetType);
+					if (shape != null)
+					{
+						if (kind == JsonTapeKind.Object)
+						{
+							if (shape.ForObject == ReadShape.PlainObject)
+							{
+								var model = TypeModels.Get(shape.Type);
+								var instance = CreateInstance(model);
+								int hint = 0;
+								foreach (var field in model.FieldArray)
+								{
+									int member = field.FindOnTape(tape, node, ref hint);
+									field.SetValue(instance, member < 0
+										? CreateJsonUtilityDefault(field.FieldType, 0)
+										: ConvertFromTape(tape, member, field.FieldType));
+								}
+
+								if (instance is ISerializationCallbackReceiver receiver)
+								{
+									receiver.OnAfterDeserialize();
+								}
+
+								return instance;
+							}
+
+							if (shape.ForObject == ReadShape.StringDictionary)
+							{
+								var dictionary = (IDictionary)Activator.CreateInstance(shape.Type);
+								int name = tape.FirstChild(node);
+								for (int i = 0, count = tape.CountOf(node); i < count; i++)
+								{
+									int value = name + 1;
+									dictionary[tape.GetString(name)] = ConvertFromTape(tape, value, shape.ValueType);
+									name = tape.Next(value);
+								}
+
+								return dictionary;
+							}
+						}
+						else if (shape.ForArray == ReadShape.Array || shape.ForArray == ReadShape.List)
+						{
+							int count = tape.CountOf(node);
+							int child = tape.FirstChild(node);
+							if (shape.ForArray == ReadShape.Array)
+							{
+								var array = Array.CreateInstance(shape.ElementType, count);
+								for (int i = 0; i < count; i++)
+								{
+									array.SetValue(ConvertFromTape(tape, child, shape.ElementType), i);
+									child = tape.Next(child);
+								}
+
+								return array;
+							}
+
+							var list = (IList)Activator.CreateInstance(shape.Type);
+							for (int i = 0; i < count; i++)
+							{
+								list.Add(ConvertFromTape(tape, child, shape.ElementType));
+								child = tape.Next(child);
+							}
+
+							return list;
+						}
+					}
+				}
+
+				return ConvertToType(tape.ToObject(node), targetType);
+			}
 
 			public static object ConvertToType(object node, Type targetType)
 			{
@@ -1103,6 +1538,12 @@ namespace Beamable.Serialization.SmallerJSON
 
 				// Unwrap nullable
 				targetType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+				// A registered converter reads the type its own way.
+				if (Converters.ConverterCount > 0 && Converters.TryGetConverter(targetType, out var converter))
+				{
+					return converter.FromJson(node, targetType);
+				}
 
 				// Semantic types: construct from primitive JSON tokens
 				if (TryGetSemanticPrimitiveType(targetType, out var primitiveType))
@@ -1135,7 +1576,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// Dictionaries (only generic Dictionary<string, TValue> supported here)
 				if (typeof(IDictionary).IsAssignableFrom(targetType) && targetType.IsGenericType)
 				{
-					var genArgs = targetType.GetGenericArguments();
+					var genArgs = GetGenericArguments(targetType);
 					if (genArgs.Length == 2 && genArgs[0] == typeof(string) && node is ArrayDict dictNode)
 					{
 						var valueType = genArgs[1];
@@ -1163,7 +1604,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// Lists
 				if (typeof(IList).IsAssignableFrom(targetType) && node is IList listNode)
 				{
-					var elemType = targetType.IsGenericType ? targetType.GetGenericArguments()[0] : typeof(object);
+					var elemType = targetType.IsGenericType ? GetGenericArguments(targetType)[0] : typeof(object);
 					var list = (IList)Activator.CreateInstance(targetType);
 					foreach (var elem in listNode)
 					{
@@ -1175,21 +1616,15 @@ namespace Beamable.Serialization.SmallerJSON
 				// POCO object
 				if (node is ArrayDict objNode)
 				{
-					var instance = Activator.CreateInstance(targetType);
-
-					// Mirror existing Serializer rules: fields only, allow [SerializeField] privates,
-					// skip [NonSerialized] fields.
-					var fields = targetType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+					// The same fields the Serializer writes. See UnityFieldConvention for the rules.
+					var model = TypeModels.Get(targetType);
+					var instance = CreateInstance(model);
+					var fields = model.FieldArray;
 					for (int i = 0; i < fields.Length; i++)
 					{
 						var field = fields[i];
 
-						var hasSerializeField = field.GetCustomAttribute(SerializeFieldType) != null;
-						var isGeneratedByCompiler = field.GetCustomAttribute(CompilerGeneratedType) != null;
-						var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-						if (!canBeSerialized) continue;
-
-						if (!objNode.TryGetValue(field.Name, out var rawValue))
+						if (!field.TryRead(objNode, out var rawValue))
 						{
 							// Field omitted from JSON: default to a JsonUtility-parity non-null value
 							// so downstream code keeps its historical non-nullable guarantees.
@@ -1225,7 +1660,7 @@ namespace Beamable.Serialization.SmallerJSON
 			/// nested [Serializable] class => default-constructed instance with its own fields defaulted,
 			/// value types => their zero value. Anything without a usable parameterless ctor => null.
 			/// </summary>
-			private static object CreateJsonUtilityDefault(Type type, int depth)
+			internal static object CreateJsonUtilityDefault(Type type, int depth)
 			{
 				if (type == null) return null;
 				type = Nullable.GetUnderlyingType(type) ?? type;
@@ -1243,17 +1678,14 @@ namespace Beamable.Serialization.SmallerJSON
 
 				// Nested serializable class: instantiate and recursively default its serializable fields.
 				if (type.IsClass && !type.IsAbstract && depth < MaxDefaultDepth &&
-				    type.GetConstructor(Type.EmptyTypes) != null)
+				    HasDefaultConstructor(type))
 				{
-					var instance = Activator.CreateInstance(type);
-					var fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+					var model = TypeModels.Get(type);
+					var instance = CreateInstance(model);
+					var fields = model.FieldArray;
 					for (int i = 0; i < fields.Length; i++)
 					{
 						var field = fields[i];
-						var hasSerializeField = field.GetCustomAttribute(SerializeFieldType) != null;
-						var isGeneratedByCompiler = field.GetCustomAttribute(CompilerGeneratedType) != null;
-						var canBeSerialized = (hasSerializeField || !field.IsNotSerialized) && (!isGeneratedByCompiler || hasSerializeField);
-						if (!canBeSerialized) continue;
 						field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, depth + 1));
 					}
 					return instance;
@@ -1262,19 +1694,269 @@ namespace Beamable.Serialization.SmallerJSON
 				return null;
 			}
 
-			private static bool TryGetSemanticPrimitiveType(Type semanticType, out Type primitiveType)
+			/// <summary>
+			/// Make the instance that an object in the JSON is read into: with a registered
+			/// <see cref="IJsonInstanceFactory"/> when there is one for the type, and with the
+			/// constructor without parameters otherwise.
+			/// </summary>
+			internal static object CreateInstance(SerializedTypeModel model)
 			{
-				var iface = semanticType.GetInterfaces()
-					.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition().FullName == BeamSemanticInterfaceFullName);
-
-				if (iface == null)
+				if (Converters.InstanceFactoryCount > 0 && Converters.TryCreateInstance(model.Type, out var made))
 				{
-					primitiveType = null;
+					return made;
+				}
+
+				return model.CreateInstance();
+			}
+
+			/// <summary>
+			/// Fill an instance that exists already. Fields that the JSON does not have are left alone.
+			/// </summary>
+			public static void Populate(IDictionary<string, object> node, object target, int depth)
+			{
+				var model = TypeModels.Get(target.GetType());
+				var fields = model.FieldArray;
+				for (int i = 0; i < fields.Length; i++)
+				{
+					var field = fields[i];
+					if (!field.TryRead(node, out var rawValue))
+					{
+						continue;
+					}
+
+					// an object that is there already is filled, not replaced, so that what the
+					// JSON does not mention survives at every level.
+					if (depth < MaxDefaultDepth && rawValue is IDictionary<string, object> childNode && IsPlainClass(field.FieldType))
+					{
+						var current = field.GetValue(target);
+						if (current != null)
+						{
+							Populate(childNode, current, depth + 1);
+							continue;
+						}
+					}
+
+					field.SetValue(target, ConvertToType(rawValue, field.FieldType));
+				}
+
+				if (target is ISerializationCallbackReceiver receiver)
+				{
+					receiver.OnAfterDeserialize();
+				}
+			}
+
+			/// <summary>
+			/// Check if a type is read field by field: a class that is not a string, a collection,
+			/// a semantic type, or a type with a converter.
+			/// </summary>
+			private static bool IsPlainClass(Type type)
+			{
+				if (!type.IsClass || type == typeof(string) || type == typeof(object))
+				{
 					return false;
 				}
 
-				primitiveType = iface.GetGenericArguments()[0];
-				return true;
+				if (typeof(IDictionary).IsAssignableFrom(type) || typeof(IEnumerable).IsAssignableFrom(type))
+				{
+					return false;
+				}
+
+				if (Converters.ConverterCount > 0 && Converters.TryGetConverter(type, out _))
+				{
+					return false;
+				}
+
+				return !TryGetSemanticPrimitiveType(type, out _);
+			}
+
+			/// <summary>
+			/// How a JSON object and a JSON array are read into a type, worked out once for the
+			/// type. It answers what <see cref="ConvertToType"/> would do with an
+			/// <see cref="ArrayDict"/> or a list for that type, so that the parser can do the
+			/// same without making the ArrayDict or the list first.
+			/// </summary>
+			internal sealed class ReadShape
+			{
+				public const byte ParseFirst = 0;
+				public const byte PlainObject = 1;
+				public const byte StringDictionary = 2;
+				public const byte List = 3;
+				public const byte Array = 4;
+
+				/// <summary>The type, or the inner type of a nullable.</summary>
+				public Type Type;
+
+				/// <summary>What to do with a JSON object: <see cref="PlainObject"/>, <see cref="StringDictionary"/> or <see cref="ParseFirst"/>.</summary>
+				public byte ForObject;
+
+				/// <summary>What to do with a JSON array: <see cref="List"/>, <see cref="Array"/> or <see cref="ParseFirst"/>.</summary>
+				public byte ForArray;
+
+				/// <summary>The type of the values of the dictionary.</summary>
+				public Type ValueType;
+
+				/// <summary>The type of the elements of the list or the array.</summary>
+				public Type ElementType;
+			}
+
+			private static readonly ConcurrentDictionary<Type, ReadShape> ReadShapes = new ConcurrentDictionary<Type, ReadShape>();
+			private static readonly ArrayDict SampleObjectNode = new ArrayDict();
+			private static readonly List<object> SampleArrayNode = new List<object>();
+
+			/// <summary>
+			/// Get the <see cref="ReadShape"/> of a type, or null when a converter reads the type.
+			/// </summary>
+			internal static ReadShape GetReadShape(Type targetType)
+			{
+				if (!ReadShapes.TryGetValue(targetType, out var shape))
+				{
+					shape = BuildReadShape(targetType);
+					ReadShapes[targetType] = shape;
+				}
+
+				// converters come and go, so this is asked every time.
+				if (Converters.ConverterCount > 0 && Converters.TryGetConverter(shape.Type, out _))
+				{
+					return null;
+				}
+
+				return shape;
+			}
+
+			// each test here stands for one branch of ConvertToType, in the order of that
+			// method. A type that takes one of the less common branches is left to that method.
+			private static ReadShape BuildReadShape(Type targetType)
+			{
+				var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+				var shape = new ReadShape { Type = type };
+				if (TryGetSemanticPrimitiveType(type, out _)
+				    || type.IsEnum
+				    || type.IsAbstract
+				    || type.IsInterface
+				    || type.IsPointer
+				    || type.IsGenericTypeDefinition
+				    || type == typeof(string)
+				    || type == typeof(bool)
+				    || type == typeof(long)
+				    || type == typeof(int)
+				    || type == typeof(double)
+				    || type == typeof(float)
+				    || type == typeof(decimal))
+				{
+					return shape;
+				}
+
+				bool isDictionary = typeof(IDictionary).IsAssignableFrom(type);
+				bool isList = typeof(IList).IsAssignableFrom(type);
+
+				if (!type.IsInstanceOfType(SampleObjectNode))
+				{
+					if (isDictionary)
+					{
+						var arguments = type.IsGenericType ? GetGenericArguments(type) : null;
+						if (!isList && !type.IsArray && arguments != null && arguments.Length == 2 && arguments[0] == typeof(string))
+						{
+							shape.ForObject = ReadShape.StringDictionary;
+							shape.ValueType = arguments[1];
+						}
+					}
+					else if (!isList && !type.IsArray)
+					{
+						shape.ForObject = ReadShape.PlainObject;
+					}
+				}
+
+				if (!type.IsInstanceOfType(SampleArrayNode) && !isDictionary)
+				{
+					if (type.IsArray)
+					{
+						if (type.GetArrayRank() == 1 && !type.GetElementType().IsPointer)
+						{
+							shape.ForArray = ReadShape.Array;
+							shape.ElementType = type.GetElementType();
+						}
+					}
+					else if (isList)
+					{
+						shape.ForArray = ReadShape.List;
+						shape.ElementType = type.IsGenericType ? GetGenericArguments(type)[0] : typeof(object);
+					}
+				}
+
+				return shape;
+			}
+
+			// what reflection said about a type the last time it was asked. These used to be
+			// asked again for every list, every dictionary, every missing field and every
+			// semantic value that was read.
+			private static readonly ConcurrentDictionary<Type, Type[]> GenericArgumentsOfTypes = new ConcurrentDictionary<Type, Type[]>();
+			private static readonly ConcurrentDictionary<Type, bool> TypesWithDefaultConstructor = new ConcurrentDictionary<Type, bool>();
+			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticStringConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
+			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticLongConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
+
+			private static Type[] GetGenericArguments(Type type)
+			{
+				if (!GenericArgumentsOfTypes.TryGetValue(type, out var arguments))
+				{
+					arguments = type.GetGenericArguments();
+					GenericArgumentsOfTypes[type] = arguments;
+				}
+
+				return arguments;
+			}
+
+			private static bool HasDefaultConstructor(Type type)
+			{
+				if (!TypesWithDefaultConstructor.TryGetValue(type, out var has))
+				{
+					has = type.GetConstructor(Type.EmptyTypes) != null;
+					TypesWithDefaultConstructor[type] = has;
+				}
+
+				return has;
+			}
+
+			/// <summary>
+			/// Get the public constructor of a semantic type that takes one string, or one long.
+			/// </summary>
+			/// <returns>null when the type has no such constructor</returns>
+			private static System.Reflection.ConstructorInfo GetSemanticConstructor(Type semanticType, Type parameterType)
+			{
+				var cache = parameterType == typeof(string) ? SemanticStringConstructors : SemanticLongConstructors;
+				if (!cache.TryGetValue(semanticType, out var constructor))
+				{
+					constructor = semanticType.GetConstructor(new[] { parameterType });
+					cache[semanticType] = constructor;
+				}
+
+				return constructor;
+			}
+
+			// what was worked out for each type: the primitive type of a semantic type, or null
+			// for a type that is not one. Looking through the interfaces of a type is slow, and it
+			// used to happen for every value that was read.
+			private static readonly ConcurrentDictionary<Type, Type> SemanticPrimitiveTypes = new ConcurrentDictionary<Type, Type>();
+
+			private static bool TryGetSemanticPrimitiveType(Type semanticType, out Type primitiveType)
+			{
+				if (!SemanticPrimitiveTypes.TryGetValue(semanticType, out primitiveType))
+				{
+					primitiveType = null;
+					var interfaces = semanticType.GetInterfaces();
+					for (int i = 0; i < interfaces.Length; i++)
+					{
+						var candidate = interfaces[i];
+						if (candidate.IsGenericType && candidate.GetGenericTypeDefinition().FullName == BeamSemanticInterfaceFullName)
+						{
+							primitiveType = candidate.GetGenericArguments()[0];
+							break;
+						}
+					}
+
+					SemanticPrimitiveTypes[semanticType] = primitiveType;
+				}
+
+				return primitiveType != null;
 			}
 
 			private static object ConstructSemantic(Type semanticType, Type primitiveType, object node)
@@ -1283,7 +1965,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// and preserve formatting (leading zeros etc) or validate (ServiceName).
 				if (node is string s)
 				{
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor != null) return stringCtor.Invoke(new object[] { s });
 
 					if (primitiveType == typeof(long))
@@ -1294,7 +1976,7 @@ namespace Beamable.Serialization.SmallerJSON
 							throw new FormatException($"Cannot parse '{s}' as long for semantic type [{semanticType.FullName}].");
 						}
 
-						var longCtor = semanticType.GetConstructor(new[] { typeof(long) });
+						var longCtor = GetSemanticConstructor(semanticType, typeof(long));
 						if (longCtor != null) return longCtor.Invoke(new object[] { parsed });
 					}
 
@@ -1306,11 +1988,11 @@ namespace Beamable.Serialization.SmallerJSON
 				if (primitiveType == typeof(long))
 				{
 					var l = Convert.ToInt64(node, System.Globalization.CultureInfo.InvariantCulture);
-					var longCtor = semanticType.GetConstructor(new[] { typeof(long) });
+					var longCtor = GetSemanticConstructor(semanticType, typeof(long));
 					if (longCtor != null) return longCtor.Invoke(new object[] { l });
 
 					// Some semantic types might only expose ctor(string); allow numeric -> string as fallback.
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor != null) return stringCtor.Invoke(new object[] { l.ToString(System.Globalization.CultureInfo.InvariantCulture) });
 
 					throw new MissingMethodException($"Semantic type [{semanticType.FullName}] must have ctor(long) or ctor(string).");
@@ -1319,7 +2001,7 @@ namespace Beamable.Serialization.SmallerJSON
 				// If semantic primitive is string, coerce to string
 				if (primitiveType == typeof(string))
 				{
-					var stringCtor = semanticType.GetConstructor(new[] { typeof(string) });
+					var stringCtor = GetSemanticConstructor(semanticType, typeof(string));
 					if (stringCtor == null)
 						throw new MissingMethodException($"Semantic type [{semanticType.FullName}] must have ctor(string).");
 

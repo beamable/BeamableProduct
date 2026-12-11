@@ -1,0 +1,95 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <PackageId>Beamable.SmallerJSON</PackageId>
+        <Authors>Beamable Team</Authors>
+        <Company>Beamable</Company>
+        <PackageTags>Beamable;JSON;Serialization;Unity;Games</PackageTags>
+        <PackageProjectUrl>https://beamable.com</PackageProjectUrl>
+        <PackageReleaseNotes>https://github.com/beamable/BeamableProduct/blob/main/smallerjson/CHANGELOG.md</PackageReleaseNotes>
+        <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+        <PackageIcon>icon.jpg</PackageIcon>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <Description>
+            SmallerJSON is the small, allocation-conscious JSON parser and serializer used by the
+            Beamable Unity SDK and Beamable C# Microservices. It reads and writes fields in the
+            style of Unity's serialization ([SerializeField], [NonSerialized], serialization
+            callbacks) and works in plain C# projects.
+        </Description>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);1591</NoWarn>
+
+        <!-- the stream serializers under Streams read and write Vector2, Color, Rect and the other
+             Unity value types. Outside Unity those types come from the UnityEngine stubs. -->
+        <DefineConstants>$(DefineConstants);BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES</DefineConstants>
+
+        <AssemblyName>Beamable.SmallerJSON</AssemblyName>
+        <RootNamespace>Beamable.Serialization.SmallerJSON</RootNamespace>
+        <OutputType>Library</OutputType>
+
+        <!--
+            The version is set explicitly from smallerjson/Directory.Build.props, so that the
+            VersionPrefix / version-suffix that build/bin/release-nuget.sh passes to the whole
+            LocalBuild solution does not change it. A global -p:PackageVersion (dev.sh, PR builds)
+            still overrides the package version, which is what local 0.0.123.N builds need.
+        -->
+        <Version>$(SmallerJsonVersion)</Version>
+
+        <PackageOutputPath>./nupkg</PackageOutputPath>
+
+        <!--
+            netstandard2.0 is what Unity and Beamable.Common use. net8.0 exists so that the code
+            in the Modern folder can use APIs that netstandard2.0 does not have.
+
+            Everything under Runtime and Streams is also compiled by Unity, from source, so it must
+            stay C# 8. The netstandard2.0 build enforces that.
+
+            The Modern folder is for .NET 8 and later and may use a newer language version. Unity
+            gets it as source too, because Unity runs scripts on .NET from version 7 on and then
+            defines NET8_0_OR_GREATER like the net8.0 build here. So every file in it is wrapped
+            in "#if NET8_0_OR_GREATER" as a whole. The netstandard2.0 build compiles the folder as
+            well, to nothing: a file that is not wrapped fails there, as it would in an older Unity.
+        -->
+        <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+        <LangVersion>8</LangVersion>
+        <LangVersion Condition="'$(TargetFramework)' == 'net8.0'">12</LangVersion>
+
+        <!-- the searches in Runtime/Internal/JsonScan.cs read several characters at a time through
+             a pointer. In Unity the same is allowed by allowUnsafeCode in SmallerJSON.asmdef. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+        <!--
+            Fails the pack when the two target frameworks do not have the same public API.
+            After the first release, also set PackageValidationBaselineVersion to the last
+            released version, so that a breaking change against it fails the pack as well:
+
+            <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+        -->
+        <EnablePackageValidation>true</EnablePackageValidation>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath=""/>
+        <None Include="$(MSBuildThisFileDirectory)/../../icon.jpg" Pack="true" PackagePath=""/>
+        <None Include="$(MSBuildThisFileDirectory)/../README.md" Pack="true" PackagePath=""/>
+
+        <!-- SerializeField and ISerializationCallbackReceiver come from the UnityEngine stubs. -->
+        <ProjectReference Include="..\..\microservice\unityEngineStubs\unityenginestubs.csproj" />
+    </ItemGroup>
+
+    <ItemGroup Label="Pack: source code">
+        <!-- the Unity SDK vendors this source; see the CopyCodeToUnity target in beamable.common.csproj -->
+        <None Include="Runtime/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+        <None Include="Modern/**/*.cs" PackagePath="content/sourceCode/Runtime/SmallerJSON/Modern" Pack="True" />
+        <!-- In Unity the stream serializers and the pools are compiled into the Common assembly,
+             at the paths they have always had. -->
+        <None Include="Streams/JsonSerializable/**/*.cs" PackagePath="content/sourceCode/Runtime/JsonSerializable" Pack="True" />
+        <None Include="Streams/Pooling/**/*.cs" PackagePath="content/sourceCode/Runtime/Pooling" Pack="True" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Beamable.SmallerJSON.Tests" />
+        <InternalsVisibleTo Include="Beamable.SmallerJSON.Benchmarks" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,270 @@
+### literal null
+null
+### literal true
+true
+### literal false
+false
+### literal True
+null
+### literal NULL
+null
+### literal nul
+null
+### literal NaN
+null
+### literal Infinity
+null
+### literal -Infinity
+-0D
+### number zero
+0L
+### number negative zero
+0L
+### number int
+42L
+### number negative int
+-42L
+### number long max
+9223372036854775807L
+### number long min
+-9.223372036854776E+18D
+### number above long max
+9.223372036854776E+18D
+### number ulong max
+1.8446744073709552E+19D
+### number 30 digits
+1.2345678901234568E+29D
+### number decimal
+1.5D
+### number decimal zero fraction
+1D
+### number small decimal
+0.1D
+### number many decimals
+3.141592653589793D
+### number exponent
+100000D
+### number exponent upper plus
+100000D
+### number exponent negative
+-0.0015D
+### number exponent too large
+InfinityD
+### number exponent tiny
+0D
+### number leading zeros
+123L
+### number leading plus
+null
+### number leading dot
+null
+### number trailing dot
+5D
+### number hex
+0L
+### number minus only
+-0D
+### number double minus
+1D
+### string empty
+""
+### string plain
+"hello world"
+### string simple escapes
+"q\" b\\ s/ \u0008 \u000c \u000a \u000d \u0009"
+### string unicode escape
+"A\u00e9\u4e2d"
+### string unicode escape upper hex
+"\u00e9\u4e2d"
+### string escaped surrogate pair
+"\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd"
+### string escaped lone high surrogate
+"\ufffd\ufffd\ufffd"
+### string escaped lone low surrogate
+"\ufffd\ufffd\ufffd"
+### string escaped nul
+"a\u0000b"
+### string raw two byte
+"caf\u00e9"
+### string raw three byte
+"\u4e2d\u6587"
+### string raw four byte
+"\ud83d\ude00"
+### string raw tab
+"a\u0009b"
+### string raw newline
+"a\u000ab"
+### string unknown escape
+"ab"
+### string short unicode escape
+""
+### string bad unicode escape
+"\u0000"
+### string unterminated
+"abc"
+### string unterminated escape
+"abc"
+### string single quotes
+null
+### string looks like number
+"123"
+### string with structure characters
+"{[,:]}"
+### string only escape
+"\u000a"
+### string starts with escape
+"\u000aabc"
+### string ends with escape
+"abc\u000a"
+### string escaped quote at end
+"abc\""
+### string escape then long run
+"a\u000abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+### string long run then escape
+"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\u0009"
+### string consecutive escapes
+"\\\"\u000a\u0009/\u0008\u000c\u000d"
+### string escapes between runs
+"ab\u000acd\u0009ef\\gh\"ij"
+### string unicode escape then run
+"Abcd"
+### string run then unicode escape
+"abcD"
+### string unicode escapes between runs
+"aBcDe"
+### string two digit unicode escape after run
+"ab"
+### string three digit unicode escape after run
+"ab@"
+### string unicode escape cut by end of input
+"abA"
+### string escape then raw non ascii
+"\u000a\u00e9\u4e2d"
+### string raw non ascii then escape
+"\u00e9\u0009\ud83d\ude00x"
+### string raw non ascii between escapes
+"\u000a\u00e9\u000a\u4e2d\u000a"
+### string unknown escape between runs
+"abcdef"
+### string backslash before closing quote of next
+["a\\","b"]
+### strings in array with escapes
+["plain","e\u000ascaped","","plain again","\""]
+### object escaped keys and values
+{"a\u0009b":"c\u000ad","plain":"x","A":"B"}
+### object repeated keys
+[{"k":1L,"k\u000a":2L},{"k":3L,"k\u000a":4L},{"k":5L,"other":6L}]
+### object many distinct keys
+{"k00":0L,"k01":1L,"k02":2L,"k03":3L,"k04":4L,"k05":5L,"k06":6L,"k07":7L,"k08":8L,"k09":9L,"k10":10L,"k11":11L,"k12":12L,"k13":13L,"k14":14L,"k15":15L,"k16":16L,"k17":17L,"k18":18L,"k19":19L,"k20":20L,"k21":21L,"k22":22L,"k00":23L}
+### number followed by letters
+12L
+### number followed by brace
+[12L]
+### numbers with exponents in array
+null
+### number then whitespace then close
+[1L]
+### long whitespace runs
+{"a":1L}
+### whitespace other kinds
+null
+### whitespace inside string kept
+"  a \u0009 b  "
+### array empty
+[]
+### array empty with space
+[]
+### array of ints
+[1L,2L,3L]
+### array mixed
+[1L,"a",true,null,1.5D,{},[]]
+### array nested
+[[1L,[2L,[3L]]],[]]
+### array trailing comma
+[1L,2L]
+### array leading comma
+[1L]
+### array double comma
+[1L,2L]
+### array missing comma
+[1L,2L]
+### array unterminated
+null
+### array only close
+null
+### array wrong close
+null
+### object empty
+{}
+### object empty with space
+{}
+### object one
+{"a":1L}
+### object key order
+{"z":1L,"a":2L,"m":3L}
+### object nested
+{"a":{"b":{"c":[1L,{"d":null}]}}}
+### object duplicate keys
+{"a":1L,"a":2L}
+### object empty key
+{"":1L}
+### object escaped key
+{"a\u000ab":1L,"A":2L}
+### object unicode key
+{"caf\u00e9":1L}
+### object trailing comma
+{"a":1L}
+### object missing colon
+null
+### object missing value
+null
+### object missing comma
+{"a":1L,"b":2L}
+### object unquoted key
+null
+### object number key
+null
+### object single quoted key
+null
+### object unterminated
+null
+### object unterminated after key
+null
+### object only close
+null
+### object all value kinds
+{"s":"x","i":1L,"d":1.5D,"t":true,"f":false,"n":null,"a":[],"o":{}}
+### whitespace everywhere
+{"a":[1L,2L],"b":{}}
+### whitespace only
+null
+### empty input
+null
+### trailing garbage after object
+{}
+### trailing garbage after number
+1L
+### two documents
+{}
+### line comment
+null
+### block comment
+null
+### byte order mark
+null
+### form feed whitespace
+null
+### non breaking space
+null
+### deep arrays
+[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+### deep objects
+{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1L}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+### long string
+"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh"
+### null bytes
+null
+### invalid utf8 in string
+"\ufffd(\ufffd"
+### truncated utf8 in string
+"\ufffd"

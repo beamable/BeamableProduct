@@ -1,0 +1,306 @@
+### full content: document
+{"id":"goldenSerializer.sample","version":"123","properties":{"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"Auto":{"data":"auto property"},"big":{"data":9223372036854775807},"branch":{"data":{"counts":{"one":1},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":8,"kind":"First","label":"branch leaf","tags":[],"weight":8},"leafArray":[],"leaves":[{"bonus":{"HasValue":false,"Value":0},"id":9,"kind":"First","label":"nine","tags":[],"weight":9}],"name":"branch","price":"currency.gems"}},"color":{"data":{"a":1,"b":0.75,"g":0.5,"r":0.25}},"counts":{"data":{"b":2,"a":1,"key \"quoted\"":3}},"currencyLink":{"$link":"currency.gems"},"currencyRef":{"data":"currency.gems"},"doubles":{"data":[0,-0.5,1E+300,5E-324]},"emptyList":{"data":[]},"escapedText":{"data":"quote \" backslash \\ slash / newline \n tab \t bell \u0007 e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00"},"flag":{"data":true},"flags":{"data":"A, C"},"grid":{"data":[[1,2],[],null]},"hiddenMarked":{"data":6},"ints":{"data":[3,2,1]},"kind":{"data":"Second"},"kinds":{"data":["Third","First"]},"leaf":{"data":{"bonus":70,"id":7,"kind":"Second","label":"leaf","maybe":71,"tags":["x","y"],"weight":7.25}},"leafArray":{"data":[{"bonus":{"HasValue":false,"Value":0},"id":4,"kind":"First","label":"in array","tags":[],"weight":4}]},"leaves":{"data":[{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"first","tags":[],"weight":0.5},null,{"bonus":{"HasValue":false,"Value":0},"id":3,"kind":"First","label":null,"tags":[],"weight":0}]},"letter":{"data":65},"linkArray":{"$links":["currency.coins"]},"links":{"$links":["currency.gems","currency.coins"]},"money":{"data":12.5},"name":{"data":null},"nullableKind":{"data":"Third"},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableSet":{"data":5},"nullArray":{"data":[]},"nullAsset":{"data":{"referenceKey":"","subObjectName":""}},"nullCounts":{"data":{}},"nullLeaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"nullList":{"data":[]},"nullNoDefault":{"data":null},"nullPlain":{"data":null},"nullRef":{"data":null},"nullText":{"data":null},"number":{"data":-12},"optionalKind":{"data":"Third"},"optionalLeaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"in optional","tags":[],"weight":1.5}},"optionalList":{"data":[1,2]},"optionalSet":{"data":3},"optionalText":{"data":"optional \"text\""},"plain":{"data":{"value":5}},"point":{"data":{"x":-1,"y":0.25}},"precise":{"data":0.3333333333333333},"receiver":{"data":{"afterCalls":0,"beforeCalls":1,"raw":4}},"refs":{"data":["currency.gems","currency.coins"]},"renamed":{"data":1},"renamedWithFormer":{"data":2},"signedTiny":{"data":-128},"single":{"data":0.1},"small":{"data":-300},"sprite":{"data":{"referenceKey":"guid-2","subObjectName":""}},"strings":{"data":["a",null,"","c \"quoted\""]},"text":{"data":"plain text"},"tiny":{"data":255},"unsignedBig":{"data":9000000000000000000},"unsignedNumber":{"data":4000000000},"unsignedSmall":{"data":65535},"wordLists":{"data":{"list":["x","y"],"none":null}},"words":{"data":{"hello":"world","empty":"","none":null}}}}
+### full content: properties
+{"asset":{"data":{"referenceKey":"guid-1","subObjectName":"sub"}},"Auto":{"data":"auto property"},"big":{"data":9223372036854775807},"branch":{"data":{"counts":{"one":1},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":8,"kind":"First","label":"branch leaf","tags":[],"weight":8},"leafArray":[],"leaves":[{"bonus":{"HasValue":false,"Value":0},"id":9,"kind":"First","label":"nine","tags":[],"weight":9}],"name":"branch","price":"currency.gems"}},"color":{"data":{"a":1,"b":0.75,"g":0.5,"r":0.25}},"counts":{"data":{"b":2,"a":1,"key \"quoted\"":3}},"currencyLink":{"$link":"currency.gems"},"currencyRef":{"data":"currency.gems"},"doubles":{"data":[0,-0.5,1E+300,5E-324]},"emptyList":{"data":[]},"escapedText":{"data":"quote \" backslash \\ slash / newline \n tab \t bell \u0007 e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00"},"flag":{"data":true},"flags":{"data":"A, C"},"grid":{"data":[[1,2],[],null]},"hiddenMarked":{"data":6},"ints":{"data":[3,2,1]},"kind":{"data":"Second"},"kinds":{"data":["Third","First"]},"leaf":{"data":{"bonus":70,"id":7,"kind":"Second","label":"leaf","maybe":71,"tags":["x","y"],"weight":7.25}},"leafArray":{"data":[{"bonus":{"HasValue":false,"Value":0},"id":4,"kind":"First","label":"in array","tags":[],"weight":4}]},"leaves":{"data":[{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"first","tags":[],"weight":0.5},null,{"bonus":{"HasValue":false,"Value":0},"id":3,"kind":"First","label":null,"tags":[],"weight":0}]},"letter":{"data":65},"linkArray":{"$links":["currency.coins"]},"links":{"$links":["currency.gems","currency.coins"]},"money":{"data":12.5},"name":{"data":null},"nullableKind":{"data":"Third"},"nullablePoint":{"data":{"x":1,"y":2.5}},"nullableSet":{"data":5},"nullArray":{"data":[]},"nullAsset":{"data":{"referenceKey":"","subObjectName":""}},"nullCounts":{"data":{}},"nullLeaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"nullList":{"data":[]},"nullNoDefault":{"data":null},"nullPlain":{"data":null},"nullRef":{"data":null},"nullText":{"data":null},"number":{"data":-12},"optionalKind":{"data":"Third"},"optionalLeaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"in optional","tags":[],"weight":1.5}},"optionalList":{"data":[1,2]},"optionalSet":{"data":3},"optionalText":{"data":"optional \"text\""},"plain":{"data":{"value":5}},"point":{"data":{"x":-1,"y":0.25}},"precise":{"data":0.3333333333333333},"receiver":{"data":{"afterCalls":0,"beforeCalls":1,"raw":4}},"refs":{"data":["currency.gems","currency.coins"]},"renamed":{"data":1},"renamedWithFormer":{"data":2},"signedTiny":{"data":-128},"single":{"data":0.1},"small":{"data":-300},"sprite":{"data":{"referenceKey":"guid-2","subObjectName":""}},"strings":{"data":["a",null,"","c \"quoted\""]},"text":{"data":"plain text"},"tiny":{"data":255},"unsignedBig":{"data":9000000000000000000},"unsignedNumber":{"data":4000000000},"unsignedSmall":{"data":65535},"wordLists":{"data":{"list":["x","y"],"none":null}},"words":{"data":{"hello":"world","empty":"","none":null}}}
+### full content: checksum
+fe80ab16c69429501a8c8d77107de75058849a0a
+### default content: document
+{"id":"goldenSerializer.empty","version":"","properties":{"asset":{"data":{"referenceKey":"","subObjectName":""}},"Auto":{"data":null},"big":{"data":0},"branch":{"data":{"counts":{},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0},"leafArray":[],"leaves":[],"name":null,"price":null}},"color":{"data":{"a":0,"b":0,"g":0,"r":0}},"counts":{"data":{}},"currencyLink":{"data":null},"currencyRef":{"data":null},"doubles":{"data":[]},"emptyList":{"data":[]},"escapedText":{"data":null},"flag":{"data":false},"flags":{"data":"None"},"grid":{"data":[]},"hiddenMarked":{"data":0},"ints":{"data":[]},"kind":{"data":"First"},"kinds":{"data":[]},"leaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"leafArray":{"data":[]},"leaves":{"data":[]},"letter":{"data":0},"linkArray":{"data":[]},"links":{"data":[]},"money":{"data":0},"name":{"data":null},"nullArray":{"data":[]},"nullAsset":{"data":{"referenceKey":"","subObjectName":""}},"nullCounts":{"data":{}},"nullLeaf":{"data":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}},"nullList":{"data":[]},"nullNoDefault":{"data":null},"nullPlain":{"data":null},"nullRef":{"data":null},"nullText":{"data":null},"number":{"data":0},"plain":{"data":null},"point":{"data":{"x":0,"y":0}},"precise":{"data":0},"receiver":{"data":{"afterCalls":0,"beforeCalls":0,"raw":0}},"refs":{"data":[]},"renamed":{"data":0},"renamedWithFormer":{"data":0},"signedTiny":{"data":0},"single":{"data":0},"small":{"data":0},"sprite":{"data":{"referenceKey":"","subObjectName":""}},"strings":{"data":[]},"text":{"data":null},"tiny":{"data":0},"unsignedBig":{"data":0},"unsignedNumber":{"data":0},"unsignedSmall":{"data":0},"wordLists":{"data":{}},"words":{"data":{}}}}
+### default content: checksum
+9eb6ccaa3122b9ca07f418d0739f391868b376d5
+### small content: document
+{"id":"goldenSmall.one","version":"v","properties":{"bonus":{"data":2},"name":{"data":null},"number":{"data":1},"text":{"data":"t"}}}
+### receiver: calls after a document was written
+before=1 after=0
+### argument: true as Boolean
+true
+### argument: false as Boolean
+false
+### argument: int as Int32
+-12
+### argument: int max as Int32
+2147483647
+### argument: long min as Int64
+-9223372036854775808
+### argument: long max as Int64
+9223372036854775807
+### argument: short as Int16
+-300
+### argument: byte as Byte
+255
+### argument: sbyte as SByte
+-128
+### argument: ushort as UInt16
+65535
+### argument: uint as UInt32
+4000000000
+### argument: ulong max as UInt64
+18446744073709551615
+### argument: ulong max as Object
+{}
+### argument: uint as Object
+{}
+### argument: int as Object
+5
+### argument: float 0.1 as Single
+0.1
+### argument: float max as Single
+3.4028235E+38
+### argument: float epsilon as Single
+1E-45
+### argument: float negative zero as Single
+-0
+### argument: float whole as Single
+3
+### argument: float NaN as Single
+NaN
+### argument: float infinity as Single
+Infinity
+### argument: double 0.1 as Double
+0.1
+### argument: double third as Double
+0.3333333333333333
+### argument: double big as Double
+1E+300
+### argument: double max as Double
+1.7976931348623157E+308
+### argument: double epsilon as Double
+5E-324
+### argument: double negative zero as Double
+-0
+### argument: double whole as Double
+3
+### argument: double NaN as Double
+THROWS CannotSerializeException
+### argument: double negative infinity as Double
+THROWS CannotSerializeException
+### argument: decimal as Decimal
+12.5
+### argument: decimal max as Decimal
+7.922816251426434E+28
+### argument: decimal small as Decimal
+1.0000000000000001E-28
+### argument: char A as Char
+65
+### argument: char e-acute as Char
+233
+### argument: char zero as Char
+0
+### argument: string as String
+"plain"
+### argument: string empty as String
+""
+### argument: string escapes as String
+"quote \" backslash \\ slash / newline \n return \r tab \t bell \u0007 delete \u007f"
+### argument: string unicode as String
+"e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00 lone surrogate \ud83d"
+### argument: enum as GoldenKind
+"Second"
+### argument: enum flags as GoldenFlags
+"A, C"
+### argument: enum flags none as GoldenFlags
+"None"
+### argument: enum undefined as GoldenKind
+"42"
+### argument: DateTime as DateTime
+{}
+### argument: Guid as Guid
+{}
+### argument: null as Void
+null
+### null string: Void
+null
+### argument: null as Object
+{}
+### null string: Object
+{}
+### argument: null as String
+null
+### null string: String
+null
+### argument: null as Int32
+0
+### null string: Int32
+0
+### argument: null as Int32?
+0
+### null string: Int32?
+0
+### argument: null as List<Int32>
+[]
+### null string: List<Int32>
+[]
+### argument: null as Int32[]
+[]
+### null string: Int32[]
+[]
+### argument: null as IList
+[]
+### null string: IList
+[]
+### argument: null as GoldenLeaf
+{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}
+### null string: GoldenLeaf
+{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}
+### argument: null as GoldenBranch
+{"counts":{},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0},"leafArray":[],"leaves":[],"name":null,"price":null}
+### null string: GoldenBranch
+{"counts":{},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0},"leafArray":[],"leaves":[],"name":null,"price":null}
+### argument: null as GoldenPlain
+null
+### null string: GoldenPlain
+null
+### argument: null as GoldenNoDefault
+null
+### null string: GoldenNoDefault
+null
+### argument: null as GoldenPoint
+{"x":0,"y":0}
+### null string: GoldenPoint
+{"x":0,"y":0}
+### argument: null as GoldenPoint?
+{"x":0,"y":0}
+### null string: GoldenPoint?
+{"x":0,"y":0}
+### argument: null as GoldenKind
+null
+### null string: GoldenKind
+null
+### argument: null as OptionalInt
+{"HasValue":false,"Value":0}
+### null string: OptionalInt
+{"HasValue":false,"Value":0}
+### argument: null as OptionalGoldenLeaf
+{"HasValue":false,"Value":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}}
+### null string: OptionalGoldenLeaf
+{"HasValue":false,"Value":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}}
+### argument: null as CurrencyRef
+null
+### null string: CurrencyRef
+null
+### argument: null as CurrencyLink
+null
+### null string: CurrencyLink
+null
+### argument: null as AssetReference
+null
+### null string: AssetReference
+null
+### argument: null as SerializableDictionaryStringToInt
+{}
+### null string: SerializableDictionaryStringToInt
+{}
+### argument: null as Dictionary<String,Int32>
+{}
+### null string: Dictionary<String,Int32>
+{}
+### argument: null as Color
+null
+### null string: Color
+null
+### argument: null as GoldenReceiver
+{"afterCalls":0,"beforeCalls":0,"raw":0}
+### null string: GoldenReceiver
+{"afterCalls":0,"beforeCalls":0,"raw":0}
+### argument: list of int as List<Int32>
+[3,2,1]
+### argument: list empty as List<Int32>
+[]
+### argument: array of string as String[]
+["a",null,"","c \"quoted\""]
+### argument: list of object as List<Object>
+[1,"two",3.5,true,null,99,"Third",[1],{"x":1,"y":2}]
+### argument: array of arrays as Int32[][]
+[[1,2],[],null]
+### argument: list of leaf as List<GoldenLeaf>
+[{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"first","tags":[],"weight":0.5},null]
+### argument: array of point as GoldenPoint[]
+[{"x":1,"y":2},{"x":0,"y":0}]
+### argument: list of nullable as List<Int32?>
+[1,null]
+### argument: list of optional as List<OptionalInt>
+[{"HasValue":true,"Value":1},{"HasValue":false,"Value":0},null]
+### argument: list of ref as List<CurrencyRef>
+["currency.gems",null,null]
+### argument: list of link as List<CurrencyLink>
+["currency.gems"]
+### argument: list of map as List<SerializableDictionaryStringToInt>
+[{"a":1}]
+### argument: map of int as Dictionary<String,Int32>
+{"b":2,"a":1}
+### argument: map with int keys as Dictionary<Int32,String>
+{"2":"two","1":"one"}
+### argument: map with an empty key as Dictionary<String,Int32>
+{"kept":2}
+### argument: map with keys to escape as Dictionary<String,Int32>
+{"quote \" backslash \\ newline \n e-acute \u00e9":1}
+### argument: map empty as Dictionary<String,Int32>
+{}
+### argument: map of object as Dictionary<String,Object>
+{"number":1,"text":"t","null":null,"list":[1,2],"leaf":{"id":1,"label":"in a map","weight":0.5,"hidden":99,"bonus":null,"maybe":null,"tags":null,"kind":0},"point":{"x":1,"y":2},"kind":2,"char":"c","float":0.1,"optional":{"Value":1,"HasValue":true},"ref":{"Id":"currency.gems"},"nested":{"deep":1}}
+### argument: map of int, serializable as SerializableDictionaryStringToInt
+{"one":1,"two":2}
+### argument: map of string array as SerializableDictionaryStringToStringArray
+{"list":["x","y"],"none":null}
+### argument: ArrayDict as ArrayDict
+{"a":1,"b":{"c":"d"}}
+### argument: ref as CurrencyRef
+"currency.gems"
+### argument: ref without id as CurrencyRef
+null
+### argument: ref with id to escape as CurrencyRef
+"currency.\"gems\""
+### argument: link as CurrencyLink
+"currency.gems"
+### argument: asset as AssetReference
+{"referenceKey":"guid-1","subObjectName":"sub"}
+### argument: asset without values as AssetReference
+{"referenceKey":"","subObjectName":""}
+### argument: asset sprite as AssetReferenceSprite
+{"referenceKey":"guid-2","subObjectName":""}
+### argument: leaf as GoldenLeaf
+{"bonus":70,"id":7,"kind":"Third","label":"leaf","maybe":71,"tags":["x"],"weight":7.25}
+### argument: leaf default as GoldenLeaf
+{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0}
+### argument: leaf as Object
+{}
+### argument: branch as GoldenBranch
+{"counts":{},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":8,"kind":"First","label":"b","tags":[],"weight":8},"leafArray":[],"leaves":[],"name":"branch","price":"currency.gems"}
+### argument: branch default as GoldenBranch
+{"counts":{},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0},"leafArray":[],"leaves":[],"name":null,"price":null}
+### argument: plain as GoldenPlain
+{"value":5}
+### argument: no default constructor as GoldenNoDefault
+{"value":5}
+### argument: point as GoldenPoint
+{"x":-1,"y":0.25}
+### argument: nullable point as GoldenPoint?
+{}
+### argument: color as Color
+{"a":1,"b":0.75,"g":0.5,"r":0.25}
+### argument: optional int as OptionalInt
+{"HasValue":true,"Value":3}
+### argument: optional int without value as OptionalInt
+{"HasValue":false,"Value":0}
+### argument: optional leaf as OptionalGoldenLeaf
+{"HasValue":true,"Value":{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"o","tags":[],"weight":1}}
+### argument: receiver as GoldenReceiver
+{"afterCalls":0,"beforeCalls":0,"raw":4}
+### argument: raw json provider as PropertyValue
+{"rawJson":"{\"raw\":1}"}
+### argument: content as GoldenContent
+{"asset":{"referenceKey":"guid-1","subObjectName":"sub"},"Auto":"auto property","big":9223372036854775807,"branch":{"counts":{"one":1},"leaf":{"bonus":{"HasValue":false,"Value":0},"id":8,"kind":"First","label":"branch leaf","tags":[],"weight":8},"leafArray":[],"leaves":[{"bonus":{"HasValue":false,"Value":0},"id":9,"kind":"First","label":"nine","tags":[],"weight":9}],"name":"branch","price":"currency.gems"},"color":{"a":1,"b":0.75,"g":0.5,"r":0.25},"counts":{"b":2,"a":1,"key \"quoted\"":3},"currencyLink":"currency.gems","currencyRef":"currency.gems","doubles":[0,-0.5,1E+300,5E-324],"emptyList":[],"escapedText":"quote \" backslash \\ slash / newline \n tab \t bell \u0007 e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00","flag":true,"flags":"A, C","grid":[[1,2],[],null],"hiddenMarked":6,"ints":[3,2,1],"kind":"Second","kinds":["Third","First"],"leaf":{"bonus":70,"id":7,"kind":"Second","label":"leaf","maybe":71,"tags":["x","y"],"weight":7.25},"leafArray":[{"bonus":{"HasValue":false,"Value":0},"id":4,"kind":"First","label":"in array","tags":[],"weight":4}],"leaves":[{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"first","tags":[],"weight":0.5},null,{"bonus":{"HasValue":false,"Value":0},"id":3,"kind":"First","label":null,"tags":[],"weight":0}],"letter":65,"linkArray":["currency.coins"],"links":["currency.gems","currency.coins"],"money":12.5,"name":null,"nullableKind":"Third","nullablePoint":{"x":1,"y":2.5},"nullableSet":5,"nullArray":[],"nullAsset":null,"nullCounts":{},"nullLeaf":{"bonus":{"HasValue":false,"Value":0},"id":0,"kind":"First","label":null,"tags":[],"weight":0},"nullList":[],"nullNoDefault":null,"nullPlain":null,"nullRef":null,"nullText":null,"number":-12,"optionalKind":"Third","optionalLeaf":{"bonus":{"HasValue":false,"Value":0},"id":1,"kind":"First","label":"in optional","tags":[],"weight":1.5},"optionalList":[1,2],"optionalNull":{"HasValue":false,"Value":0},"optionalSet":3,"optionalText":"optional \"text\"","plain":{"value":5},"point":{"x":-1,"y":0.25},"precise":0.3333333333333333,"receiver":{"afterCalls":0,"beforeCalls":0,"raw":4},"refs":["currency.gems","currency.coins"],"renamed":1,"renamedWithFormer":2,"signedTiny":-128,"single":0.1,"small":-300,"sprite":{"referenceKey":"guid-2","subObjectName":""},"strings":["a",null,"","c \"quoted\""],"text":"plain text","tiny":255,"unsignedBig":9000000000000000000,"unsignedNumber":4000000000,"unsignedSmall":65535,"wordLists":{"list":["x","y"],"none":null},"words":{"hello":"world","empty":"","none":null}}
+### argument: twins as GoldenTwins
+{"a":2}
+### argument: twins, both with a value as GoldenTwinsWithOptional
+{"a":2}
+### argument: twins, one without a value as GoldenTwinsWithOptional
+{"a":2}
+### argument: twins in a list as List<GoldenTwinsWithOptional>
+[{"a":2},{"a":2}]
+### twins as content
+THROWS ArgumentException
+### twins inside content, writable
+{"id":"goldenTwinHolder.one","version":"v","properties":{"list":{"data":[{"a":2}]},"name":{"data":null},"twins":{"data":{"a":0}}}}
+### twins inside content
+{"id":"goldenTwinHolder.one","version":"v","properties":{"list":{"data":[]},"name":{"data":null},"twins":{"data":{"a":2}}}}

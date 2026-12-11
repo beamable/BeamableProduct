@@ -35,12 +35,22 @@
         <ProjectReference Include="..\..\microservice\unityenginestubs.addressables\unityenginestubs.addressables.csproj" />
         <ProjectReference Include="..\..\microservice\unityEngineStubs\unityenginestubs.csproj" />
         <ProjectReference Include="..\..\microservice\unrealenginestubs\unrealenginestubs.csproj" />
+        <!-- SmallerJSON is its own package with its own version. See smallerjson/README.md -->
+        <ProjectReference Include="..\..\smallerjson\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj" />
     </ItemGroup>
     <ItemGroup Label="Pack: custom targets">
         <None Include="Targets/Beamable.Common.*" PackagePath="build/netstandard2.0" Pack="True"/>
     </ItemGroup>
     <ItemGroup Label="Pack: source code">
         <None Include="Runtime/**/*.cs" PackagePath="content/sourceCode/Runtime" Pack="True" />
+        <!-- the Unity SDK still vendors the SmallerJSON source next to the rest of the shared code,
+             so it is packed at the path it has always had. -->
+        <None Include="../../smallerjson/Beamable.SmallerJSON/Runtime/**/*.cs" LinkBase="SmallerJSON" PackagePath="content/sourceCode/Runtime/SmallerJSON" Pack="True" />
+        <None Include="../../smallerjson/Beamable.SmallerJSON/Modern/**/*.cs" LinkBase="SmallerJSON/Modern" PackagePath="content/sourceCode/Runtime/SmallerJSON/Modern" Pack="True" />
+        <!-- the JsonSerializable streams and the pools live in the SmallerJSON package too. In Unity
+             they stay part of the Common assembly, in the folders they have always been in. -->
+        <None Include="../../smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable/**/*.cs" LinkBase="SmallerJSON.Streams/JsonSerializable" PackagePath="content/sourceCode/Runtime/JsonSerializable" Pack="True" />
+        <None Include="../../smallerjson/Beamable.SmallerJSON/Streams/Pooling/**/*.cs" LinkBase="SmallerJSON.Streams/Pooling" PackagePath="content/sourceCode/Runtime/Pooling" Pack="True" />
     </ItemGroup>
     
     <ItemGroup>
@@ -54,7 +64,7 @@
     >
         <!-- run the CLI, only building it if it needs to be built by using `dotnet run`. Make sure to pass the BEAM_COPY_CODE_TO_UNITY=false property to prevent a recursive loop. -->
         <Message Text="Copying commmon code to unity!" Importance="high" />
-        <Exec Command="dotnet run -f $(TargetFramework) --project ../cli/ -p:BEAM_COPY_CODE_TO_UNITY=false $(BeamCopyCommonFlags) -- unity release-shared-code ../beamable.common/beamable.common.csproj ../../client com.beamable Common . --logs v --no-redirect --emit-log-streams --no-log-file" EnvironmentVariables="BEAM_AUTO_SETUP_TELEMETRY=false"/>
+        <Exec Command="dotnet run -f $(TargetFramework) --project ../cli/ -p:BEAM_COPY_CODE_TO_UNITY=false $(BeamCopyCommonFlags) -- unity release-shared-code ../beamable.common/beamable.common.csproj ../../client com.beamable Common . --extra-source ../../smallerjson/Beamable.SmallerJSON/Runtime=Runtime/SmallerJSON --extra-source ../../smallerjson/Beamable.SmallerJSON/Modern=Runtime/SmallerJSON/Modern --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/JsonSerializable=Runtime/JsonSerializable --extra-source ../../smallerjson/Beamable.SmallerJSON/Streams/Pooling=Runtime/Pooling --logs v --no-redirect --emit-log-streams --no-log-file" EnvironmentVariables="BEAM_AUTO_SETUP_TELEMETRY=false"/>
     </Target>
     
 </Project>

@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Concurrent;
+
+namespace Beamable.Serialization.SmallerJSON
+{
+	/// <summary>
+	/// Reads and writes one type, or a family of types, in a way of its own.
+	///
+	/// <see cref="Json"/> works on a tree of plain values: <see cref="ArrayDict"/> for an object,
+	/// a list for an array, <c>string</c>, <c>long</c>, <c>double</c>, <c>bool</c> and <c>null</c>.
+	/// A converter turns one such value into an instance of its type, and back.
+	///
+	/// Register a converter with <see cref="JsonConverterRegistry.Add"/> on <see cref="Json.Converters"/>.
+	/// </summary>
+	public interface IJsonTypeConverter
+	{
+		/// <summary>
+		/// Check if this converter handles <paramref name="type"/>. The answer is asked once for
+		/// each type and kept, so it must not change.
+		/// </summary>
+		/// <param name="type">the type of a field, an element, or the value that is written</param>
+		bool CanConvert(Type type);
+
+		/// <summary>
+		/// Make an instance of <paramref name="type"/> from a value of the tree.
+		/// </summary>
+		/// <param name="node">the value from the JSON. Never null: a null is handled before the converter is asked.</param>
+		/// <param name="type">the type to make, with <see cref="Nullable{T}"/> already removed</param>
+		object FromJson(object node, Type type);
+
+		/// <summary>
+		/// Turn <paramref name="value"/> into a value of the tree, which is then written in its place.
+		/// Return <paramref name="value"/> itself to have it written the usual way.
+		/// </summary>
+		/// <param name="value">the instance to write. Never null.</param>
+		object ToJson(object value);
+	}
+
+	/// <summary>
+	/// Makes the instance that an object in the JSON is read into, for types that cannot be made
+	/// with a constructor without parameters. In Unity, a <c>ScriptableObject</c> is such a type.
+	///
+	/// Register a factory with <see cref="JsonConverterRegistry.AddInstanceFactory"/> on
+	/// <see cref="Json.Converters"/>.
+	/// </summary>
+	public interface IJsonInstanceFactory
+	{
+		/// <summary>
+		/// Check if this factory makes instances of <paramref name="type"/>. The answer is asked
+		/// once for each type and kept, so it must not change.
+		/// </summary>
+		bool CanCreate(Type type);
+
+		/// <summary>
+		/// Make a new, empty instance of <paramref name="type"/>. Its fields are filled afterwards.
+		/// </summary>
+		object Create(Type type);
+	}
+
+	/// <summary>
+	/// The converters and instance factories that <see cref="Json"/> uses. See <see cref="Json.Converters"/>.
+	///
+	/// When two converters handle the same type, the one that was added last is used.
+	/// The registry is safe to use from several threads. Add converters at startup: adding or
+	/// removing one makes the registry forget what it worked out for each type so far.
+	/// </summary>
+	public sealed class JsonConverterRegistry
+	{
+		private static readonly IJsonTypeConverter[] NoConverters = new IJsonTypeConverter[0];
+		private static readonly IJsonInstanceFactory[] NoFactories = new IJsonInstanceFactory[0];
+
+		private readonly object _lock = new object();
+
+		// the arrays are replaced, never changed, so a reader needs no lock.
+		private volatile IJsonTypeConverter[] _converters = NoConverters;
+		private volatile IJsonInstanceFactory[] _factories = NoFactories;
+
+		// a type that no converter handles is kept too, with a null value.
+		private volatile ConcurrentDictionary<Type, IJsonTypeConverter> _converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+		private volatile ConcurrentDictionary<Type, IJsonInstanceFactory> _factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+
+		/// <summary>
+		/// How many converters are registered.
+		/// </summary>
+		public int ConverterCount => _converters.Length;
+
+		/// <summary>
+		/// How many instance factories are registered.
+		/// </summary>
+		public int InstanceFactoryCount => _factories.Length;
+
+		/// <summary>
+		/// Register a converter. It is asked before the converters that were added earlier.
+		/// Adding the same converter twice has no effect.
+		/// </summary>
+		public void Add(IJsonTypeConverter converter)
+		{
+			if (converter == null)
+			{
+				throw new ArgumentNullException(nameof(converter));
+			}
+
+			lock (_lock)
+			{
+				if (Array.IndexOf(_converters, converter) >= 0)
+				{
+					return;
+				}
+
+				var next = new IJsonTypeConverter[_converters.Length + 1];
+				Array.Copy(_converters, next, _converters.Length);
+				next[_converters.Length] = converter;
+				_converters = next;
+				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+			}
+		}
+
+		/// <summary>
+		/// Remove a converter.
+		/// </summary>
+		/// <returns>true when the converter was registered</returns>
+		public bool Remove(IJsonTypeConverter converter)
+		{
+			lock (_lock)
+			{
+				var index = Array.IndexOf(_converters, converter);
+				if (index < 0)
+				{
+					return false;
+				}
+
+				var next = new IJsonTypeConverter[_converters.Length - 1];
+				Array.Copy(_converters, 0, next, 0, index);
+				Array.Copy(_converters, index + 1, next, index, next.Length - index);
+				_converters = next;
+				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+				return true;
+			}
+		}
+
+		/// <summary>
+		/// Register an instance factory. It is asked before the factories that were added earlier.
+		/// Adding the same factory twice has no effect.
+		/// </summary>
+		public void AddInstanceFactory(IJsonInstanceFactory factory)
+		{
+			if (factory == null)
+			{
+				throw new ArgumentNullException(nameof(factory));
+			}
+
+			lock (_lock)
+			{
+				if (Array.IndexOf(_factories, factory) >= 0)
+				{
+					return;
+				}
+
+				var next = new IJsonInstanceFactory[_factories.Length + 1];
+				Array.Copy(_factories, next, _factories.Length);
+				next[_factories.Length] = factory;
+				_factories = next;
+				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+			}
+		}
+
+		/// <summary>
+		/// Remove an instance factory.
+		/// </summary>
+		/// <returns>true when the factory was registered</returns>
+		public bool RemoveInstanceFactory(IJsonInstanceFactory factory)
+		{
+			lock (_lock)
+			{
+				var index = Array.IndexOf(_factories, factory);
+				if (index < 0)
+				{
+					return false;
+				}
+
+				var next = new IJsonInstanceFactory[_factories.Length - 1];
+				Array.Copy(_factories, 0, next, 0, index);
+				Array.Copy(_factories, index + 1, next, index, next.Length - index);
+				_factories = next;
+				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+				return true;
+			}
+		}
+
+		/// <summary>
+		/// Remove every converter and every instance factory.
+		/// </summary>
+		public void Clear()
+		{
+			lock (_lock)
+			{
+				_converters = NoConverters;
+				_factories = NoFactories;
+				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+			}
+		}
+
+		/// <summary>
+		/// Find the converter for a type.
+		/// </summary>
+		/// <returns>true when a registered converter handles <paramref name="type"/></returns>
+		public bool TryGetConverter(Type type, out IJsonTypeConverter converter)
+		{
+			var converters = _converters;
+			if (converters.Length == 0 || type == null)
+			{
+				converter = null;
+				return false;
+			}
+
+			var byType = _converterByType;
+			if (!byType.TryGetValue(type, out converter))
+			{
+				converter = null;
+				for (var i = converters.Length - 1; i >= 0; i--)
+				{
+					if (converters[i].CanConvert(type))
+					{
+						converter = converters[i];
+						break;
+					}
+				}
+
+				byType[type] = converter;
+			}
+
+			return converter != null;
+		}
+
+		/// <summary>
+		/// Make an instance of a type with a registered factory.
+		/// </summary>
+		/// <returns>true when a registered factory made the instance</returns>
+		public bool TryCreateInstance(Type type, out object instance)
+		{
+			var factories = _factories;
+			if (factories.Length == 0 || type == null)
+			{
+				instance = null;
+				return false;
+			}
+
+			var byType = _factoryByType;
+			if (!byType.TryGetValue(type, out var factory))
+			{
+				factory = null;
+				for (var i = factories.Length - 1; i >= 0; i--)
+				{
+					if (factories[i].CanCreate(type))
+					{
+						factory = factories[i];
+						break;
+					}
+				}
+
+				byType[type] = factory;
+			}
+
+			if (factory == null)
+			{
+				instance = null;
+				return false;
+			}
+
+			instance = factory.Create(type);
+			return instance != null;
+		}
+	}
+}

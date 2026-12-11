@@ -71,12 +71,16 @@ dotnet build $SOLUTION $BUILD_ARGS
 # point it at the Release build produced by the solution build above.
 dotnet build cli/beamable.common -f net10.0 -t:CopyCodeToUnity -p:BEAM_COPY_CODE_TO_UNITY=$SHOULD_APPLY_TO_UNITY -p:BeamCopyCommonFlags="--no-build -c Release"
 dotnet pack $SOLUTION $PACK_ARGS
+# SmallerJSON is versioned and released on its own, so it is not part of the build solution.
+# Beamable.Common depends on it, so the local feed still needs it at the local dev version.
+dotnet pack ./smallerjson/Beamable.SmallerJSON $PACK_ARGS
 dotnet nuget push $TMP_BUILD_OUTPUT/*.$VERSION.nupkg $PUSH_ARGS
 
 # remove the old package from the nuget feed, so that we don't accumulate millions of packages over time. 
 DELETE_ARGS="$PREVIOUS_VERSION --source $FEED_NAME --non-interactive"
 echo "Deleting package! ------ $DELETE_ARGS"
 dotnet nuget delete Beamable.Common $DELETE_ARGS
+dotnet nuget delete Beamable.SmallerJSON $DELETE_ARGS
 dotnet nuget delete Beamable.Server.Common $DELETE_ARGS
 dotnet nuget delete Beamable.Microservice.Runtime $DELETE_ARGS
 dotnet nuget delete Beamable.Microservice.SourceGen $DELETE_ARGS

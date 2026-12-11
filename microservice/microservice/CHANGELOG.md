@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which has its own version. `Beamable.Common` depends on it and forwards the types, so microservices need no changes.
+- `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types, so microservices need no changes.
+- Reading and writing content no longer uses reflection to list the fields of a content type each time. The list is built on the first use of a type and reused. The content that is read and written is the same as before.
+- Writing a content object takes less time and memory, and reading one no longer converts numbers through text. The JSON that is written, and so every content checksum, is the same as before.
+
+### Fixed
+
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- Reading a list that holds a `null` through `JsonSerializable` no longer throws.
+- `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
+
 ## [7.4.1]
 
 ### Fixed

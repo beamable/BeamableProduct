@@ -34,7 +34,8 @@ namespace Beamable.Common.Api.Presence
 
 		public Promise<EmptyResponse> SetPlayerStatus(PresenceStatus status, string description)
 		{
-			string json = $"{{ \"status\": {(int)status}, \"description\": \"{description}\" }}";
+			// the description is escaped, so that a quote or a backslash in it still gives JSON.
+			string json = $"{{ \"status\": {(int)status}, \"description\": \"{Json.EscapeString(description, false)}\" }}";
 
 			return _requester.Request<EmptyResponse>(
 				Method.PUT,

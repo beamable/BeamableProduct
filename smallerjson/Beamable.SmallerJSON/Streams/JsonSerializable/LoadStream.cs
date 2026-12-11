@@ -1,0 +1,1643 @@
+#if UNITY_2018_1_OR_NEWER || BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
+#define BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
+#endif
+
+using Beamable.Common.Pooling;
+using Beamable.Serialization.SmallerJSON;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+#if BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
+using UnityEngine;
+#endif
+namespace Beamable.Serialization
+{
+	public partial class JsonSerializable
+	{
+		public interface ISerializableFactory
+		{
+			// Returns true if the factory /should/ be able to create the object, not if it will.  It's
+			// possible for the factory to return true and then TryCreate to return null.  This indicates
+			// to the caller that it's not possible to create the requested object (eg. in the case of
+			// insufficient data in the dictionary).  Callers should both check CanCreate and null-check
+			// the result from Create.
+			bool CanCreate(Type type);
+			ISerializable TryCreate(Type type, IDictionary<string, object> dict);
+		}
+
+		/// <summary>
+		/// Class <c>LoadStream</c> is an IStreamSerializer for JsonSerializable
+		/// Provides deserialization of Dictionary(string, object) into ISerializable objects
+		/// </summary>
+		public class LoadStream : ClassPool<LoadStream>, IStreamSerializer
+		{
+			public void Init(IDictionary<string, object> dict, JsonSerializable.ListMode m)
+			{
+				mode = m;
+				curDict = dict;
+				_tape = null;
+				_node = NoNode;
+				_hint = 0;
+				factories.Clear();
+			}
+
+			/// <summary>
+			/// Read from an object on a <see cref="JsonTape"/> and not from a dictionary. The values
+			/// are then taken straight from the text of the document, and the dictionaries and lists
+			/// of the tree are only made for the members that are asked for as such.
+			///
+			/// <see cref="curDict"/> holds a dictionary that materializes the object on demand.
+			/// Once accessed or replaced, it becomes the source for subsequent stream reads.
+			/// </summary>
+			/// <param name="tape">The document.</param>
+			/// <param name="objectNode">The node of the object to read, <see cref="JsonTape.Root"/> for the document itself.</param>
+			/// <param name="m">How lists are read.</param>
+			public void Init(JsonTape tape, int objectNode, JsonSerializable.ListMode m)
+			{
+				mode = m;
+				curDict = tape.GetDeferredObject(objectNode);
+				_tape = tape;
+				_node = objectNode;
+				_hint = 0;
+				factories.Clear();
+			}
+
+			public override void OnRecycle()
+			{
+				curDict = null;
+				_tape = null;
+				_node = NoNode;
+			}
+
+			public bool isSaving { get { return false; } }
+			public bool isLoading { get { return !isSaving; } }
+
+			public bool HasKey(string key)
+			{
+				return UsesTape ? Find(key) >= 0 : curDict.ContainsKey(key);
+			}
+
+			public object GetValue(string key) { return curDict[key]; }
+			public void SetValue(string key, object value) { JsonLog.Error("Set value called on load"); }
+
+			public ListMode Mode { get { return mode; } }
+
+			public IDictionary<string, object> curDict;
+			public JsonSerializable.ListMode mode;
+
+			private List<ISerializableFactory> factories = new List<ISerializableFactory>();
+
+			// the other source: an object on a tape. _node is that object while the stream reads
+			// from the tape, and NoNode while it reads from curDict. A serializer that accesses
+			// the dictionary can change it, so subsequent reads must then see the dictionary.
+			private const int NoNode = -1;
+			private JsonTape _tape;
+			private int _node = NoNode;
+
+			private bool UsesTape => _node >= 0 && _tape.UsesSourceObject(_node, curDict);
+
+			// where the next member is expected in the object on the tape. See JsonTape.FindMember.
+			private int _hint;
+
+			/// <summary>
+			/// Find a member of the object on the tape.
+			/// </summary>
+			/// <returns>the node of its value, or a negative number</returns>
+			private int Find(string key)
+			{
+				return _tape.FindMember(_node, key, ref _hint);
+			}
+
+			/// <summary>
+			/// Get a member as a value of the tree, from either source.
+			/// </summary>
+			private bool TryGetMember(string key, out object value)
+			{
+				if (!UsesTape)
+				{
+					return curDict.TryGetValue(key, out value);
+				}
+
+				int node = Find(key);
+				if (node < 0)
+				{
+					value = null;
+					return false;
+				}
+
+				value = _tape.ToObject(node);
+				return true;
+			}
+
+			public void RegisterISerializableFactory(ISerializableFactory factory)
+			{
+				factories.Add(factory);
+			}
+
+			public void DeregisterISerializableFactory(ISerializableFactory factory)
+			{
+				factories.Remove(factory);
+			}
+
+			public bool SerializeNestedJson(string key, ref JsonString jsonString)
+			{
+				if (TryGetMember(key, out var tmp))
+				{
+					jsonString = JsonString.FromValue(tmp);
+				}
+				return true;
+			}
+
+			public bool Serialize(string key, ref IDictionary<string, object> target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IDictionary<string, object> asDict = tmp as IDictionary<string, object>;
+					if (asDict != null)  // support merge?
+					{
+						target = asDict;
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			public bool SerializeDictionary<TDict, T>(string parentKey, ref TDict target)
+				where TDict : IDictionary<string, T>, new()
+			{
+				if (UsesTape && mode == ListMode.kReplace && factories.Count == 0 &&
+				    typeof(ISerializable).IsAssignableFrom(typeof(T)))
+				{
+					int node = Find(parentKey);
+					if (node < 0)
+						return false;
+
+					if (_tape.KindOf(node) == JsonTapeKind.Object && HasOnlyObjectValues(node))
+					{
+						ReadObjectDictionaryFromTape<TDict, T>(node, ref target);
+						return true;
+					}
+				}
+
+				object tmp;
+				if (TryGetMember(parentKey, out tmp))
+				{
+					IDictionary<string, object> asDict = tmp as IDictionary<string, object>;
+					if (asDict == null)
+					{
+						if (mode != ListMode.kMerge)
+							target = default(TDict);
+						return false;
+					}
+
+					if (target == null)
+					{
+						target = new TDict();
+					}
+
+					// TODO: Check this!
+					// if this.mode
+					if (this.mode != ListMode.kMerge)
+						target.Clear();
+
+					var iter = asDict.GetEnumerator();
+					while (iter.MoveNext())
+					{
+						var key = iter.Current.Key;
+						var value = iter.Current.Value;
+						var valueType = value.GetType();
+
+						if (typeof(T) == valueType)
+						{
+							target[key] = (T)value;
+						}
+						else if (typeof(T).IsPrimitive && valueType.IsPrimitive)
+						{
+							target[key] = (T)Convert.ChangeType(value, typeof(T));
+						}
+						else
+						{
+							T elem;
+							if (!target.TryGetValue(key, out elem))
+							{
+								object objElem = null;
+								if (CreateElemType(typeof(T), value, ref objElem))
+								{
+									elem = (T)objElem;
+									target[key] = elem;
+								}
+							}
+							else
+							{
+								// It does exist, just deserialize
+								IDictionary<string, object> d = curDict;
+								int node = _node;
+								curDict = asDict;
+								_node = NoNode;
+								InternalSerializeObject(iter.Current.Key, elem, typeof(T));
+								curDict = d;
+								_node = node;
+							}
+						}
+					}
+					return true;
+				}
+				return false;
+			}
+
+			public bool SerializeDictionary<T>(string parentKey, ref Dictionary<string, T> target)
+			{
+				return SerializeDictionary<Dictionary<string, T>, T>(parentKey, ref target);
+			}
+
+			// A dictionary of stream models can read its objects in place. The existing tree
+			// path handles scalar conversions, factories and merge modes.
+			private bool HasOnlyObjectValues(int dictionaryNode)
+			{
+				int name = _tape.FirstChild(dictionaryNode);
+				for (int i = 0, count = _tape.CountOf(dictionaryNode); i < count; i++)
+				{
+					int value = name + 1;
+					if (_tape.KindOf(value) != JsonTapeKind.Object)
+						return false;
+
+					name = _tape.Next(value);
+				}
+
+				return true;
+			}
+
+			private void ReadObjectDictionaryFromTape<TDict, T>(int dictionaryNode, ref TDict target)
+				where TDict : IDictionary<string, T>, new()
+			{
+				if (target == null)
+					target = new TDict();
+				target.Clear();
+
+				int name = _tape.FirstChild(dictionaryNode);
+				var valueType = typeof(T);
+				for (int i = 0, count = _tape.CountOf(dictionaryNode); i < count; i++)
+				{
+					string key = _tape.GetString(name);
+					int value = name + 1;
+					if (target.TryGetValue(key, out var existing))
+					{
+						// Duplicate keys update the existing value using the first matching
+						// member, exactly as they do through the tree.
+						int hint = 0;
+						int first = _tape.FindMember(dictionaryNode, key, ref hint);
+						var serializable = (ISerializable)existing;
+						SerializeWithNode(ref serializable, first);
+					}
+					else
+					{
+						object item = null;
+						if (CreateSerializableFromNode(valueType, value, ref item))
+							target[key] = (T)item;
+					}
+
+					name = _tape.Next(value);
+				}
+			}
+
+			public bool Serialize(string key, ref bool target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					JsonTapeKind kind = _tape.KindOf(node);
+					target = kind == JsonTapeKind.True || (kind != JsonTapeKind.False && Convert.ToBoolean(_tape.ToObject(node)));
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToBoolean(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref bool? target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToBoolean(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref int target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToInt32(whole) : Convert.ToInt32(real);
+					}
+					else
+					{
+						target = Convert.ToInt32(_tape.ToObject(node));
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToInt32(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref int? target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToInt32(whole) : Convert.ToInt32(real);
+						return true;
+					}
+
+					object value = _tape.ToObject(node);
+					if (value == null)
+						target = null;
+					else
+						target = Convert.ToInt32(value);
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToInt32(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref long target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToInt64(whole) : Convert.ToInt64(real);
+					}
+					else
+					{
+						target = Convert.ToInt64(_tape.ToObject(node));
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToInt64(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref long? target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToInt64(whole) : Convert.ToInt64(real);
+						return true;
+					}
+
+					object value = _tape.ToObject(node);
+					if (value == null)
+						target = null;
+					else
+						target = Convert.ToInt64(value);
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToInt64(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref ulong target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToUInt64(whole) : Convert.ToUInt64(real);
+					}
+					else
+					{
+						target = Convert.ToUInt64(_tape.ToObject(node));
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToUInt64(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref ulong? target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToUInt64(whole) : Convert.ToUInt64(real);
+						return true;
+					}
+
+					object value = _tape.ToObject(node);
+					if (value == null)
+						target = null;
+					else
+						target = Convert.ToUInt64(value);
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToUInt64(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref float target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToSingle(whole) : Convert.ToSingle(real);
+					}
+					else
+					{
+						target = Convert.ToSingle(_tape.ToObject(node));
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToSingle(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref float? target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToSingle(whole) : Convert.ToSingle(real);
+						return true;
+					}
+
+					object value = _tape.ToObject(node);
+					if (value == null)
+						target = null;
+					else
+						target = Convert.ToSingle(value);
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToSingle(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref double target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToDouble(whole) : Convert.ToDouble(real);
+					}
+					else
+					{
+						target = Convert.ToDouble(_tape.ToObject(node));
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					target = Convert.ToDouble(tmp);
+					return true;
+				}
+				return false;
+			}
+			public bool Serialize(string key, ref double? target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					{
+						target = isWhole ? Convert.ToDouble(whole) : Convert.ToDouble(real);
+						return true;
+					}
+
+					object value = _tape.ToObject(node);
+					if (value == null)
+						target = null;
+					else
+						target = Convert.ToDouble(value);
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = Convert.ToDouble(tmp);
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref string target)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					if (_tape.KindOf(node) == JsonTapeKind.String)
+					{
+						target = _tape.GetString(node);
+					}
+					else
+					{
+						object value = _tape.ToObject(node);
+						target = value == null ? null : value.ToString();
+					}
+
+					return true;
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target = tmp.ToString();
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Guid target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					return Guid.TryParse(tmp?.ToString(), out target);
+				}
+				return false;
+			}
+
+
+			public bool Serialize(string key, ref StringBuilder target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						target = null;
+					else
+						target.Append(tmp.ToString());
+					return true;
+				}
+				return false;
+			}
+
+			private readonly string[] _standardFormats = new[] { "O" };
+			public bool Serialize(string key, ref DateTime target, params string[] formats)
+			{
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+						return false;
+
+					if (formats.Length == 0) formats = _standardFormats;
+					for (var i = 0; i < formats.Length; i++)
+					{
+						try
+						{
+							target = DateTime.ParseExact(tmp.ToString(), formats[i], CultureInfo.InvariantCulture);
+						}
+						catch (FormatException)
+						{
+							continue;
+						}
+
+						return true;
+					}
+
+					JsonLog.Warning("DateTime could not deserialize: " + tmp + "  " + string.Join(",", formats) + "\n" + new StackTrace());
+					return false;
+				}
+				return false;
+			}
+
+#if BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
+			public bool Serialize(string key, ref Rect target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals == null || vals.Count != 4)
+						return false;
+					target = new Rect(Convert.ToSingle(vals[0]), Convert.ToSingle(vals[1]), Convert.ToSingle(vals[2]), Convert.ToSingle(vals[3]));
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Vector2 v)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals != null && vals.Count == 2)
+					{
+						v.x = Convert.ToSingle(vals[0]);
+						v.y = Convert.ToSingle(vals[1]);
+						return true;
+					}
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Vector3 v)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals != null && vals.Count == 3)
+					{
+						v.x = Convert.ToSingle(vals[0]);
+						v.y = Convert.ToSingle(vals[1]);
+						v.z = Convert.ToSingle(vals[2]);
+						return true;
+					}
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Vector4 v)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals != null && vals.Count == 4)
+					{
+						v.x = Convert.ToSingle(vals[0]);
+						v.y = Convert.ToSingle(vals[1]);
+						v.z = Convert.ToSingle(vals[2]);
+						v.w = Convert.ToSingle(vals[3]);
+						return true;
+					}
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Color v)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals != null && vals.Count == 4)
+					{
+						v.r = Convert.ToSingle(vals[0]);
+						v.g = Convert.ToSingle(vals[1]);
+						v.b = Convert.ToSingle(vals[2]);
+						v.a = Convert.ToSingle(vals[3]);
+						return true;
+					}
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Quaternion target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					IList vals = tmp as IList;
+					if (vals == null || vals.Count != 4)
+						return false;
+					target = new Quaternion(Convert.ToSingle(vals[0]),
+					   Convert.ToSingle(vals[1]),
+					   Convert.ToSingle(vals[2]),
+					   Convert.ToSingle(vals[3]));
+					return true;
+				}
+				return false;
+			}
+
+			public bool Serialize(string key, ref Gradient target)
+			{
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					// the parser gives a list of lists of numbers, never a List<List<float>>.
+					IList data = tmp as IList;
+					if (data == null || data.Count != 2)
+						return false;
+
+					IList alphaKeys = data[0] as IList;
+					IList colorKeys = data[1] as IList;
+					if (alphaKeys == null || colorKeys == null)
+						return false;
+					if (alphaKeys.Count % 2 != 0)
+						return false;
+					if (colorKeys.Count % 4 != 0)
+						return false;
+
+					if (target == null)
+					{
+						target = new Gradient();
+					}
+
+					var newAlphaKeys = new GradientAlphaKey[alphaKeys.Count / 2];
+					var newColorKeys = new GradientColorKey[colorKeys.Count / 4];
+
+					int index = 0;
+					for (int i = 0; i < alphaKeys.Count; i = i + 2)
+					{
+						GradientAlphaKey ak = new GradientAlphaKey(Convert.ToSingle(alphaKeys[i + 1]), Convert.ToSingle(alphaKeys[i]));
+						newAlphaKeys[index] = ak;
+						index++;
+
+					}
+					index = 0;
+					for (int i = 0; i < colorKeys.Count; i = i + 4)
+					{
+						GradientColorKey ck = new GradientColorKey(
+							new Color(Convert.ToSingle(colorKeys[i + 1]), Convert.ToSingle(colorKeys[i + 2]), Convert.ToSingle(colorKeys[i + 3])),
+							Convert.ToSingle(colorKeys[i]));
+						newColorKeys[index] = ck;
+						index++;
+					}
+
+					// in Unity the two properties give copies, so the arrays are filled first and assigned whole.
+					target.alphaKeys = newAlphaKeys;
+					target.colorKeys = newColorKeys;
+					return true;
+				}
+				return false;
+			}
+#endif
+
+			public bool Serialize<T>(string key, ref T value)
+			   where T : ISerializable
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return false;
+					}
+
+					JsonTapeKind kind = _tape.KindOf(node);
+					if (kind == JsonTapeKind.Null)
+					{
+						// clear if value is explicitly set to null
+						value = default(T);
+						return true;
+					}
+
+					if (value == null)
+					{
+						object elem = null;
+						if (CreateElemFromNode(typeof(T), node, ref elem))
+						{
+							value = (T)elem;
+						}
+						return elem != null;
+					}
+
+					if (kind == JsonTapeKind.Object)
+					{
+						SerializeWithNode(ref value, node);
+						return true;
+					}
+
+					// anything else is an error, which the code below reports.
+				}
+
+				object tmp;
+				if (TryGetMember(key, out tmp))
+				{
+					if (tmp == null)
+					{
+						// clear if value is explicitly set to null
+						value = default(T);
+						return true;
+					}
+
+					if (value == null)
+					{
+						object elem = null;
+						if (CreateElemType(typeof(T), tmp, ref elem))
+						{
+							value = (T)elem;
+						}
+						return elem != null;
+					}
+
+					if (value != null)
+					{
+						return InternalSerialize<T>(key, ref value);
+					}
+				}
+				return false;
+			}
+
+			public bool SerializeInline<T>(string key, ref T value)
+			   where T : ISerializable
+			{
+				if (value == null)
+				{
+					JsonLog.Error("Cannot deserialize into null value when type doesn't conform to new()");
+					return false;
+				}
+				return InternalSerialize<T>(key, ref value);
+			}
+
+			private T ExtractKey<T>(string key) where T : class
+			{
+				object entry;
+				if (!TryGetMember(key, out entry))
+				{
+					return default(T);
+				}
+
+				var list = entry as T;
+				if (list == null && entry != null)
+				{
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+				}
+				return list;
+			}
+
+			public bool SerializeILL<T>(string key, ref LinkedList<T> ill) where T : ClassPool<T>, new()
+			{
+				var list = ExtractKey<IList>(key);
+				if (list == null)
+				{
+					return false;
+				}
+
+				InternalSerializeILList<T>(list, ill);
+				return true;
+			}
+
+			private void InternalSerializeILList<T>(IList list, LinkedList<T> target)
+			   where T : ClassPool<T>, new()
+			{
+				// create an elem and see if it has an id field
+				Type elemType = typeof(T);
+
+				if (target == null)
+				{
+					target = new LinkedList<T>();
+				}
+
+				// merge/replace existing based on id string
+				// This is mainly used by our client/server sync, but can be used to merge/replace any data
+				if ((mode == ListMode.kMerge) && (typeof(ISerializeIdentifiable).IsAssignableFrom(elemType)))
+				{
+					// go through the list of dictionaries (one per class) and see if ID's match
+					for (int i = 0; i < list.Count; ++i)
+					{
+						var d = list[i] as IDictionary<string, object>;
+						bool found = false;
+						if (d != null && d.ContainsKey("id"))
+						{
+							long id = Convert.ToInt64(d["id"]);
+							// see if we have an entry in our current list
+							var node = target.First;
+							while (node != null)
+							{
+								var val = node.Value;
+
+								// Safety Checked Above
+								var identifiable = (ISerializeIdentifiable)val;
+								long lhs = identifiable.SerializationID;
+
+								if (id == lhs)
+								{
+									// we do, so just deserialize it over the old one to preserve any data not specified
+									SerializeWith(ref identifiable, d);
+									found = true;
+									break;
+								}
+								node = node.Next;
+							}
+						}
+
+						// our id is not in the list, so add a new entry
+						if (!found)
+						{
+							T elem = ClassPool<T>.Spawn();
+							ISerializable ml = elem as ISerializable;
+							SerializeWith(ref ml, d);
+							target.AddLast(elem.poolNode);
+						}
+					}
+				}
+				else // replace or merge with no id
+				{
+					// clear list
+					var node = target.First;
+					while (node != null)
+					{
+						//we have a node that we will remove and recycle.  Remove it from the list before recycling.
+						//removing node will set its own prev/next to null
+						target.Remove(node);
+
+						var ecp = node.Value as ClassPool<T>;
+						if (ecp != null)
+						{
+							ecp.Recycle();
+						}
+
+						//now set our next item to be the new front of the list to continue clearing.
+						node = target.First;
+					}
+
+					for (int j = 0; j < list.Count; ++j)
+					{
+						var d = list[j] as IDictionary<string, object>;
+						T elem = ClassPool<T>.Spawn();
+						ISerializable ml = elem as ISerializable;
+						SerializeWith(ref ml, d);
+
+						target.AddLast(elem.poolNode);
+					}
+				}
+			}
+
+			private void SerializeWith<T>(ref T serializable, IDictionary<string, object> dict)
+			   where T : ISerializable
+			{
+				IDictionary<string, object> old = curDict;
+				int oldNode = _node;
+				int oldHint = _hint;
+				curDict = dict;
+				_node = NoNode;
+				try
+				{
+					serializable.Serialize(this);
+				}
+				finally
+				{
+					curDict = old;
+					_node = oldNode;
+					_hint = oldHint;
+				}
+			}
+
+			/// <summary>
+			/// Let <paramref name="serializable"/> read itself from an object on the tape.
+			/// </summary>
+			private void SerializeWithNode<T>(ref T serializable, int objectNode)
+			   where T : ISerializable
+			{
+				IDictionary<string, object> old = curDict;
+				int oldNode = _node;
+				int oldHint = _hint;
+				curDict = _tape.GetDeferredObject(objectNode);
+				_node = objectNode;
+				_hint = 0;
+				try
+				{
+					serializable.Serialize(this);
+				}
+				finally
+				{
+					curDict = old;
+					_node = oldNode;
+					_hint = oldHint;
+				}
+			}
+
+			/// <summary>
+			/// <see cref="CreateElemType"/> for a value on the tape. An object for a serializable
+			/// type is read where it is. Every other value is made first, and goes the old way.
+			/// </summary>
+			private bool CreateElemFromNode(Type elemType, int node, ref object target)
+			{
+				JsonTapeKind kind = _tape.KindOf(node);
+				if (kind == JsonTapeKind.Object && factories.Count == 0 && typeof(ISerializable).IsAssignableFrom(elemType))
+				{
+					return CreateSerializableFromNode(elemType, node, ref target);
+				}
+				else if (kind == JsonTapeKind.String && elemType == typeof(string))
+				{
+					target = _tape.GetString(node);
+					return true;
+				}
+
+				return CreateElemType(elemType, _tape.ToObject(node), ref target);
+			}
+
+			private bool CreateSerializableFromNode(Type elemType, int node, ref object target)
+			{
+				// For a partial object, use the tree path's existing handling and diagnostics.
+				int hint = 0;
+				if (_tape.FindMember(node, "partial", ref hint) >= 0)
+					return CreateElemType(elemType, _tape.ToObject(node), ref target);
+
+				object elem = CreateInstance(elemType);
+				ISerializable serializable = (ISerializable)elem;
+				SerializeWithNode(ref serializable, node);
+				target = elem;
+				return true;
+			}
+
+			/// <summary>
+			/// Read the array at <paramref name="arrayNode"/> of the tape into <paramref name="target"/>.
+			/// </summary>
+			internal void SerializeArrayNode<T>(int arrayNode, ref T[] target)
+			{
+				int count = _tape.CountOf(arrayNode);
+
+				//create new array if length has changed
+				if (target == null || count != target.Length)
+				{
+					target = new T[count];
+				}
+
+				int node = _tape.FirstChild(arrayNode);
+				for (int i = 0; i < count; ++i)
+				{
+					object elem = null;
+					CreateElemFromNode(typeof(T), node, ref elem);
+					target[i] = (T)elem;
+					node = _tape.Next(node);
+				}
+			}
+
+			private void InternalSerializeListSoftReplace(IList list, IList target, Type elemType)
+			{
+				// As list is deserialized, partition
+				int outIndex = 0;
+				for (int i = 0; i < list.Count; ++i)
+				{
+					var d = list[i] as IDictionary<string, object>;
+					if (d == null) continue;
+
+					bool found = false;
+					object idObject;
+					if (d.TryGetValue("id", out idObject))
+					{
+						long id = Convert.ToInt64(idObject);
+						// see if we have an entry in our current list
+						for (int j = 0; j < target.Count; ++j)
+						{
+							// Safety Checked Above
+							var targetElem = (ISerializeIdentifiable)target[j];
+							long lhs = targetElem.SerializationID;
+
+							if (id == lhs)
+							{
+								SerializeWith(ref targetElem, d);
+								if (outIndex < j)
+								{
+									target[j] = target[outIndex];
+									target[outIndex] = targetElem;
+								}
+								if (outIndex <= j)
+								{
+									outIndex++;
+								}
+								found = true;
+								break;
+							}
+						}
+					}
+
+					// our id is not in the list, so add a new entry
+					if (!found)
+					{
+						object elem = null;
+						if (CreateElemType(elemType, list[i], ref elem))
+						{
+							if (outIndex < target.Count)
+							{
+								target.Add(target[outIndex]);
+								target[outIndex] = elem;
+							}
+							else
+							{
+								target.Add(elem);
+							}
+							outIndex++;
+						}
+					}
+				}
+
+				// remove end of array
+				for (int i = target.Count - 1; i >= outIndex; --i)
+				{
+					var deleteable = target[i] as IDeletable;
+					target.RemoveAt(i);
+					if (deleteable != null)
+					{
+						deleteable.AfterDelete();
+					}
+				}
+			}
+
+			private void InternalSerializeList<TList>(IList list, TList target)
+			   where TList : IList
+			{
+				// create an elem and see if it has an id field
+				Type elemType = typeof(TList).GetGenericArguments()[0];
+
+				// merge/replace existing based on id string
+				// This is mainly used by our client/server sync, but can be used to merge/replace any data
+				if ((mode == ListMode.kReplace) || (!typeof(ISerializeIdentifiable).IsAssignableFrom(elemType)) || target.Count == 0)
+				{
+					// replace or merge with no id
+					target.Clear();
+					for (int j = 0; j < list.Count; ++j)
+					{
+						object elem = null;
+						if (CreateElemType(elemType, list[j], ref elem))
+						{
+							target.Add(elem);
+						}
+					}
+				}
+				else if (mode == ListMode.kSoftReplace)
+				{
+					InternalSerializeListSoftReplace(list, target, elemType);
+				}
+				else
+				{
+					// go through the list of dictionaries (one per class) and see if ID's match
+					for (int i = 0; i < list.Count; ++i)
+					{
+						var d = list[i] as IDictionary<string, object>;
+						bool found = false;
+						if (d != null && d.ContainsKey("id"))
+						{
+							long id = Convert.ToInt64(d["id"]);
+							// see if we have an entry in our current list
+							for (int j = 0; j < target.Count; ++j)
+							{
+								// Safety Checked Above
+								var targetElem = (ISerializeIdentifiable)target[j];
+								long lhs = targetElem.SerializationID;
+
+								if (id == lhs)
+								{
+									// we do, so just deserialize it over the old one to preserve any data not specified
+									SerializeWith(ref targetElem, d);
+									found = true;
+									break;
+								}
+							}
+						}
+
+						// our id is not in the list, so add a new entry
+						if (!found)
+						{
+							object elem = null;
+							if (CreateElemType(elemType, list[i], ref elem))
+							{
+								target.Add(elem);
+							}
+						}
+					}
+				}
+			}
+
+
+			public bool SerializeKnownList<TElem>(string key, ref List<TElem> value) where TElem : ISerializable, new()
+			{
+				return SerializeList(key, ref value);
+			}
+			public bool SerializeList<TList>(string key, ref TList value) where TList : IList, new()
+			{
+				if (UsesTape)
+				{
+					int arrayNode = Find(key);
+					if (arrayNode < 0)
+					{
+						return false;
+					}
+
+					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array)
+					{
+						var filled = value != null ? value : new TList();
+						Type elemType = typeof(TList).GetGenericArguments()[0];
+						if ((mode == ListMode.kReplace) || (!typeof(ISerializeIdentifiable).IsAssignableFrom(elemType)) || filled.Count == 0)
+						{
+							// replace or merge with no id
+							filled.Clear();
+							int count = _tape.CountOf(arrayNode);
+							int node = _tape.FirstChild(arrayNode);
+							for (int j = 0; j < count; ++j)
+							{
+								object elem = null;
+								if (CreateElemFromNode(elemType, node, ref elem))
+								{
+									filled.Add(elem);
+								}
+
+								node = _tape.Next(node);
+							}
+						}
+						else
+						{
+							// elements are matched by their id: that is done on the list of the tree.
+							InternalSerializeList<TList>((IList)_tape.ToObject(arrayNode), filled);
+						}
+
+						value = filled;
+						return true;
+					}
+
+					// anything else is an error, which the code below reports.
+				}
+
+				var list = ExtractKey<IList>(key);
+				if (list == null)
+				{
+					return false;
+				}
+
+				var target = value != null ? value : new TList();
+				InternalSerializeList<TList>(list, target);
+				value = target;
+				return true;
+			}
+
+			public bool SerializeArray<T>(string key, ref T[] target)
+			{
+				if (UsesTape)
+				{
+					int arrayNode = Find(key);
+					if (arrayNode < 0)
+					{
+						return false;
+					}
+
+					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array)
+					{
+						SerializeArrayNode(arrayNode, ref target);
+						return true;
+					}
+
+					// anything else is an error, which the code below reports.
+				}
+
+				var list = ExtractKey<IList>(key);
+				if (list == null)
+				{
+					return false;
+				}
+
+				//create new array if length has changed
+				if (target == null || list.Count != target.Length)
+				{
+					target = new T[list.Count];
+				}
+
+				// copy data, no smart merge/replace in this mode - full replace only..
+				for (int i = 0; i < list.Count; ++i)
+				{
+					object elem = null;
+					CreateElemType(typeof(T), list[i], ref elem);
+					target[i] = (T)elem;
+				}
+				return true;
+			}
+
+			private void InternalSerializeObject(string key, object value, Type type)
+			{
+				if (typeof(ISerializable).IsAssignableFrom(type))
+				{
+					ISerializable serializable = (ISerializable)value;
+					InternalSerialize(key, ref serializable);
+				}
+				else if (typeof(IList).IsAssignableFrom(type))
+				{
+					var listIn = ExtractKey<IList>(key);
+					var listOut = value as IList;
+					if (listIn != null)
+					{
+						InternalSerializeList(listIn, listOut);
+					}
+				}
+				else
+				{
+					throw new ArgumentException(string.Format("Invalid JsonSerializable dictionary value", type));
+				}
+			}
+
+			private bool InternalSerialize<T>(string key, ref T value)
+			   where T : ISerializable
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node >= 0 && _tape.KindOf(node) == JsonTapeKind.Object)
+					{
+						SerializeWithNode(ref value, node);
+						return true;
+					}
+
+					// missing, null or an error, which the code below tells apart.
+				}
+
+				object entry;
+				TryGetMember(key, out entry);
+				if (entry == null)
+				{
+					return false;
+				}
+
+				IDictionary<string, object> d = entry as IDictionary<string, object>;
+				if (d != null)
+				{
+					SerializeWith(ref value, d);
+					return true;
+				}
+				else
+				{
+					JsonLog.Error(string.Format("Could not match data ({0}) to field: {1} != {2}", key, typeof(T), entry.GetType()));
+					return false;
+				}
+			}
+
+			private bool CreateElemType(Type elemType, object data, ref object target)
+			{
+				if (data == null)
+				{
+					// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
+					target = elemType.IsValueType && Nullable.GetUnderlyingType(elemType) == null
+						? Activator.CreateInstance(elemType)
+						: null;
+					return true;
+				}
+
+				IDictionary<string, object> d = data as IDictionary<string, object>;
+				var dataType = data.GetType();
+
+				if (d != null && typeof(ISerializable).IsAssignableFrom(elemType))
+				{
+					ISerializable serializable = null;
+
+					for (int i = 0; i < factories.Count; i++)
+					{
+						if (factories[i].CanCreate(elemType))
+						{
+							serializable = factories[i].TryCreate(elemType, d);
+							target = serializable;
+							if (target != null)
+							{
+								SerializeWith(ref serializable, d);
+								return true;
+							}
+							else
+							{
+								JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+								return false;
+							}
+						}
+					}
+
+					if (JsonSerializable.IsPartial(d))
+					{
+						JsonLog.Verbose("Nested update for {0}:{1} ignored, no root object found.", elemType.Name, d["id"]);
+						return false;
+					}
+
+					object elem = CreateInstance(elemType);
+					serializable = (ISerializable)elem;
+					SerializeWith(ref serializable, d);
+					target = elem;
+					return true;
+				}
+				else if (elemType == dataType)
+				{
+					target = data;
+					return true;
+				}
+				else if (elemType.IsPrimitive && dataType.IsPrimitive)
+				{
+					target = Convert.ChangeType(data, elemType);
+					return true;
+				}
+				else if (elemType == typeof(object))   // allow serialization of json data to type object
+				{
+					target = data;
+					return true;
+				}
+				else if (elemType.IsEnum)
+				{
+					if (dataType.IsPrimitive)
+					{
+						target = Enum.ToObject(elemType, data);
+					}
+					else
+					{
+						target = Enum.Parse(elemType, data.ToString());
+					}
+					return true;
+				}
+				else
+				{
+					JsonLog.Error(string.Format("List derserialization error, type {0} != type {1}", elemType, data.GetType()));
+					return false;
+				}
+			}
+
+			// we have to handle value types manually because they have no constructors. Strangely, Activator.CreateInstance works fine
+			// on OSX, but fails on the iPhone; likely due to a completely different path due to the AOT compiler.
+			private object CreateInstance(Type type)
+			{
+				if (type == typeof(string))
+				{
+					return "";
+				}
+				else if (type == typeof(int))
+				{
+					return 0;
+				}
+				else if (type == typeof(float))
+				{
+					return 0.0f;
+				}
+				else if (type == typeof(double))
+				{
+					return 0.0;
+				}
+				else if (type == typeof(uint))
+				{
+					return (uint)0;
+				}
+
+				try
+				{
+					return Activator.CreateInstance(type);
+				}
+				catch (MissingMethodException)
+				{
+					JsonLog.Error(string.Format("Derserialization error, type {0} has no empty constructor.", type));
+					return null;
+				}
+			}
+		}
+
+		public static bool IsPartial(IDictionary<string, object> dict)
+		{
+			object partial = null;
+			if (dict.TryGetValue("partial", out partial))
+			{
+				return Convert.ToBoolean(partial);
+			}
+			return false;
+		}
+	}
+}

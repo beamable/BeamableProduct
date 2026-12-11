@@ -1,0 +1,474 @@
+### list to List<Int32>: [1,2,3]
+List<Int32>[Int32:1, Int32:2, Int32:3]
+### list to List<Int32>: []
+List<Int32>[]
+### list to List<Int32>: [1,"two",3.5,true,null]
+THROWS ArgumentException
+### list to List<Int32>: ["First","Third"]
+THROWS ArgumentException
+### list to Int32[]: [1,2,3]
+Int32[][Int32:1, Int32:2, Int32:3]
+### list to Int32[]: []
+Int32[][]
+### list to Int32[]: [1,"two",3.5,true,null]
+THROWS InvalidCastException
+### list to Int32[]: ["First","Third"]
+THROWS InvalidCastException
+### list to List<Int64>: [1,2,3]
+List<Int64>[Int64:1, Int64:2, Int64:3]
+### list to List<Int64>: []
+List<Int64>[]
+### list to List<Int64>: [1,"two",3.5,true,null]
+THROWS ArgumentException
+### list to List<Int64>: ["First","Third"]
+THROWS ArgumentException
+### list to List<String>: [1,2,3]
+List<String>["1", "2", "3"]
+### list to List<String>: []
+List<String>[]
+### list to List<String>: [1,"two",3.5,true,null]
+List<String>["1", "two", "3.5", "True", null]
+### list to List<String>: ["First","Third"]
+List<String>["First", "Third"]
+### list to String[]: [1,2,3]
+String[]["1", "2", "3"]
+### list to String[]: []
+String[][]
+### list to String[]: [1,"two",3.5,true,null]
+String[]["1", "two", "3.5", "True", null]
+### list to String[]: ["First","Third"]
+String[]["First", "Third"]
+### list to List<Double>: [1,2,3]
+List<Double>[Double:1, Double:2, Double:3]
+### list to List<Double>: []
+List<Double>[]
+### list to List<Double>: [1,"two",3.5,true,null]
+THROWS ArgumentException
+### list to List<Double>: ["First","Third"]
+THROWS ArgumentException
+### list to List<Object>: [1,2,3]
+List<Object>[Int64:1, Int64:2, Int64:3]
+### list to List<Object>: []
+List<Object>[]
+### list to List<Object>: [1,"two",3.5,true,null]
+List<Object>[Int64:1, "two", Double:3.5, true, null]
+### list to List<Object>: ["First","Third"]
+List<Object>["First", "Third"]
+### list to List<GoldenKind>: [1,2,3]
+List<GoldenKind>[GoldenKind.Second, GoldenKind.Third, GoldenKind.3]
+### list to List<GoldenKind>: []
+List<GoldenKind>[]
+### list to List<GoldenKind>: [1,"two",3.5,true,null]
+THROWS ArgumentException
+### list to List<GoldenKind>: ["First","Third"]
+List<GoldenKind>[GoldenKind.First, GoldenKind.Third]
+### list to OptionalListInt: [1,2,3]
+OptionalListInt(List<Int32>[Int32:1, Int32:2, Int32:3])
+### list to OptionalListInt: []
+OptionalListInt(List<Int32>[])
+### list to OptionalListInt: [1,"two",3.5,true,null]
+THROWS ArgumentException
+### list to OptionalListInt: ["First","Third"]
+THROWS ArgumentException
+### list to IList: [1,2,3]
+THROWS NullReferenceException
+### list to IList: []
+THROWS NullReferenceException
+### list to IList: [1,"two",3.5,true,null]
+THROWS NullReferenceException
+### list to IList: ["First","Third"]
+THROWS NullReferenceException
+### list to String: [1,2,3]
+THROWS MissingMethodException
+### list to String: []
+THROWS MissingMethodException
+### list to String: [1,"two",3.5,true,null]
+THROWS MissingMethodException
+### list to String: ["First","Third"]
+THROWS MissingMethodException
+### list to Int32[][]: [[1,2],[],null]
+Int32[][][Int32[][Int32:1, Int32:2], Int32[][], null]
+### list to List<List<Int32>>: [[1,2],[],null]
+List<List<Int32>>[List<Int32>[Int32:1, Int32:2], List<Int32>[], null]
+### list to List<Int32[]>: [[1,2],[],null]
+List<Int32[]>[Int32[][Int32:1, Int32:2], Int32[][], null]
+### list to List<GoldenLeaf>: [{"id":1,"label":"a"},null,{}]
+List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label="a", maybe=null, tags=null, weight=Single:0}, null, GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}]
+### list to GoldenLeaf[]: [{"id":1,"label":"a"},null,{}]
+GoldenLeaf[][GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:1, kind=GoldenKind.First, label="a", maybe=null, tags=null, weight=Single:0}, null, GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}]
+### list to GoldenPoint[]: [{"x":1,"y":2.5},{}]
+GoldenPoint[][GoldenPoint{x=Int32:1, y=Single:2.5}, GoldenPoint{x=Int32:0, y=Single:0}]
+### list to List<Int32?>: [1,null]
+List<Int32?>[Int32:1, null]
+### list to List<OptionalInt>: [1,null,{"HasValue":false}]
+List<OptionalInt>[OptionalInt(Int32:1), OptionalInt(no value), OptionalInt(no value)]
+### list to List<CurrencyRef>: ["currency.gems",{"id":"currency.coins"},null]
+List<CurrencyRef>[CurrencyRef<"currency.gems">, CurrencyRef<"currency.coins">, null]
+### list to List<CurrencyLink>: ["currency.gems",{"id":"currency.coins"}]
+List<CurrencyLink>[CurrencyLink<"currency.gems">, CurrencyLink<"currency.coins">]
+### list to List<SerializableDictionaryStringToInt>: [{"a":1}]
+List<SerializableDictionaryStringToInt>[SerializableDictionaryStringToInt{"a": Int32:1}]
+### object to GoldenLeaf: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+GoldenLeaf{bonus=OptionalInt(Int32:70), hidden=Int32:99, id=Int32:7, kind=GoldenKind.Second, label="leaf", maybe=Int32:71, tags=List<String>["x", "y"], weight=Single:7.25}
+### object to OptionalGoldenLeaf: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+OptionalGoldenLeaf(GoldenLeaf{bonus=OptionalInt(Int32:70), hidden=Int32:99, id=Int32:7, kind=GoldenKind.Second, label="leaf", maybe=Int32:71, tags=List<String>["x", "y"], weight=Single:7.25})
+### object to Object: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+Object{}
+### object to GoldenPlain: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+GoldenPlain{value=Int32:0}
+### object to GoldenNoDefault: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+THROWS MissingMethodException
+### object to Int32: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+Int32:0
+### object to String: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+THROWS MissingMethodException
+### object to List<Int32>: {"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}
+List<Int32>[]
+### object to GoldenLeaf: {}
+GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}
+### object to GoldenLeaf: {"id":"7","label":7,"weight":"7.25","bonus":"70","maybe":"71","tags":"x","kind":7}
+GoldenLeaf{bonus=OptionalInt(Int32:0), hidden=Int32:99, id=Int32:0, kind=GoldenKind.7, label="7", maybe=null, tags=null, weight=Single:0}
+### object to GoldenLeaf: {"id":1.5,"label":true,"weight":7,"bonus":1.5,"maybe":2.5,"tags":[1,2],"kind":2}
+GoldenLeaf{bonus=OptionalInt(Int32:2), hidden=Int32:99, id=Int32:2, kind=GoldenKind.Third, label="True", maybe=Int32:2, tags=List<String>["1", "2"], weight=Single:7}
+### object to GoldenLeaf: {"id":null,"label":null,"weight":null,"bonus":null,"maybe":null,"tags":null,"kind":null}
+GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}
+### object to GoldenLeaf: {"id":99999999999}
+THROWS OverflowException
+### object to GoldenLeaf: {"kind":"Missing"}
+THROWS ArgumentException
+### object to GoldenLeaf: {"bonus":{"HasValue":false,"Value":3}}
+GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}
+### object to GoldenLeaf: {"bonus":{"HasValue":true,"Value":3}}
+GoldenLeaf{bonus=OptionalInt(Int32:0), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}
+### object to GoldenLeaf: {"unknown":1,"ID":2,"Label":"case"}
+GoldenLeaf{bonus=OptionalInt(no value), hidden=Int32:99, id=Int32:0, kind=GoldenKind.First, label=null, maybe=null, tags=null, weight=Single:0}
+### object to GoldenBranch: {"name":"branch","leaf":{"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"},"leaves":[{"id":7,"label":"leaf","weight":7.25,"hidden":5,"bonus":70,"maybe":71,"tags":["x","y"],"kind":"Second"}],"leafArray":[],"price":"currency.gems","counts":{"one":1}}
+GoldenBranch{counts=SerializableDictionaryStringToInt{"one": Int32:1}, leaf=GoldenLeaf{bonus=OptionalInt(Int32:70), hidden=Int32:99, id=Int32:7, kind=GoldenKind.Second, label="leaf", maybe=Int32:71, tags=List<String>["x", "y"], weight=Single:7.25}, leafArray=GoldenLeaf[][], leaves=List<GoldenLeaf>[GoldenLeaf{bonus=OptionalInt(Int32:70), hidden=Int32:99, id=Int32:7, kind=GoldenKind.Second, label="leaf", maybe=Int32:71, tags=List<String>["x", "y"], weight=Single:7.25}], name="branch", price=CurrencyRef<"currency.gems">}
+### object to GoldenBranch: {"name":"branch","leaf":null,"leaves":null,"price":{"id":"currency.gems"},"counts":null}
+GoldenBranch{counts=null, leaf=null, leafArray=null, leaves=null, name="branch", price=CurrencyRef<"currency.gems">}
+### object to GoldenPoint: {"x":-1,"y":0.25}
+GoldenPoint{x=Int32:-1, y=Single:0.25}
+### object to GoldenPoint?: {"x":-1,"y":0.25}
+GoldenPoint{x=Int32:-1, y=Single:0.25}
+### object to Color: {"r":0.25,"g":0.5,"b":0.75,"a":1}
+Color{a=Single:1, b=Single:0.75, g=Single:0.5, r=Single:0.25}
+### object to GoldenReceiver: {"raw":4,"beforeCalls":0,"afterCalls":0}
+GoldenReceiver{afterCalls=Int32:0, beforeCalls=Int32:0, raw=Int32:4}
+### optional to OptionalInt: 3
+OptionalInt(Int32:3)
+### optional to OptionalString: 3
+OptionalString("3")
+### optional to OptionalInt: null
+OptionalInt(no value)
+### optional to OptionalString: null
+OptionalString(no value)
+### optional to OptionalInt: "3"
+OptionalInt(Int32:0)
+### optional to OptionalString: "3"
+OptionalString("3")
+### optional to OptionalInt: 1.5
+OptionalInt(Int32:2)
+### optional to OptionalString: 1.5
+OptionalString("1.5")
+### optional to OptionalInt: {"HasValue":false}
+OptionalInt(no value)
+### optional to OptionalString: {"HasValue":false}
+OptionalString(no value)
+### optional to OptionalInt: {"HasValue":false,"Value":3}
+OptionalInt(no value)
+### optional to OptionalString: {"HasValue":false,"Value":3}
+OptionalString(no value)
+### optional to OptionalInt: {"HasValue":true,"Value":3}
+OptionalInt(Int32:0)
+### optional to OptionalString: {"HasValue":true,"Value":3}
+THROWS MissingMethodException
+### optional to OptionalInt: {"HasValue":"false"}
+OptionalInt(Int32:0)
+### optional to OptionalString: {"HasValue":"false"}
+THROWS MissingMethodException
+### optional to OptionalInt: {}
+OptionalInt(Int32:0)
+### optional to OptionalString: {}
+THROWS MissingMethodException
+### optional to OptionalInt: [1]
+THROWS InvalidCastException
+### optional to OptionalString: [1]
+THROWS MissingMethodException
+### optional to OptionalGoldenKind: "Third"
+OptionalGoldenKind(GoldenKind.Third)
+### optional to OptionalGoldenKind: 2
+OptionalGoldenKind(GoldenKind.Third)
+### optional to OptionalListInt: [1,2]
+OptionalListInt(List<Int32>[Int32:1, Int32:2])
+### optional to OptionalListInt: null
+OptionalListInt(no value)
+### reference to CurrencyRef: "currency.gems"
+CurrencyRef<"currency.gems">
+### reference to CurrencyRef: ""
+CurrencyRef<"">
+### reference to CurrencyRef: {"id":"currency.gems"}
+CurrencyRef<"currency.gems">
+### reference to CurrencyRef: {"id":null}
+CurrencyRef<"">
+### reference to CurrencyRef: {"id":5}
+CurrencyRef<"5">
+### reference to CurrencyRef: {}
+CurrencyRef<"">
+### reference to CurrencyRef: null
+null
+### reference to CurrencyRef: 5
+THROWS InvalidCastException
+### reference to CurrencyRef: ["currency.gems"]
+THROWS InvalidCastException
+### reference to CurrencyLink: "currency.gems"
+CurrencyLink<"currency.gems">
+### reference to CurrencyLink: ""
+CurrencyLink<"">
+### reference to CurrencyLink: {"id":"currency.gems"}
+CurrencyLink<"currency.gems">
+### reference to CurrencyLink: {"id":null}
+CurrencyLink<"">
+### reference to CurrencyLink: {"id":5}
+CurrencyLink<"5">
+### reference to CurrencyLink: {}
+CurrencyLink<"">
+### reference to CurrencyLink: null
+null
+### reference to CurrencyLink: 5
+THROWS InvalidCastException
+### reference to CurrencyLink: ["currency.gems"]
+THROWS InvalidCastException
+### asset to AssetReference: {"referenceKey":"guid-1","subObjectName":"sub"}
+AssetReference<"guid-1","sub">
+### asset to AssetReference: {"referenceKey":"guid-1"}
+AssetReference<"guid-1",null>
+### asset to AssetReference: {"subObjectName":"sub"}
+AssetReference<null,"sub">
+### asset to AssetReference: {}
+AssetReference<null,null>
+### asset to AssetReference: "guid-1"
+"guid-1"
+### asset to AssetReference: null
+null
+### asset to AssetReferenceSprite: {"referenceKey":"guid-1","subObjectName":"sub"}
+AssetReferenceSprite<"guid-1","sub">
+### asset to AssetReferenceSprite: {"referenceKey":"guid-1"}
+AssetReferenceSprite<"guid-1",null>
+### asset to AssetReferenceSprite: {"subObjectName":"sub"}
+AssetReferenceSprite<null,"sub">
+### asset to AssetReferenceSprite: {}
+AssetReferenceSprite<null,null>
+### asset to AssetReferenceSprite: "guid-1"
+"guid-1"
+### asset to AssetReferenceSprite: null
+null
+### map to SerializableDictionaryStringToInt: {"b":2,"a":1}
+SerializableDictionaryStringToInt{"b": Int32:2, "a": Int32:1}
+### map to SerializableDictionaryStringToInt: {"b":2.5,"a":"1"}
+THROWS ArgumentException
+### map to SerializableDictionaryStringToString: {"hello":"world","none":null,"number":1}
+SerializableDictionaryStringToString{"hello": "world", "none": null, "number": "1"}
+### map to SerializableDictionaryStringToStringArray: {"list":["x","y"],"none":null}
+SerializableDictionaryStringToStringArray{"list": String[]["x", "y"], "none": null}
+### map to SerializableDictionaryStringToInt: {}
+SerializableDictionaryStringToInt{}
+### map to SerializableDictionaryStringToInt: [1]
+THROWS InvalidCastException
+### map to Dictionary<String,Int32>: {"b":2,"a":1}
+Dictionary<String,Int32>{}
+### number to Int32: 0
+Int32:0
+### number to Int64: 0
+Int64:0
+### number to UInt64: 0
+UInt64:0
+### number to Single: 0
+Single:0
+### number to Double: 0
+Double:0
+### number to Decimal: 0
+Decimal:0
+### number to String: 0
+"0"
+### number to Int32: -0
+Int32:0
+### number to Int64: -0
+Int64:0
+### number to UInt64: -0
+UInt64:0
+### number to Single: -0
+Single:0
+### number to Double: -0
+Double:0
+### number to Decimal: -0
+Decimal:0
+### number to String: -0
+"0"
+### number to Int32: -0.0
+Int32:0
+### number to Int64: -0.0
+Int64:0
+### number to UInt64: -0.0
+UInt64:0
+### number to Single: -0.0
+Single:-0
+### number to Double: -0.0
+Double:-0
+### number to Decimal: -0.0
+Decimal:0
+### number to String: -0.0
+"-0"
+### number to Int32: 1
+Int32:1
+### number to Int64: 1
+Int64:1
+### number to UInt64: 1
+UInt64:1
+### number to Single: 1
+Single:1
+### number to Double: 1
+Double:1
+### number to Decimal: 1
+Decimal:1
+### number to String: 1
+"1"
+### number to Int32: 1.0
+Int32:1
+### number to Int64: 1.0
+Int64:1
+### number to UInt64: 1.0
+UInt64:1
+### number to Single: 1.0
+Single:1
+### number to Double: 1.0
+Double:1
+### number to Decimal: 1.0
+Decimal:1
+### number to String: 1.0
+"1"
+### number to Int32: 1e2
+Int32:100
+### number to Int64: 1e2
+Int64:100
+### number to UInt64: 1e2
+UInt64:100
+### number to Single: 1e2
+Single:100
+### number to Double: 1e2
+Double:100
+### number to Decimal: 1e2
+Decimal:100
+### number to String: 1e2
+"100"
+### number to Int32: 1E+2
+Int32:100
+### number to Int64: 1E+2
+Int64:100
+### number to UInt64: 1E+2
+UInt64:100
+### number to Single: 1E+2
+Single:100
+### number to Double: 1E+2
+Double:100
+### number to Decimal: 1E+2
+Decimal:100
+### number to String: 1E+2
+"100"
+### number to Int32: 0.1
+Int32:0
+### number to Int64: 0.1
+Int64:0
+### number to UInt64: 0.1
+UInt64:0
+### number to Single: 0.1
+Single:0.1
+### number to Double: 0.1
+Double:0.1
+### number to Decimal: 0.1
+Decimal:0.1
+### number to String: 0.1
+"0.1"
+### number to Int32: 9223372036854775807
+THROWS OverflowException
+### number to Int64: 9223372036854775807
+Int64:9223372036854775807
+### number to UInt64: 9223372036854775807
+UInt64:9223372036854775807
+### number to Single: 9223372036854775807
+Single:9.223372E+18
+### number to Double: 9223372036854775807
+Double:9.223372036854776E+18
+### number to Decimal: 9223372036854775807
+Decimal:9223372036854775807
+### number to String: 9223372036854775807
+"9223372036854775807"
+### number to Int32: 9223372036854775808
+THROWS OverflowException
+### number to Int64: 9223372036854775808
+THROWS OverflowException
+### number to UInt64: 9223372036854775808
+UInt64:9223372036854775808
+### number to Single: 9223372036854775808
+Single:9.223372E+18
+### number to Double: 9223372036854775808
+Double:9.223372036854776E+18
+### number to Decimal: 9223372036854775808
+Decimal:9223372036854780000
+### number to String: 9223372036854775808
+"9.223372036854776E+18"
+### number to Int32: 18446744073709551615
+THROWS OverflowException
+### number to Int64: 18446744073709551615
+THROWS OverflowException
+### number to UInt64: 18446744073709551615
+THROWS OverflowException
+### number to Single: 18446744073709551615
+Single:1.8446744E+19
+### number to Double: 18446744073709551615
+Double:1.8446744073709552E+19
+### number to Decimal: 18446744073709551615
+Decimal:18446744073709600000
+### number to String: 18446744073709551615
+"1.8446744073709552E+19"
+### number to Int32: 1e400
+THROWS CannotSerializeException
+### number to Int64: 1e400
+THROWS CannotSerializeException
+### number to UInt64: 1e400
+THROWS CannotSerializeException
+### number to Single: 1e400
+THROWS CannotSerializeException
+### number to Double: 1e400
+THROWS CannotSerializeException
+### number to Decimal: 1e400
+THROWS CannotSerializeException
+### number to String: 1e400
+THROWS CannotSerializeException
+### number to Int32: -1e400
+THROWS CannotSerializeException
+### number to Int64: -1e400
+THROWS CannotSerializeException
+### number to UInt64: -1e400
+THROWS CannotSerializeException
+### number to Single: -1e400
+THROWS CannotSerializeException
+### number to Double: -1e400
+THROWS CannotSerializeException
+### number to Decimal: -1e400
+THROWS CannotSerializeException
+### number to String: -1e400
+THROWS CannotSerializeException
+### number to Int32: 123456789012345678901234567890
+THROWS OverflowException
+### number to Int64: 123456789012345678901234567890
+THROWS OverflowException
+### number to UInt64: 123456789012345678901234567890
+THROWS OverflowException
+### number to Single: 123456789012345678901234567890
+Single:1.2345679E+29
+### number to Double: 123456789012345678901234567890
+Double:1.2345678901234568E+29
+### number to Decimal: 123456789012345678901234567890
+THROWS OverflowException
+### number to String: 123456789012345678901234567890
+"1.2345678901234568E+29"

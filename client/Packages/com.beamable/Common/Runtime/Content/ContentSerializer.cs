@@ -6,6 +6,7 @@ using Beamable.Content;
 using Beamable.Serialization.SmallerJSON;
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -60,10 +61,26 @@ namespace Beamable.Common.Content
 
 		protected string SerializeArgument(object arg, Type argType)
 		{
+			var writer = new JsonStringWriter();
+			WriteArgument(writer, arg, argType);
+			return writer.ToString();
+		}
+
+		/// <summary>
+		/// Write one value into the document of <paramref name="writer"/>. The values inside it are
+		/// written into the same document, instead of each into a text of its own that is then copied.
+		///
+		/// The text that is written feeds the content checksums, so it must not change by a single character.
+		/// Values are handed to the writer as <see cref="object"/>, which writes them by the rules of
+		/// <see cref="Json.Serialize(object, StringBuilder)"/>.
+		/// </summary>
+		private void WriteArgument(JsonStringWriter writer, object arg, Type argType)
+		{
 			// JSONUtility will serialize objects correctly, but doesn't handle primitives well.
 			if (arg == null)
 			{
-				return GetNullStringForType(argType);
+				writer.Raw(GetNullStringForType(argType));
+				return;
 			}
 
 			switch (arg)
@@ -81,25 +98,22 @@ namespace Beamable.Common.Content
 							arrayDict.Add(key, value);
 						}
 					}
-					var json = Json.Serialize(arrayDict, new StringBuilder());
-					return json;
+					writer.Value((object)arrayDict);
+					return;
 				/* ARRAY TYPES... */
 				case IList arr:
-					var serializedArray = new PropertyValue[arr.Count];
-
-					var index = 0;
+					writer.BeginArray();
 					foreach (var elem in arr)
 					{
-						var serializedElem = SerializeArgument(elem, elem?.GetType() ?? typeof(void));
-						serializedArray[index] = new PropertyValue { rawJson = serializedElem };
-						index++;
+						WriteArgument(writer, elem, elem?.GetType() ?? typeof(void));
 					}
-
-					return Json.Serialize(serializedArray, new StringBuilder());
+					writer.EndArray();
+					return;
 
 				/* PRIMITIVE TYPES... */
 				case Enum e:
-					return Json.Serialize(arg.ToString(), new StringBuilder());
+					writer.Value((object)arg.ToString());
+					return;
 				case bool b:
 				case long l:
 				case string s:
@@ -109,41 +123,50 @@ namespace Beamable.Common.Content
 				case short sh:
 				case byte by:
 				case int i:
-					return Json.Serialize(arg, new StringBuilder());
-				case char c: return Json.Serialize((int)c, new StringBuilder());
+					writer.Value(arg);
+					return;
+				case char c:
+					writer.Value((object)(int)c);
+					return;
 
 				/* SPECIAL TYPES... */
 				case IContentRef contentRef:
 #if BEAMABLE_LEGACY_CONTENT_REFS
-               return Json.Serialize(new ArrayDict
-               {
-                  {"id", contentRef.GetId()}
-               }, new StringBuilder());
+					writer.Value((object)new ArrayDict
+					{
+						{"id", contentRef.GetId()}
+					});
 #else
-					return Json.Serialize(contentRef.GetId(), new StringBuilder());
+					writer.Value((object)contentRef.GetId());
 #endif
+					return;
 
 				case AssetReference addressable:
-					var addressableDict = new ArrayDict
-					{
-						{"referenceKey", addressable.AssetGUID ?? ""},
-						{"subObjectName", addressable.SubObjectName ?? ""}
-					};
-
-					return Json.Serialize(addressableDict, new StringBuilder());
+					writer.BeginObject();
+					writer.Key("referenceKey").Value((object)(addressable.AssetGUID ?? ""));
+					writer.Key("subObjectName").Value((object)(addressable.SubObjectName ?? ""));
+					writer.EndObject();
+					return;
 
 				default:
 
 					if (argType.IsPrimitive)
 					{
-						return Json.Serialize(arg, new StringBuilder());
+						writer.Value(arg);
+						return;
 					}
 					/*
 					 * We can't use the JsonUtility.ToJson because we can't override certain types,
 					 *  like optionals, addressables, links or refs.
 					 */
 					var fields = GetFieldInfos(argType);
-					var dict = new ArrayDict();
+					if (RepeatsFieldName(argType, fields))
+					{
+						WriteFieldsWithRepeatedNames(writer, arg, fields);
+						return;
+					}
+
+					writer.BeginObject();
 					foreach (var field in fields)
 					{
 						var fieldValue = field.GetValue(arg);
@@ -169,12 +192,80 @@ namespace Beamable.Common.Content
 								continue; // skip field.
 							}
 						}
-						var fieldJson = SerializeArgument(fieldValue, fieldType);
-						dict.Add(field.SerializedName, new PropertyValue { rawJson = fieldJson });
+
+						writer.Key(field.SerializedName);
+						WriteArgument(writer, fieldValue, fieldType);
 					}
 
-					return Json.Serialize(dict, new StringBuilder());
+					writer.EndObject();
+					return;
 			}
+		}
+
+		private static readonly ConcurrentDictionary<Type, bool> _repeatsFieldName = new ConcurrentDictionary<Type, bool>();
+
+		/// <summary>
+		/// Whether two fields of the type are written under one name. That is found once for each type.
+		/// </summary>
+		private static bool RepeatsFieldName(Type type, ReadOnlyCollection<TypeFieldInfoReflectionCache.FieldInfoWrapper> fields)
+		{
+			if (_repeatsFieldName.TryGetValue(type, out var known))
+			{
+				return known;
+			}
+
+			var names = new HashSet<string>();
+			var repeats = false;
+			foreach (var field in fields)
+			{
+				if (!names.Add(field.SerializedName))
+				{
+					repeats = true;
+					break;
+				}
+			}
+
+			_repeatsFieldName[type] = repeats;
+			return repeats;
+		}
+
+		/// <summary>
+		/// The fields of an object where two fields share a name. The name is written once, at the place
+		/// of the first of them and with the value of the last. A writer that goes forward only cannot
+		/// do that, so the values are collected first. Such types are rare.
+		/// </summary>
+		private void WriteFieldsWithRepeatedNames(JsonStringWriter writer, object arg, ReadOnlyCollection<TypeFieldInfoReflectionCache.FieldInfoWrapper> fields)
+		{
+			var dict = new ArrayDict();
+			foreach (var field in fields)
+			{
+				var fieldValue = field.GetValue(arg);
+				var fieldType = field.FieldType;
+
+				CheckNullable(fieldType, fieldValue, out fieldType, out fieldValue, out var shouldSkip);
+				if (shouldSkip)
+				{
+					continue;
+				}
+
+				if (fieldValue is Optional optional)
+				{
+					if (optional.HasValue)
+					{
+						fieldValue = optional.GetValue();
+						fieldType = optional.GetOptionalType();
+					}
+					else
+					{
+						continue; // skip field.
+					}
+				}
+
+				var fieldJson = SerializeArgument(fieldValue, fieldType);
+				dict.Add(field.SerializedName, new PropertyValue { rawJson = fieldJson });
+			}
+
+			writer.Value((object)dict);
 		}
 
 		protected object DeserializeResult(object preParsedValue, Type type, StringBuilder stringBuilder)
@@ -288,18 +379,27 @@ namespace Beamable.Common.Content
 				/* PRIMITIVES TYPES */
 				case string _:
 					return preParsedValue;
+				// a number or a bool from the parser is converted as it is. It used to be written to
+				// text and parsed again first, which gave the same value.
 				case float _:
-					return Convert.ChangeType(float.Parse(Json.Serialize(preParsedValue, stringBuilder), CultureInfo.InvariantCulture), type);
 				case long _:
-					return Convert.ChangeType(long.Parse(Json.Serialize(preParsedValue, stringBuilder), CultureInfo.InvariantCulture), type);
-				case double _:
-					return Convert.ChangeType(double.Parse(Json.Serialize(preParsedValue, stringBuilder), CultureInfo.InvariantCulture), type);
 				case bool _:
-					return Convert.ChangeType(bool.Parse(Json.Serialize(preParsedValue, stringBuilder)), type);
-				case int _:
+					return Convert.ChangeType(preParsedValue, type);
+				case double number:
+#if !BEAMABLE_JSON_ALLOW_NAN
+					if (double.IsNaN(number) || double.IsInfinity(number))
+					{
+						// content never holds these values, because they cannot be written. See Json.Serialize.
+						throw new CannotSerializeException("Beamable cannot serialize values that are NaN.");
+					}
+#endif
+					return Convert.ChangeType(preParsedValue, type);
+				case int number:
 					if (type == typeof(Char))
-						return (char)int.Parse(Json.Serialize(preParsedValue, stringBuilder), CultureInfo.InvariantCulture);
-					return Convert.ChangeType(int.Parse(Json.Serialize(preParsedValue, stringBuilder), CultureInfo.InvariantCulture), type);
+					{
+						return (char)number;
+					}
+					return Convert.ChangeType(preParsedValue, type);
 
 
 				case ArrayDict dictionary when typeof(IDictionaryWithValue).IsAssignableFrom(type):
@@ -409,10 +509,17 @@ namespace Beamable.Common.Content
 		   where TContent : IContentObject
 
 		{
+			var writer = new JsonStringWriter();
+			WriteProperties(writer, content);
+			return writer.ToString();
+		}
+
+		private void WriteProperties(JsonStringWriter writer, IContentObject content)
+		{
 
 			var fields = GetFieldInfos(content.GetType())
 			   .ToDictionary(f => f.SerializedName);
-			var propertyDict = new ArrayDict();
+			writer.BeginObject();
 
 			foreach (var kvp in fields)
 			{
@@ -420,7 +527,6 @@ namespace Beamable.Common.Content
 				var fieldInfo = kvp.Value;
 				var fieldType = kvp.Value.RawField.FieldType;
 				var fieldValue = fieldInfo.RawField.GetValue(content);
-				var fieldDict = new ArrayDict();
 
 				if (fieldValue is ISerializationCallbackReceiver receiver)
 					receiver.OnBeforeSerialize();
@@ -436,13 +542,11 @@ namespace Beamable.Common.Content
 							var link = (IContentLink)list[i];
 							linkSet[i] = link.GetId();
 						}
-						fieldDict.Add("$links", linkSet);
-						propertyDict.Add(fieldName, fieldDict);
+						writer.Key(fieldName).BeginObject().Key("$links").Value((object)linkSet).EndObject();
 						break;
 
 					case IContentLink link:
-						fieldDict.Add("$link", link.GetId());
-						propertyDict.Add(fieldName, fieldDict);
+						writer.Key(fieldName).BeginObject().Key("$link").Value((object)link.GetId()).EndObject();
 						break;
 					case null when typeof(Optional).IsAssignableFrom(fieldType):
 						continue;
@@ -470,16 +574,14 @@ namespace Beamable.Common.Content
 						{
 							continue;
 						}
-						var jsonValue = SerializeArgument(fieldValue, fieldType);
-						fieldDict.Add("data", new PropertyValue { rawJson = jsonValue });
-						propertyDict.Add(fieldName, fieldDict);
+						writer.Key(fieldName).BeginObject().Key("data");
+						WriteArgument(writer, fieldValue, fieldType);
+						writer.EndObject();
 						break;
 				}
 			}
 
-
-			var json = Json.Serialize(propertyDict, new StringBuilder());
-			return json;
+			writer.EndObject();
 		}
 
 		private static void CheckNullable(Type fieldType, object fieldValue, out Type outputFieldType, out object outputFieldValue, out bool shouldSkip)
@@ -517,20 +619,19 @@ namespace Beamable.Common.Content
 		public string Serialize<TContent>(TContent content)
 		   where TContent : IContentObject, new()
 		{
-			var contentDict = new ArrayDict
-		 {
-			{"id", content.Id},
-			{"version", content.Version ?? ""}
-		 };
+			var writer = new JsonStringWriter();
+			writer.BeginObject();
+			writer.Key("id").Value((object)content.Id);
+			writer.Key("version").Value((object)(content.Version ?? ""));
 
 			if (content is ISerializationCallbackReceiver receiver)
 				receiver.OnBeforeSerialize();
 
-			var propertyDict = new PropertyValue { rawJson = SerializeProperties(content) };
-			contentDict.Add("properties", propertyDict);
+			writer.Key("properties");
+			WriteProperties(writer, content);
+			writer.EndObject();
 
-			var json = Json.Serialize(contentDict, new StringBuilder());
-			return json;
+			return writer.ToString();
 		}
 
 		protected abstract TContent CreateInstance<TContent>() where TContent : TContentBase, IContentObject, new();

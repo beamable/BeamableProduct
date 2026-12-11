@@ -31,7 +31,8 @@ namespace Beamable.Common.Semantics
         public static implicit operator BeamContentId(string contentId) => new BeamContentId(contentId);
         public string ToJson()
         {
-	        return $"\"{AsString}\"";
+	        // the value is escaped, so that a quote or a backslash in it still gives JSON.
+	        return "\"" + Beamable.Serialization.SmallerJSON.Json.EscapeString(AsString, false) + "\"";
         }
 
         public bool Equals(string other)

@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PlatformRequester.UseSmallerJsonParser` reads response bodies with SmallerJSON instead of `JsonUtility`. It is off by default. With it on, text and list fields missing from a response are empty instead of `null`.
+- SmallerJSON additions: `Json.ConvertToType`, `Json.Populate`, `Json.EscapeString`, `Json.Walk`, `JsonStringWriter`, `IJsonTypeConverter`, `JsonSerializable.FromJsonArray`, and `TryGetString`, `TryGetLong`, `TryGetObject` and `TryGetList` on `ArrayDict`.
+
+### Changed
+
+- The SmallerJSON and `JsonSerializable` source now comes from the `Beamable.SmallerJSON` package. Namespaces, folders and assembly definitions are unchanged.
+- Content objects are written to JSON faster and with less memory. The JSON and its checksums are unchanged.
+
 ### Fixed
 
+- Microservice client calls that return a dictionary of `float`, `double` or `decimal` no longer fail when a value is a whole number.
+- `JsonSerializable.ToJson` escapes object keys and control characters.
+- `PresenceService.SetPlayerStatus` and the `ToJson` of `BeamContentId`, `BeamContentManifestId`, `BeamPid` and `BeamStats` escape quotes and backslashes in their text.
+- Reading a `Color` that is missing from the JSON no longer throws, and a `Gradient` written by `JsonSerializable` can be read back.
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
 - The Content window no longer reports "Publishing paused" after a publish succeeds.
 

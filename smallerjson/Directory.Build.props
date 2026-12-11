@@ -1,0 +1,22 @@
+<Project>
+    <!--
+        SmallerJSON is versioned on its own, separate from the CLI and the Unity SDK.
+
+        SmallerJsonVersion is the single place the package version is set. To release:
+          1. bump SmallerJsonVersion here,
+          2. add a matching "## [x.y.z]" heading to smallerjson/CHANGELOG.md,
+          3. run the "Release SmallerJSON" workflow (.github/workflows/release-smallerjson.yml).
+        A prerelease suffix is allowed (for example 1.1.0-preview.1).
+    -->
+    <PropertyGroup>
+        <SmallerJsonVersion Condition="'$(SmallerJsonVersion)' == ''">1.0.0</SmallerJsonVersion>
+
+        <!--
+            The lowest published Beamable.UnityEngine version the package is allowed to depend on.
+            The release workflow passes it as -p:VersionPrefix, which only reaches the referenced
+            unityenginestubs project (Beamable.SmallerJSON sets <Version> explicitly), so the packed
+            dependency reads "Beamable.UnityEngine >= this version".
+        -->
+        <UnityEngineStubsMinVersion Condition="'$(UnityEngineStubsMinVersion)' == ''">7.4.0</UnityEngineStubsMinVersion>
+    </PropertyGroup>
+</Project>
