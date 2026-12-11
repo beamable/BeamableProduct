@@ -747,7 +747,8 @@ public static class LocalStackControl
 	/// <summary>
 	/// The build steps that build what <paramref name="step"/> runs: the one named after it (<c>build: c# gateway</c>
 	/// for <c>c# gateway</c>), otherwise the ones of its kind before it (<c>build: scala</c> for a Scala service,
-	/// <c>build: portal deps</c> for the portal, <c>build: microservices</c> for a microservice).
+	/// <c>build: portal deps</c> for the portal, <c>build: backstage deps</c> for Backstage, <c>build: microservices</c>
+	/// for a microservice).
 	/// </summary>
 	public static List<LocalStackStep> BuildsFor(LocalStackStep step, IReadOnlyList<LocalStackStep> steps, Func<LocalStackStep, IEnumerable<string>> tagsOf)
 	{
@@ -755,7 +756,7 @@ public static class LocalStackControl
 		var named = steps.Where(s => s.build && string.Equals(s.name, "build: " + step.name, StringComparison.OrdinalIgnoreCase)).ToList();
 		if (named.Count > 0) return named;
 
-		var kinds = tagsOf(step).Where(t => t is "scala" or "portal" or LocalStackStacks.MicroservicesTag).ToList();
+		var kinds = tagsOf(step).Where(t => t is "scala" or "portal" or LocalStackTemplate.BackstageTag or LocalStackStacks.MicroservicesTag).ToList();
 		var index = steps.ToList().IndexOf(step);
 		return steps.Take(index < 0 ? steps.Count : index)
 			.Where(s => s.build && tagsOf(s).Any(t => kinds.Contains(t, StringComparer.OrdinalIgnoreCase))

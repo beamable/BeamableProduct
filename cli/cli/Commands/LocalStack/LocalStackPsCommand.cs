@@ -554,7 +554,11 @@ public class LocalStackPsCommand
 			WorkspaceServices.AddFound(args, config).GetAwaiter().GetResult();
 			var stacks = LocalStackStacks.Load(LocalStackConfigIO.FindWorkspaceRoot(settings));
 			if (board?.stack != null)
-				return (stacks.Resolve(board.stack, config).steps, stacks.TagsOf);
+			{
+				var steps = stacks.Resolve(board.stack, config).steps;
+				BackstageEnvService.DropWithoutCheckout(steps, stacks.TagsOf, config.repos?.backstageDir);
+				return (steps, stacks.TagsOf);
+			}
 		}
 		catch (LocalStackStackException e)
 		{

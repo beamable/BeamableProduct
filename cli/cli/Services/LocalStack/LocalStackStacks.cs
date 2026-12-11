@@ -157,7 +157,7 @@ public class LocalStackStacks
 	/// <summary>The tags a step can carry. A list item that is one of these never fails, even when no step has it yet.</summary>
 	public static readonly string[] KnownTags =
 	{
-		"docker", "csharp", "scala-core", "scala-csharp", "scala", "portal", MicroservicesTag, ExtensionsTag, "web-registry", "observability", "build", "native", "custom"
+		"docker", "csharp", "scala-core", "scala-csharp", "scala", "portal", LocalStackTemplate.BackstageTag, MicroservicesTag, ExtensionsTag, "web-registry", "observability", "build", "native", "custom"
 	};
 
 	public const string MicroservicesTag = "microservices";
@@ -189,6 +189,7 @@ public class LocalStackStacks
 		["scala-csharp"] = "the Scala services the C# hosts call (content, messaging, notification, session, stats)",
 		["scala"] = "every Scala service",
 		["portal"] = "portal dependencies, Vite cache clear and the portal frontend",
+		[LocalStackTemplate.BackstageTag] = "Backstage, Beamable's internal tool, signed in and pointed at this stack's gateway",
 		[MicroservicesTag] = "this workspace's microservices (a service group has this tag and extensions)",
 		[ExtensionsTag] = "this workspace's portal extensions (a service group has this tag and microservices)",
 		["web-registry"] = "only for changing the Web SDK (@beamable/sdk) or the portal toolkit (@beamable/portal-toolkit) "
