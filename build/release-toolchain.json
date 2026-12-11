@@ -1,0 +1,5 @@
+{
+  "$comment": "Toolchain that .github/workflows/nuget-publish.yml installs to build and release this commit. It is read from the commit being released, not from main. Omit a key to use the standard file (Go: otel-collector/beamable-collector/go.mod toolchain, pnpm: cli/local-web/package.json packageManager) or the workflow default. See docs/nuget-trusted-publishing.md.",
+  "dotnet": ["10.0.x"],
+  "node": "20.x"
+}

@@ -1,0 +1,620 @@
+name: Build and Publish Nuget Packages
+
+# Shared by release-nuget.yml and release.yml. It builds the Beamable NuGet packages from one commit and pushes them
+# to nuget.org with Trusted Publishing. The nuget.org policy names this file (nuget-publish.yml), because nuget.org
+# matches the workflow that runs the publish job, not the caller.
+#
+# Code from the selected commit never runs with NuGet publishing authority:
+#   resolve        pins `commit` to one SHA and checks whether it is in main history.
+#   build          builds and packs that SHA without OIDC and uploads the .nupkg files.
+#   approve-source waits for manual approval, only for SHAs outside main history.
+#   publish        runs in the `nuget` environment with OIDC, pushes the uploaded packages, never checks out source.
+# See docs/nuget-trusted-publishing.md.
+#
+# Callers must grant `contents: read` and `id-token: write` to the job that uses this workflow.
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        description: Commit hash or branch to build and publish.
+        required: true
+      dryRun:
+        type: boolean
+        description: When true, build and pack only; nothing is published.
+        required: true
+      releaseType:
+        type: string
+        description: nightly, rc, exp or production.
+        required: true
+      major:
+        type: number
+        default: 0
+      minor:
+        type: number
+        default: 0
+      patch:
+        type: number
+        default: 0
+      rcNumber:
+        type: number
+        default: 0
+      publishCollector:
+        type: boolean
+        description: Build the otel collector, and upload it to S3 on approved real releases.
+        default: false
+      uploadUnityPackages:
+        type: boolean
+        description: Also upload client/Packages/com.beamable and com.beamable.server, as left by this build, as the unity-packages artifact.
+        default: false
+    secrets:
+      # Used only by the deploy-collector job, which runs no code from the release commit.
+      AWS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
+    outputs:
+      sha:
+        description: The resolved commit SHA that was built.
+        value: ${{ jobs.resolve.outputs.sha }}
+      version:
+        description: The release version from beam version construct, for example 0.0.0-PREVIEW.NIGHTLY-202612080000. Used for tags, UPM packages and the CLI's informational version.
+        value: ${{ jobs.build.outputs.VERSION }}
+      packageVersion:
+        description: The NuGet package version, with dots in the suffix changed to dashes, for example 0.0.0-PREVIEW-NIGHTLY-202612080000. Use it to install or download the packages.
+        value: ${{ jobs.build.outputs.PACKAGE_VERSION }}
+      buildEnv:
+        description: dev, staging or prod.
+        value: ${{ jobs.build.outputs.BUILD_ENV }}
+      dotnetVersions:
+        description: The .NET SDK versions the build used, one per line (from the released commit's toolchain).
+        value: ${{ jobs.build.outputs.DOTNET_VERSIONS }}
+      nodeVersion:
+        description: The Node version the build used (from the released commit's toolchain).
+        value: ${{ jobs.build.outputs.NODE_VERSION }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      in_main: ${{ steps.resolve.outputs.in_main }}
+      subject: ${{ steps.resolve.outputs.subject }}
+    steps:
+      # Caller-supplied strings (commit, releaseType) and the ref only ever reach the shell through env,
+      # never through ${{ }} in the script, so they cannot inject commands into this job.
+      - name: review options
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+          COMMIT: ${{ inputs.commit }}
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+          MAJOR: ${{ inputs.major }}
+          MINOR: ${{ inputs.minor }}
+          PATCH: ${{ inputs.patch }}
+          RC_NUMBER: ${{ inputs.rcNumber }}
+          PUBLISH_COLLECTOR: ${{ inputs.publishCollector }}
+        run: |
+          echo "dryRun=$DRY_RUN"
+          echo "commit=$COMMIT"
+          echo "releaseType=$RELEASE_TYPE"
+          echo "major=$MAJOR"
+          echo "minor=$MINOR"
+          echo "patch=$PATCH"
+          echo "rc=$RC_NUMBER"
+          echo "publishCollector=$PUBLISH_COLLECTOR"
+          echo "ref=$GITHUB_REF"
+
+      - name: Check release type
+        if: ${{ !contains(fromJson('["nightly","rc","exp","production"]'), inputs.releaseType) }}
+        run: |
+          echo "::error::Unknown releaseType. Use nightly, rc, exp or production."
+          exit 1
+
+      # The workflow definition (and so the publish logic) must come from protected main.
+      # Dry runs may be dispatched from any branch to test the workflow itself.
+      - name: Require main for real releases
+        if: ${{ inputs.dryRun == false && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Real releases must be dispatched from main, not $GITHUB_REF. Put the release branch or SHA in the 'commit' input instead."
+          exit 1
+
+      # Catch the most likely misconfiguration before the build, not an hour later at login.
+      - name: Check NuGet publishing settings
+        if: ${{ inputs.dryRun == false }}
+        env:
+          NUGET_USER: ${{ vars.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::The NUGET_USER repository variable is not set. See docs/nuget-trusted-publishing.md, step 2."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Resolve commit
+        id: resolve
+        run: |
+          SHA=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "$SHA" origin/main; then IN_MAIN=true; else IN_MAIN=false; fi
+          SUBJECT=$(git log -1 --format=%s "$SHA")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "in_main=$IN_MAIN" >> "$GITHUB_OUTPUT"
+          {
+            echo "subject<<EOF_SUBJECT"
+            echo "$SUBJECT"
+            echo "EOF_SUBJECT"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release source"
+            echo "- SHA: \`$SHA\`"
+            echo "- Subject: $SUBJECT"
+            echo "- In main history: $IN_MAIN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: resolve
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    # Explicit, so this job never inherits the caller's id-token permission.
+    permissions:
+      contents: read
+    outputs:
+      VERSION: ${{ steps.version.outputs.VERSION }}
+      VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
+      VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+      PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
+      BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
+      DOTNET_VERSIONS: ${{ steps.toolchain.outputs.dotnet }}
+      NODE_VERSION: ${{ steps.toolchain.outputs.node }}
+      COLLECTOR_BUILT: ${{ steps.collector.outputs.built }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+
+      # The tool versions come from the commit being released, not from main, so older release lines keep
+      # building with the tools they need. See "Toolchain for older release lines" in docs/nuget-trusted-publishing.md.
+      - name: Resolve toolchain
+        id: toolchain
+        run: |
+          set -euo pipefail
+          # Resolution order for each tool: build/release-toolchain.json -> the branch's standard file -> default.
+          FILE=build/release-toolchain.json
+          GOMOD=otel-collector/beamable-collector/go.mod
+          LOCAL_WEB_PACKAGE=cli/local-web/package.json
+          DEFAULT_DOTNET=$'9.0.x\n10.0.x'
+          DEFAULT_NODE=20.x
+          DEFAULT_GO=1.24.1
+          DEFAULT_PNPM=10.8.0
+
+          if [ -f "$FILE" ] && ! jq -e 'type == "object"' "$FILE" > /dev/null; then
+            echo "::error::$FILE must be a JSON object."
+            exit 1
+          fi
+
+          # Prints the value of a key in the toolchain file, one line per array item; nothing when absent.
+          file_value() {
+            if [ -f "$FILE" ]; then
+              jq -r --arg k "$1" 'if has($k) and .[$k] != null then .[$k] | (if type == "array" then .[] else . end) | tostring else empty end' "$FILE"
+            fi
+          }
+
+          DOTNET=$(file_value dotnet); DOTNET_SOURCE=$FILE
+          if [ -z "$DOTNET" ]; then DOTNET=$DEFAULT_DOTNET; DOTNET_SOURCE=default; fi
+
+          NODE=$(file_value node); NODE_SOURCE=$FILE
+          if [ -z "$NODE" ]; then NODE=$DEFAULT_NODE; NODE_SOURCE=default; fi
+
+          GO=$(file_value go); GO_SOURCE=$FILE
+          if [ -z "$GO" ] && [ -f "$GOMOD" ]; then
+            GO=$(tr -d '\r' < "$GOMOD" | sed -n 's/^toolchain go\([0-9][0-9.]*\)[[:space:]]*$/\1/p')
+            if [ -z "$GO" ]; then
+              GO=$(tr -d '\r' < "$GOMOD" | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p')
+            fi
+            GO_SOURCE=$GOMOD
+          fi
+          if [ -z "$GO" ]; then GO=$DEFAULT_GO; GO_SOURCE=default; fi
+
+          # pnpm switches itself to the packageManager version (manage-package-manager-versions), so that field is the
+          # only source; the default just bootstraps pnpm when the branch has none.
+          if [ -n "$(file_value pnpm)" ]; then
+            echo "::warning::$FILE sets pnpm, which is ignored. Set packageManager in $LOCAL_WEB_PACKAGE instead."
+          fi
+          PNPM=""; PNPM_SOURCE=default
+          if [ -f "$LOCAL_WEB_PACKAGE" ]; then
+            PACKAGE_MANAGER=$(jq -r '.packageManager // empty' "$LOCAL_WEB_PACKAGE")
+            if [[ "$PACKAGE_MANAGER" == pnpm@* ]]; then
+              PNPM=${PACKAGE_MANAGER#pnpm@}
+              PNPM=${PNPM%%+*}
+              PNPM_SOURCE="$LOCAL_WEB_PACKAGE packageManager"
+            fi
+          fi
+          if [ -z "$PNPM" ]; then PNPM=$DEFAULT_PNPM; PNPM_SOURCE=default; fi
+
+          # Strict formats: these values reach later jobs, including the one that holds the npm publish secret.
+          check() { # name, regex, values, source, single(true|false)
+            local count=0 value
+            while IFS= read -r value; do
+              count=$((count + 1))
+              if ! [[ "$value" =~ $2 ]]; then
+                echo "::error::Invalid $1 version from $4. Expected a version such as those in docs/nuget-trusted-publishing.md."
+                exit 1
+              fi
+            done <<< "$3"
+            if [ "$5" = true ] && [ "$count" -ne 1 ]; then
+              echo "::error::$1 in $4 must be a single version."
+              exit 1
+            fi
+          }
+          check dotnet '^[0-9]+\.[0-9]+\.([0-9]+|x)$' "$DOTNET" "$DOTNET_SOURCE" false
+          check node '^[0-9]+(\.([0-9]+|x)){0,2}$' "$NODE" "$NODE_SOURCE" true
+          check go '^[0-9]+\.[0-9]+(\.[0-9]+)?$' "$GO" "$GO_SOURCE" true
+          check pnpm '^[0-9]+\.[0-9]+\.[0-9]+$' "$PNPM" "$PNPM_SOURCE" true
+
+          {
+            echo "dotnet<<EOF_DOTNET"
+            echo "$DOTNET"
+            echo "EOF_DOTNET"
+            echo "node=$NODE"
+            echo "go=$GO"
+            echo "pnpm=$PNPM"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Toolchain"
+            echo "| Tool | Version | Source |"
+            echo "| --- | --- | --- |"
+            echo "| .NET | $(echo "$DOTNET" | paste -sd ',' - | sed 's/,/, /g') | $DOTNET_SOURCE |"
+            echo "| Node | $NODE | $NODE_SOURCE |"
+            echo "| Go | $GO | $GO_SOURCE |"
+            echo "| pnpm | $PNPM | $PNPM_SOURCE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A clean install folder: the dotnet host only sees SDKs next to itself, so SDKs that come with the runner
+      # image (for example a newer major in /usr/share/dotnet) cannot be picked up, even by nested dotnet calls.
+      - name: Setup .NET Core SDK
+        uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: ${{ steps.toolchain.outputs.dotnet }}
+
+      - name: Show .NET SDK
+        env:
+          DOTNET_CHANNELS: ${{ steps.toolchain.outputs.dotnet }}
+        run: |
+          set -euo pipefail
+          echo "dotnet: $(command -v dotnet)"
+          dotnet --list-sdks
+          # The highest listed channel must be the SDK in use, from the repo root (dotnet pack) and from cli/
+          # (nested dotnet calls that pick up cli/global.json).
+          HIGHEST=$(echo "$DOTNET_CHANNELS" | sort -V | tail -n 1)
+          EXPECTED=$(echo "$HIGHEST" | cut -d. -f1,2)
+          for DIR in . cli; do
+            ACTUAL=$(cd "$DIR" && dotnet --version)
+            echo "SDK in $DIR: $ACTUAL"
+            if [[ "$ACTUAL" != "$EXPECTED".* ]]; then
+              echo "::error::The SDK in $DIR is $ACTUAL, but the toolchain selects $HIGHEST."
+              exit 1
+            fi
+          done
+          echo "### .NET SDK: $(dotnet --version)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ steps.toolchain.outputs.node }}
+
+      - name: Install JQ
+        run: |
+          sudo apt-get update
+          sudo apt-get install jq
+          jq --version
+
+      # Trees with otel-collector/ need Go even when the collector is not published: setup.sh builds the collector
+      # from source and checks the Go version. Older release lines without otel-collector/ need no Go.
+      - name: Install Go
+        if: ${{ hashFiles('otel-collector/build.sh') != '' }}
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ steps.toolchain.outputs.go }}
+          cache-dependency-path: ./otel-collector/beamable-collector/go.sum
+
+      - name: Show Go version
+        if: ${{ hashFiles('otel-collector/build.sh') != '' }}
+        run: go version
+
+      - name: Build Otel Collector
+        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
+        working-directory: ./otel-collector
+        run: |
+          OUTPUT_DIRECTORY="$(pwd)/../otel-bin" bash ./build.sh
+
+      - name: Add collector version
+        if: ${{ hashFiles('build/bin/set-collector-version-property.sh') != '' }}
+        run: |
+            sh ./build/bin/set-collector-version-property.sh
+
+      # The CLI embeds its local web app (cli/local-web). Built here so a release without it fails instead of
+      # shipping a page that says it wasn't built. Skipped for older release lines that have no local web app.
+      - name: Build the CLI's local web app
+        if: ${{ hashFiles('cli/local-web/package.json') != '' }}
+        working-directory: cli/local-web
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+          PNPM_VERSION: ${{ steps.toolchain.outputs.pnpm }}
+        run: |
+          npm install -g "pnpm@$PNPM_VERSION"
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Install CLI
+        working-directory: ./
+        run: |
+          bash ./setup.sh
+          bash ./dev.sh
+        env:
+          PROJECT_DIR_OVERRIDE: ${{ github.workspace }}/NugetBuildDir/
+
+      - name: Check CLI
+        run: |
+          beam version
+          beam version construct 0 0 0 --nightly --logs v
+
+      - name: Get Version Number (Nightly)
+        if: ${{ inputs.releaseType == 'nightly' }}
+        run: |
+          beam version construct 0 0 0 --nightly > version.txt
+
+      - name: Get Version Number (RC)
+        if: ${{ inputs.releaseType == 'rc' }}
+        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --rc ${{ inputs.rcNumber }} > version.txt
+
+      - name: Get Version Number (Exp)
+        if: ${{ inputs.releaseType == 'exp' }}
+        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --exp ${{ inputs.rcNumber }} > version.txt
+
+      - name: Get Version Number (Prod)
+        if: ${{ inputs.releaseType == 'production' }}
+        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --prod > version.txt
+
+      - name: Store version number as output
+        id: version
+        env:
+          BUILD_ENV: >-
+            ${{ fromJson('{
+              "nightly": "dev",
+              "rc": "staging",
+              "exp": "staging",
+              "production": "prod"
+            }')[inputs.releaseType] }}
+        # The version comes from the release commit's own CLI, so it is checked here before any later job
+        # (including ones with secrets) uses it.
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r '.data.versionString // empty' version.txt)
+          VERSION_PREFIX=$(jq -r '.data.versionPrefix // empty' version.txt)
+          VERSION_SUFFIX=$(jq -r '.data.versionSuffix // empty' version.txt)
+          # Packages are versioned with the suffix's dots changed to dashes (as build/bin/release-nuget.sh did),
+          # so 0.0.0-PREVIEW.NIGHTLY-<ts> is packed as 0.0.0-PREVIEW-NIGHTLY-<ts>. Pack, install and download
+          # all use PACKAGE_VERSION; VERSION stays dotted for tags, UPM and the informational version.
+          PACKAGE_SUFFIX=$(echo "$VERSION_SUFFIX" | tr . -)
+          PACKAGE_VERSION="$VERSION_PREFIX${PACKAGE_SUFFIX:+-$PACKAGE_SUFFIX}"
+          if ! [[ "$VERSION_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || ! [[ "$VERSION_SUFFIX" =~ ^[0-9A-Za-z.-]*$ ]] \
+            || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+            || ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] \
+            || ! [[ "$BUILD_ENV" =~ ^(dev|staging|prod)$ ]]; then
+            echo "::error::beam version construct returned an unexpected version. See version.txt."
+            cat version.txt
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "VERSION_PREFIX=$VERSION_PREFIX" >> "$GITHUB_OUTPUT"
+          echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_SUFFIX=$PACKAGE_SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "BUILD_ENV=$BUILD_ENV" >> "$GITHUB_OUTPUT"
+
+      - name: review version
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
+          VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
+          BUILD_ENV: ${{ steps.version.outputs.BUILD_ENV }}
+        run: |
+          echo "version=$VERSION"
+          echo "version prefix=$VERSION_PREFIX"
+          echo "version suffix=$VERSION_SUFFIX"
+          echo "package version=$PACKAGE_VERSION"
+          echo "build-env=$BUILD_ENV"
+
+      # The collector is built and compressed here (also on dry runs, to validate it), but uploaded to AWS only
+      # by the deploy-collector job, after source approval and only on real releases.
+      - name: Compress Collector Files
+        id: collector
+        if: ${{ inputs.publishCollector && hashFiles('otel-collector/build.sh') != '' }}
+        working-directory: otel-bin
+        run: |
+          find . -type f ! -name '*.gz' -exec gzip -k -9 {} \;
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Collector
+        if: ${{ steps.collector.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: otel-collector
+          path: otel-bin/**/*.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      # Packing runs on dry runs too, so a dry run checks that the release packs.
+      # The arguments match the former build/bin/release-nuget.sh.
+      - name: Pack Nuget Packages
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
+          PACKAGE_SUFFIX: ${{ steps.version.outputs.PACKAGE_SUFFIX }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.PACKAGE_VERSION }}
+        run: |
+          set -euo pipefail
+          PACK_ARGS=(--configuration Release "/p:VersionPrefix=$VERSION_PREFIX" "/p:InformationalVersion=$VERSION")
+          if [ -n "$PACKAGE_SUFFIX" ]; then
+            PACK_ARGS+=("--version-suffix=$PACKAGE_SUFFIX")
+          fi
+          dotnet pack ./build/LocalBuild/LocalBuild.sln --output ./build-output "${PACK_ARGS[@]}"
+          shopt -s nullglob
+          PACKAGES=(./build-output/*.nupkg)
+          if [ ${#PACKAGES[@]} -eq 0 ]; then
+            echo "::error::dotnet pack produced no .nupkg files."
+            exit 1
+          fi
+          ls -l "${PACKAGES[@]}"
+          if ! [ -f "./build-output/Beamable.Tools.$PACKAGE_VERSION.nupkg" ]; then
+            echo "::error::Expected Beamable.Tools.$PACKAGE_VERSION.nupkg, which later jobs install."
+            exit 1
+          fi
+
+      - name: Upload Nuget Packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: nuget-packages
+          path: build-output/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+      # The Unity packages as this build left them, including the Commands bindings that the pack regenerates
+      # (BuildCLIInterface in cli/cli/cli.csproj). A tarball keeps dot-files, empty folders and deletions.
+      - name: Pack Unity Packages
+        if: ${{ inputs.uploadUnityPackages }}
+        run: tar -czf unity-packages.tgz -C client/Packages com.beamable com.beamable.server
+
+      - name: Upload Unity Packages
+        if: ${{ inputs.uploadUnityPackages }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: unity-packages
+          path: unity-packages.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Releases from outside main history wait here until a `nuget-approval` reviewer approves this exact SHA.
+  approve-source:
+    name: Approve release of ${{ needs.resolve.outputs.sha }} (not in main)
+    needs: resolve
+    if: ${{ inputs.dryRun == false && needs.resolve.outputs.in_main != 'true' }}
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    environment: nuget-approval
+    permissions: {}
+    steps:
+      - name: Approved source
+        env:
+          SHA: ${{ needs.resolve.outputs.sha }}
+          SUBJECT: ${{ needs.resolve.outputs.subject }}
+        run: echo "Approved release of $SHA ($SUBJECT)"
+
+  # Uploads the collector for an approved real release. It checks out no source, runs no code from the release
+  # commit, and is the only job that receives the AWS secrets. It runs before publish, so the collector is
+  # available before the CLI that downloads it.
+  deploy-collector:
+    needs: [resolve, build, approve-source]
+    if: ${{ !cancelled() && !inputs.dryRun && needs.build.result == 'success' && needs.build.outputs.COLLECTOR_BUILT == 'true' && (needs.resolve.outputs.in_main == 'true' || needs.approve-source.result == 'success') }}
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: us-west-2
+      VERSION: ${{ needs.build.outputs.VERSION }}
+    steps:
+      - name: Download Collector
+        uses: actions/download-artifact@v6
+        with:
+          name: otel-collector
+          path: otel-bin
+
+      # Push the collector builds to s3 so that they can be downloaded by distros later
+      - name: Upload Collector to S3
+        working-directory: otel-bin
+        run: aws s3 cp --recursive ./ "s3://beamable-otel-collector-ch/version/$VERSION" --exclude "*" --include "*.gz" --acl public-read
+
+      # Invalidate the CDN path of this version, in case it was uploaded before (for example on a re-run).
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id E3S54OWVMS4PQH --paths "/version/$VERSION/*"
+
+  # The only job with OIDC, and the only place NuGet is used: real releases only, never dry runs.
+  # It runs workflow code from main and pushes the packages built above; it never checks out source.
+  # If it fails (for example a policy mismatch), fix the setting and use "Re-run failed jobs": it reuses the
+  # nuget-packages artifact and does not rebuild.
+  publish:
+    needs: [resolve, build, approve-source, deploy-collector]
+    if: ${{ !cancelled() && !inputs.dryRun && needs.build.result == 'success' && (needs.resolve.outputs.in_main == 'true' || needs.approve-source.result == 'success') && (needs.deploy-collector.result == 'success' || needs.deploy-collector.result == 'skipped') }}
+    timeout-minutes: 70
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write # OIDC token exchanged for a short-lived NuGet API key
+    steps:
+      - name: Setup .NET Core SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Nuget Packages
+        uses: actions/download-artifact@v6
+        with:
+          name: nuget-packages
+          path: packages
+
+      - name: Check packages
+        run: |
+          shopt -s nullglob
+          PACKAGES=(./packages/*.nupkg)
+          if [ ${#PACKAGES[@]} -eq 0 ]; then
+            echo "::error::No .nupkg files to publish."
+            exit 1
+          fi
+          ls -l "${PACKAGES[@]}"
+
+      # The key it returns is valid for one hour, so this runs right before the push.
+      # These must match the nuget.org Trusted Publishing policy exactly:
+      #   Workflow File = nuget-publish.yml (this file), Environment = nuget (above),
+      #   and NUGET_USER = the nuget.org profile name (not email) of the policy's creator.
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Explain login failure
+        if: ${{ failure() && steps.nuget-login.outcome == 'failure' }}
+        run: |
+          echo "::error::NuGet login failed. Check that the nuget.org policy names workflow file 'nuget-publish.yml' and environment 'nuget', and that NUGET_USER is the policy creator's profile name. Then use 'Re-run failed jobs'. See 'If the first real publish fails' in docs/nuget-trusted-publishing.md."
+
+      - name: Check NuGet API key
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::NuGet login returned no API key. Check the nuget.org Trusted Publishing policy and the NUGET_USER variable."
+            exit 1
+          fi
+          echo "NuGet login succeeded."
+
+      - name: Publish Nuget Packages
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push ./packages/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate --timeout 3600
