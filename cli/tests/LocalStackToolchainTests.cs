@@ -1294,16 +1294,26 @@ public class LocalStackToolchainTests
 		Assert.That(LogForwarder.SeverityOf("{ \"t\": \"2026\", \"l\": \"Error\", \"m\": \"0 warnings\" }"), Is.EqualTo("ERROR"), "a JSON line's own level");
 		Assert.That(LogForwarder.SeverityOf("  \"l\": \"Information\","), Is.EqualTo("INFO"));
 
-		// A step that logs in a loop: its first lines go, the rest become one WARN line; other steps are untouched.
+		// A burst waits: a pass forwards each step's first lines, the next pass the following ones; other steps are untouched.
 		var flood = Enumerable.Range(0, 1200).Select(i => ("c# segmentation runtime", $"ERROR failed {i}")).Append(("scala: auth", "started")).ToList();
-		var capped = LogForwarder.Cap(flood);
+		var waiting = new Dictionary<string, Queue<string>>();
+		var first = LogForwarder.Cap(flood, waiting);
+		Assert.That(first.Count, Is.EqualTo(LogForwarder.MaxLinesPerStep + 1), "nothing is left out");
+		Assert.That(first.Take(2).Select(l => l.line), Is.EqualTo(new[] { "ERROR failed 0", "ERROR failed 1" }), "the first lines, in order");
+		Assert.That(first, Does.Contain(("scala: auth", "started")));
+		var none = Enumerable.Empty<(string, string)>();
+		Assert.That(LogForwarder.Cap(none, waiting).First().line, Is.EqualTo("ERROR failed 500"), "the next pass goes on from there");
+		Assert.That(LogForwarder.Cap(none, waiting).Count, Is.EqualTo(200));
+		Assert.That(LogForwarder.Cap(none, waiting), Is.Empty);
+
+		// A step that logs in a loop: past what may wait, its oldest are left out and one WARN line says how many.
+		waiting.Clear();
+		var capped = LogForwarder.Cap(flood, waiting, maxWaiting: 200);
 		Assert.That(capped.Count, Is.EqualTo(LogForwarder.MaxLinesPerStep + 2));
-		Assert.That(capped.Take(2).Select(l => l.line), Is.EqualTo(new[] { "ERROR failed 0", "ERROR failed 1" }), "the first lines, in order");
-		Assert.That(capped, Does.Contain(("scala: auth", "started")));
-		var notice = capped.Last();
+		var notice = capped.Single(l => l.line.Contains("not forwarded"));
 		Assert.That((notice.step, LogForwarder.SeverityOf(notice.line)), Is.EqualTo(("c# segmentation runtime", "WARN")));
-		Assert.That(notice.line, Does.Contain("700 more lines"));
-		Assert.That(LogForwarder.Cap(flood.Take(500)).Count, Is.EqualTo(500), "at the limit nothing is added");
+		Assert.That(notice.line, Does.StartWith("WARN beam local: 500 lines"));
+		Assert.That(LogForwarder.Cap(none, waiting).Select(l => l.line), Is.EqualTo(Enumerable.Range(1000, 200).Select(i => $"ERROR failed {i}")), "the newest are kept");
 
 		// Against the local backend, the workspace's services send their own telemetry to the same collector.
 		var env = LocalStackRunCommand.WithLocalTelemetry(new Dictionary<string, string> { ["BEAM_OTEL_EXPORTER_OTLP_PROTOCOL"] = "Grpc" });

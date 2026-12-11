@@ -191,6 +191,12 @@ public class LocalStackRunCommand
 	/// <summary>True when this run points the extensions at the local web packages, and the portal loads them too.</summary>
 	private bool _localWebPackages;
 
+	/// <summary>The gateway the Backstage step is given (see <see cref="BackstageEnvService.Gateway"/>); null on a remote backend.</summary>
+	private string _backstageGateway;
+
+	/// <summary>True when the stack names the Backstage steps and there is no checkout, so this run leaves them out.</summary>
+	private bool _backstageSkipped;
+
 	/// <summary>The stack runs with <c>:build</c>: steps that decide for themselves whether to build hear about it.</summary>
 	private bool _forceBuild;
 
@@ -601,6 +607,7 @@ public class LocalStackRunCommand
 		void LoadAndResolve()
 		{
 			config = LocalStackConfigIO.Load(path);
+			var settingsHost = config.host;
 			found.AddTo(config.steps);
 			if (!string.IsNullOrWhiteSpace(args.host)) config.host = args.host;
 			if (!string.IsNullOrWhiteSpace(args.portalUrl)) config.portalUrl = args.portalUrl;
@@ -644,6 +651,9 @@ public class LocalStackRunCommand
 			if (string.IsNullOrWhiteSpace(args.host))
 				config.host = target.host;
 			_targetName = string.IsNullOrWhiteSpace(resolved.target) ? LocalStackTargets.Local : resolved.target;
+
+			_backstageGateway = BackstageEnvService.Gateway(LocalStackTargets.RunsLocal(resolved.target, config), config.host, settingsHost);
+			_backstageSkipped = BackstageEnvService.DropWithoutCheckout(resolved.steps, stacks.TagsOf, config.repos?.backstageDir);
 		}
 
 		LoadAndResolve();
@@ -720,6 +730,15 @@ public class LocalStackRunCommand
 		// a real run sets up whatever is missing before anything starts.
 		var checks = await LocalStackPreflight.Check(config, resolved.steps, stacks, withCliPins: args.dryRun);
 		checks.AddRange(remoteMsProblems.Select(p => new LocalStackDependencyCheck { name = "remote-ms", ok = false, detail = p }));
+		if (_backstageSkipped || UsesTag(LocalStackTemplate.BackstageTag))
+		{
+			var backstage = LocalStackPreflight.CheckBackstage(config.repos?.backstageDir, config.repos?.apiDir, _backstageGateway);
+			checks.Add(backstage);
+			if (_backstageSkipped && !args.dryRun)
+			{
+				Log.Information($"backstage: {backstage.detail}");
+			}
+		}
 
 		// What the stack's steps need and it doesn't run. `beam local create` adds it; a stack written by hand, or one
 		// whose base changed, can still miss it, and then a step fails in a way that doesn't say why (a C# host
@@ -1237,6 +1256,8 @@ public class LocalStackRunCommand
 			{
 				return new LocalStackControlResponse { ok = false, message = e.Message };
 			}
+
+			BackstageEnvService.DropWithoutCheckout(next.steps, stacks.TagsOf, config.repos?.backstageDir);
 
 			if (!string.Equals(next.target, resolved.target, StringComparison.OrdinalIgnoreCase))
 				return new LocalStackControlResponse
@@ -3133,7 +3154,7 @@ public class LocalStackRunCommand
 		// checkout's .env is never touched. The key is read now, from the gateway this stack runs.
 		if (string.Equals(step.name, LocalStackTemplate.BackstageStepName, StringComparison.OrdinalIgnoreCase))
 		{
-			var backstageEnv = BackstageEnvService.Environment(config.host,
+			var backstageEnv = BackstageEnvService.Environment(_backstageGateway,
 				BackstageEnvService.ReadApiKey(config.repos?.apiDir),
 				BackstageEnvService.ReadGitEmail(config.repos?.backstageDir));
 			foreach (var (k, v) in backstageEnv)
@@ -4065,9 +4086,6 @@ public static class LocalStackPreflight
 		if (Uses("portal"))
 			checks.Add(CheckPortalEnv(config?.repos?.portalDir, config?.host));
 
-		if (Uses(LocalStackTemplate.BackstageTag))
-			checks.Add(CheckBackstage(config?.repos?.backstageDir, config?.repos?.apiDir));
-
 		checks.Add(CheckVariables(config));
 
 		if (withCliPins)
@@ -4393,17 +4411,25 @@ public static class LocalStackPreflight
 
 	/// <summary>
 	/// What Backstage needs to start and sign itself in: its checkout, the gateway's local key, and a git email to sign
-	/// in as. A missing checkout fails (its steps can't start); the other two are warnings, since Backstage still starts
-	/// and only its local sign-in refuses.
+	/// in as. They are all warnings: without a checkout the run leaves Backstage out, without a
+	/// <paramref name="gateway"/> (a backend that isn't on this machine) it starts on its own settings, and without the
+	/// other two it starts and only its local sign-in refuses.
 	/// </summary>
-	public static LocalStackDependencyCheck CheckBackstage(string backstageDir, string apiDir)
+	public static LocalStackDependencyCheck CheckBackstage(string backstageDir, string apiDir, string gateway)
 	{
-		var check = new LocalStackDependencyCheck { name = "backstage" };
+		var check = new LocalStackDependencyCheck { name = "backstage", ok = true };
 		if (!BackstageEnvService.IsUsable(backstageDir))
 		{
-			check.ok = false;
-			check.detail = $"no {LocalStackCommand.BackstageRepoName} checkout in the settings — clone it next to the other repos, "
-			               + "then `beam local setup --only settings --force` (or `--backstage-dir`)";
+			check.warning = true;
+			check.detail = $"not run: no {LocalStackCommand.BackstageRepoName} checkout in the settings. To run it, clone it next to the "
+			               + "other repos, then `beam local setup --only settings --force` (or `--backstage-dir`)";
+			return check;
+		}
+
+		if (gateway == null)
+		{
+			check.warning = true;
+			check.detail = "the backend isn't on this machine, so Backstage starts on its own settings and sign-in";
 			return check;
 		}
 
@@ -4413,7 +4439,6 @@ public static class LocalStackPreflight
 		if (BackstageEnvService.ReadGitEmail(backstageDir) == null)
 			missing.Add("a git user.email in the checkout");
 
-		check.ok = true;
 		if (missing.Count > 0)
 		{
 			check.warning = true;

@@ -217,8 +217,8 @@ public class LocalStackLogsCommand
 /// <summary>
 /// Follows every log file of the stack running here, those of steps a restart starts later too, and sends each line
 /// to an OTLP/HTTP collector as a log record, with the stack, workspace, step and kind as attributes (Loki indexes
-/// them). Lines while the collector is away are dropped, and so are a step's lines past <see cref="MaxLinesPerStep"/> in
-/// one pass; the files still have them.
+/// them). Lines while the collector is away are dropped. A step's lines past <see cref="MaxLinesPerStep"/> in one pass
+/// wait for the next, and past <see cref="MaxWaitingPerStep"/> waiting they are dropped; the files still have them.
 /// </summary>
 public static class LogForwarder
 {
@@ -234,27 +234,55 @@ public static class LogForwarder
 	/// second, which fills the collector and Loki and takes the machine's memory with them.</summary>
 	public const int MaxLinesPerStep = 500;
 
-	/// <summary>Each step's first <paramref name="maxPerStep"/> lines, in order, then one WARN line per step that had
-	/// more, saying how many were left out.</summary>
-	public static List<(string step, string line)> Cap(IEnumerable<(string step, string line)> lines, int maxPerStep = MaxLinesPerStep)
+	/// <summary>How many lines of one step wait for a later pass. A burst (a build's output, a log file first read
+	/// from its start) is forwarded over the next passes; a step that keeps writing past this loses its oldest.</summary>
+	public const int MaxWaitingPerStep = 5000;
+
+	/// <summary>
+	/// Adds <paramref name="lines"/> to what each step has in <paramref name="waiting"/>, and takes each step's first
+	/// <paramref name="maxPerStep"/> out of it, in order. What stays waits for the next pass; past
+	/// <paramref name="maxWaiting"/> a step's oldest are left out, with one WARN line saying how many.
+	/// </summary>
+	public static List<(string step, string line)> Cap(IEnumerable<(string step, string line)> lines, Dictionary<string, Queue<string>> waiting,
+		int maxPerStep = MaxLinesPerStep, int maxWaiting = MaxWaitingPerStep)
 	{
-		var kept = new List<(string step, string line)>();
-		var counts = new Dictionary<string, int>();
-		foreach (var entry in lines)
+		foreach (var (step, line) in lines)
 		{
-			counts.TryGetValue(entry.step, out var count);
-			counts[entry.step] = ++count;
-			if (count <= maxPerStep) kept.Add(entry);
+			if (!waiting.TryGetValue(step, out var queue))
+			{
+				waiting[step] = queue = new Queue<string>();
+			}
+
+			queue.Enqueue(line);
 		}
 
-		foreach (var (step, count) in counts.Where(c => c.Value > maxPerStep))
-			kept.Add((step, $"WARN beam local: {count - maxPerStep} more lines from this step were not forwarded (over {maxPerStep} a second); its log file has them."));
+		var kept = new List<(string step, string line)>();
+		foreach (var (step, queue) in waiting)
+		{
+			for (var i = 0; i < maxPerStep && queue.Count > 0; i++)
+			{
+				kept.Add((step, queue.Dequeue()));
+			}
+
+			var over = queue.Count - maxWaiting;
+			if (over > 0)
+			{
+				for (var i = 0; i < over; i++)
+				{
+					queue.Dequeue();
+				}
+
+				kept.Add((step, $"WARN beam local: {over} lines from this step were not forwarded (it writes more than {maxPerStep} a pass); its log file has them."));
+			}
+		}
+
 		return kept;
 	}
 
 	public static async Task Run(string runStatePath, string workspace, string endpoint, CancellationToken token)
 	{
 		var followed = new Dictionary<string, (string step, LineTailer tailer)>(StringComparer.OrdinalIgnoreCase);
+		var waiting = new Dictionary<string, Queue<string>>();
 		using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 		var url = endpoint.TrimEnd('/') + "/v1/logs";
 		var lastScan = DateTime.MinValue;
@@ -279,7 +307,7 @@ public static class LogForwarder
 				var lines = new List<(string step, string line)>();
 				foreach (var (step, tailer) in followed.Values)
 					lines.AddRange(tailer.ReadAvailableLines().Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => (step, l)));
-				lines = Cap(lines);
+				lines = Cap(lines, waiting);
 
 				if (lines.Count > 0)
 				{

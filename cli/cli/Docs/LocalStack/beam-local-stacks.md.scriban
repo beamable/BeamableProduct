@@ -64,7 +64,9 @@ One stack has one backend; beam steps get `BEAM_HOST/CID/PID` and tokens through
 
 Backstage (`http://localhost:5173`) gets the stack's gateway and its local key from BeamableAPI's
 `appsettings.Local.json`, and signs in by itself as the Backstage checkout's `git config user.email`, on the Local
-environment only. Nothing in its checkout is written; Google sign-in isn't needed.
+environment only. Nothing in its checkout is written; Google sign-in isn't needed. Without a `BeamableBackstage`
+checkout the stack runs without it (`--dry-run` says so); against a backend that isn't on this machine it starts on
+its own settings.
 
 | Target | Backend |
 |---|---|

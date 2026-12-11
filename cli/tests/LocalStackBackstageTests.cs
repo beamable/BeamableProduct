@@ -162,18 +162,62 @@ public class LocalStackBackstageTests
 	}
 
 	[Test]
-	public void The_check_fails_without_a_checkout()
+	public void Without_a_gateway_Backstage_gets_no_variables()
 	{
-		var check = LocalStackPreflight.CheckBackstage(Path.Combine(_temp, "missing"), _temp);
+		Assert.That(BackstageEnvService.Environment(null, "local-key", "dev@beamable.com"), Is.Empty);
+	}
 
-		Assert.That(check.ok, Is.False);
-		Assert.That(check.detail, Does.Contain(LocalStackCommand.BackstageRepoName));
+	[TestCase(true, "http://localhost:8080", "http://localhost:8080", "http://localhost:8080")]
+	[TestCase(true, "http://127.0.0.1:9000", "http://localhost:8080", "http://127.0.0.1:9000", Description = "--host on this machine")]
+	[TestCase(true, "http://192.168.0.12:8080", "http://localhost:8080", "http://localhost:8080", Description = "the lan target")]
+	[TestCase(true, "http://192.168.0.12:8080", "http://192.168.0.12:8080", null)]
+	[TestCase(false, "https://dev.api.beamable.com", "http://localhost:8080", null, Description = "a remote target")]
+	public void The_gateway_is_this_machines_backend_at_a_loopback_address(bool runsLocal, string host, string settingsHost, string expected)
+	{
+		Assert.That(BackstageEnvService.Gateway(runsLocal, host, settingsHost), Is.EqualTo(expected));
+	}
+
+	[Test]
+	public void Without_a_checkout_a_run_leaves_Backstage_out()
+	{
+		var stacks = LocalStackStacks.BuiltIn();
+		var config = Catalogue();
+		var steps = stacks.Resolve("full", config).steps;
+		var before = steps.Count;
+
+		Assert.That(BackstageEnvService.DropWithoutCheckout(steps, stacks.TagsOf, _temp), Is.False, "a checkout: nothing changes");
+		Assert.That(steps.Count, Is.EqualTo(before));
+
+		Assert.That(BackstageEnvService.DropWithoutCheckout(steps, stacks.TagsOf, Path.Combine(_temp, "missing")), Is.True);
+		Assert.That(steps.Select(s => s.name), Has.None.EqualTo(LocalStackTemplate.BackstageStepName).And.None.EqualTo(LocalStackTemplate.BackstageDepsStepName));
+		Assert.That(steps.Count, Is.EqualTo(before - 2), "only the Backstage steps");
+
+		Assert.That(BackstageEnvService.DropWithoutCheckout(stacks.Resolve("backend", config).steps, stacks.TagsOf, null), Is.False, "a stack without it");
+	}
+
+	[Test]
+	public void The_check_warns_without_a_checkout()
+	{
+		var check = LocalStackPreflight.CheckBackstage(Path.Combine(_temp, "missing"), _temp, "http://localhost:8080");
+
+		Assert.That(check.ok, Is.True, "the rest of the stack runs");
+		Assert.That(check.warning, Is.True);
+		Assert.That(check.detail, Does.StartWith("not run").And.Contain(LocalStackCommand.BackstageRepoName));
+	}
+
+	[Test]
+	public void The_check_warns_when_the_backend_is_not_on_this_machine()
+	{
+		var check = LocalStackPreflight.CheckBackstage(_temp, _temp, null);
+
+		Assert.That((check.ok, check.warning), Is.EqualTo((true, true)));
+		Assert.That(check.detail, Does.Contain("own settings"));
 	}
 
 	[Test]
 	public void The_check_warns_when_the_sign_in_has_no_key()
 	{
-		var check = LocalStackPreflight.CheckBackstage(_temp, Path.Combine(_temp, "no-api"));
+		var check = LocalStackPreflight.CheckBackstage(_temp, Path.Combine(_temp, "no-api"), "http://localhost:8080");
 
 		Assert.That(check.ok, Is.True, "Backstage still starts");
 		Assert.That(check.warning, Is.True);

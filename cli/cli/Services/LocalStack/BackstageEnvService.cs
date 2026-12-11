@@ -29,14 +29,61 @@ public static class BackstageEnvService
 	/// <summary>The gateway's local settings file, relative to the BeamableAPI checkout.</summary>
 	public static readonly string GatewaySettingsFile = Path.Combine("BeamableGateway", "appsettings.Local.json");
 
-	/// <summary>The variables for the Backstage step. A value that can't be found is left out.</summary>
-	public static Dictionary<string, string> Environment(string host, string apiKey, string email)
+	/// <summary>
+	/// The variables for the Backstage step. A value that can't be found is left out; without a
+	/// <paramref name="gateway"/> (see <see cref="Gateway"/>) there are none, and Backstage runs on its own settings.
+	/// </summary>
+	public static Dictionary<string, string> Environment(string gateway, string apiKey, string email)
 	{
-		var env = new Dictionary<string, string> { [LocalStackKey] = "true" };
-		if (!string.IsNullOrWhiteSpace(host)) env[GatewayKey] = host.TrimEnd('/');
-		if (!string.IsNullOrWhiteSpace(apiKey)) env[ApiKeyKey] = apiKey;
-		if (!string.IsNullOrWhiteSpace(email)) env[EmailKey] = email;
+		var env = new Dictionary<string, string>();
+		if (string.IsNullOrWhiteSpace(gateway))
+		{
+			return env;
+		}
+
+		env[LocalStackKey] = "true";
+		env[GatewayKey] = gateway.TrimEnd('/');
+		if (!string.IsNullOrWhiteSpace(apiKey))
+		{
+			env[ApiKeyKey] = apiKey;
+		}
+
+		if (!string.IsNullOrWhiteSpace(email))
+		{
+			env[EmailKey] = email;
+		}
+
 		return env;
+	}
+
+	/// <summary>
+	/// The gateway Backstage is given: this machine's backend at a loopback address, which its local sign-in requires.
+	/// <paramref name="host"/> is the run's host, and <paramref name="settingsHost"/> the settings' own, used when the
+	/// run's is the same backend at another address (the <c>lan</c> target). Null when the backend isn't on this machine.
+	/// </summary>
+	public static string Gateway(bool runsLocal, string host, string settingsHost)
+	{
+		if (!runsLocal)
+		{
+			return null;
+		}
+
+		bool IsLoopback(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsLoopback;
+		return IsLoopback(host) ? host : IsLoopback(settingsHost) ? settingsHost : null;
+	}
+
+	/// <summary>
+	/// Takes the Backstage steps out of <paramref name="steps"/> when there is no checkout to run them from, so a
+	/// machine without one runs the rest of the stack instead of showing them as failed. True when it took any out.
+	/// </summary>
+	public static bool DropWithoutCheckout(List<LocalStackStep> steps, Func<LocalStackStep, IEnumerable<string>> tagsOf, string backstageDir)
+	{
+		if (IsUsable(backstageDir))
+		{
+			return false;
+		}
+
+		return steps.RemoveAll(s => tagsOf(s).Contains(LocalStackTemplate.BackstageTag, StringComparer.OrdinalIgnoreCase)) > 0;
 	}
 
 	/// <summary><c>Backstage.ApiKey</c> from the gateway's <c>appsettings.Local.json</c>, or null.</summary>
