@@ -2,6 +2,7 @@
 
 ### Breaking
 
+- **Message Rail generated API.** `messageRailPostMessages` answers `sendId` (the send's own id) with `recipients` and `repeats`, instead of `trackId`; `SendMessagesRequest` loses `delaySeconds` (a send is due when accepted) and gains `clickUrl`. `messageRailGetStaging` filters by `sendId` instead of `trackId` and answers `sends` (`RailSendSummary`: size, pending, settled, open, deadline) instead of `perFederation` (`FederationStagingState`, `BatchState` removed). The funnel-report route and `ReportRailFunnelStageRequest` are removed. `UnregisterUserWithMessageRailRequest` gains `registrationData`.
 - `journeysGet` takes `segment` between `realm` and `skip`: a caller passing `skip`, `sort`, `tag` or
   `gamertag` by position must pass `undefined` for `segment` first, or its value is read as the segment.
 - `account.confirmPasswordUpdate` requires `email`, the address the reset code was sent to

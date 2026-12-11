@@ -51,8 +51,8 @@ class BeamableAnalyticsTest {
         assertEquals("acc-9", p.getString("accountId"))
         assertEquals("CID.PID", p.getString("cidPid"))
         assertEquals("game://x", p.getString("deeplink"))
-        // funnelType stays the human-readable label the Portal renders as the "Step" column.
-        assertEquals("Received", p.getString("funnelType"))
+        // No funnelType: the stage is the event name, the same funnel for every rail.
+        assertFalse(p.has("funnelType"))
         // No offers/journeyData on the intent → both omitted.
         assertFalse(p.has("offerData"))
         assertFalse(p.has("journeyData"))
@@ -150,7 +150,7 @@ class BeamableAnalyticsTest {
         assertEquals(keys.sorted(), keys)
         // Sanity: the expected sorted set is present.
         assertEquals(
-            listOf("accountId", "cidPid", "deeplink", "funnelType", "gamerTag", "journeyData", "journeyId", "nodeId", "offerData"),
+            listOf("accountId", "cidPid", "deeplink", "gamerTag", "journeyData", "journeyId", "nodeId", "offerData"),
             keys,
         )
     }

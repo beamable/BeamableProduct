@@ -1,9 +1,10 @@
+import { CredentialStatus } from '@beamable/sdk';
 import { useState } from 'react';
 
 import {
   addEmail,
   confirmEmailChange,
-  isEmailAvailable,
+  emailStatus,
   startEmailChange,
 } from '../../src/beam/account';
 import { useBeam } from '../../src/state/beamContext';
@@ -40,8 +41,11 @@ export default function EmailTab() {
     requireConnected();
     const address = email.trim();
     if (!address) throw new Error('Enter an email address first');
-    if (!(await isEmailAvailable(address)))
+    const status = await emailStatus(address);
+    if (status === CredentialStatus.Assigned)
       throw new Error(`${address} is already registered to an account`);
+    if (status === CredentialStatus.Unknown)
+      throw new Error(`Couldn't check ${address}: the availability call failed`);
     return `${address} is available`;
   };
 
@@ -51,7 +55,7 @@ export default function EmailTab() {
     if (!address || !password) throw new Error('Enter an email and a password first');
     // addCredentials fails with a generic message when the address is taken, which is the
     // usual cause — check first so the button can name it.
-    if (!(await isEmailAvailable(address)))
+    if ((await emailStatus(address)) === CredentialStatus.Assigned)
       throw new Error(
         `${address} is already registered to another account — use a different address.`,
       );
@@ -65,7 +69,7 @@ export default function EmailTab() {
     requireConnected();
     const address = newEmail.trim();
     if (!address) throw new Error('Enter the new email address first');
-    if (!(await isEmailAvailable(address)))
+    if ((await emailStatus(address)) === CredentialStatus.Assigned)
       throw new Error(`${address} is already registered to another account`);
     await startEmailChange(address);
     return `Verification code sent to ${address} — enter it below`;

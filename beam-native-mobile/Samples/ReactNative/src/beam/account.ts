@@ -25,15 +25,15 @@ function requireBeam() {
 }
 
 /**
- * Whether an address is free to register.
+ * Whether an address already belongs to an account.
  *
  * `addCredentials` fails with a generic error when the address already belongs to another
  * account — by far the most common reason "add email" fails when reusing a test address across
- * realms — so the sample checks first and reports that specific cause.
+ * realms — so the sample checks first and reports that specific cause. The SDK answers `Unknown`
+ * when the check itself fails; that is not "taken", so callers block only on `Assigned`.
  */
-export async function isEmailAvailable(email: string): Promise<boolean> {
-  const status = await requireBeam().account.getEmailCredentialStatus({ email });
-  return status === CredentialStatus.NotAssigned;
+export function emailStatus(email: string): Promise<CredentialStatus> {
+  return requireBeam().account.getEmailCredentialStatus({ email });
 }
 
 /**

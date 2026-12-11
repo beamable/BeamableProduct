@@ -3,8 +3,8 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { FederationStagingState } from './FederationStagingState';
+import type { RailSendSummary } from './RailSendSummary';
 
 export type GetStagingStateResponse = { 
-  perFederation: Record<string, FederationStagingState>; 
+  sends: RailSendSummary[]; 
 };

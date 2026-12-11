@@ -9,14 +9,27 @@ namespace Beamable.Common
 {
 	/// <summary>
 	/// Federation for the Message Rail "last-mile" delivery. A microservice implements this to
-	/// deliver a batch of messages (push / email / in-game) and report a per-player funnel result.
+	/// deliver a page of messages (push / email / in-game) and report one result per outreach id.
+	/// <para><see cref="MessageRailResults"/> and <see cref="MessageRailPayload.ContentFor"/> are optional
+	/// helpers for the parts every rail repeats.</para>
 	/// </summary>
 	public interface IFederatedMessageRail<in T> : IFederation where T : IFederationId, new()
 	{
-		Promise<MessageRailSendResponse> SendMessage(MessageRailRecipient recipient, MessageRailPayload payload);
+		/// <summary>
+		/// Deliver one page. Answer every recipient's <see cref="MessageRailRecipient.outreachId"/> exactly once
+		/// in <see cref="MessageRailSendResponse.results"/>, with a status from <see cref="MessageRailContract"/>.
+		/// Never throw: a page-wide failure is every recipient failed with the same status.
+		/// </summary>
 		Promise<MessageRailSendResponse> SendMessageBatch(List<MessageRailRecipient> recipients, MessageRailPayload payload);
+
+		/// <summary>Register a player with the rail (opt in, store a device token). A refusal is <c>success = false</c>.</summary>
 		Promise<MessageRailRegistrationResponse> RegisterUserWithMessageRail(string playerId, Dictionary<string, string> registrationData);
-		Promise<MessageRailRegistrationResponse> UnregisterUserWithMessageRail(string playerId);
+
+		/// <summary>
+		/// Unregister a player. Empty <paramref name="registrationData"/> removes everything the rail holds for
+		/// the player; otherwise remove only what it names (one device token, say). A refusal is <c>success = false</c>.
+		/// </summary>
+		Promise<MessageRailRegistrationResponse> UnregisterUserWithMessageRail(string playerId, Dictionary<string, string> registrationData);
 
 		/// <summary>
 		/// Whether this federation is configured well enough to deliver at all, for the platform to
@@ -35,10 +48,10 @@ namespace Beamable.Common
 		public long gamerTag;
 
 		/// <summary>
-		/// The canonical per-recipient join key. The backend sends it on every recipient; the
-		/// federation embeds it into the rendered message/deep-links under
-		/// <see cref="MessageRailContract.OutreachKey"/> so downstream Opened/Clicked events attribute
-		/// back to this exact recipient. Optional on the wire (empty when the producer omits it).
+		/// Always set and unique within the page; the same player can appear twice in one page under two
+		/// outreach ids. Answer by it, embed it under <see cref="MessageRailContract.OutreachKey"/> so
+		/// Opened/Clicked attribute back to this recipient, and pass it to a provider that takes an
+		/// idempotency key: a page retried after a timeout can repeat.
 		/// </summary>
 		public string outreachId;
 
@@ -48,23 +61,24 @@ namespace Beamable.Common
 		/// about it — the URL is opaque, signed by the platform, and identifies this one recipient.
 		/// <para>EMPTY means tracking is not configured, and empty must render NO pixel at all: a
 		/// broken image in someone's inbox is worse than a missing metric.</para>
-		/// <para>Only rails whose engagement signal arrives out of band need this. Push gets Opened
-		/// from the handset echoing <see cref="MessageRailContract.OutreachKey"/>, so a push federation
-		/// can ignore it; email has no handset, which is why the pixel is the only signal available.</para>
-		/// <para>Do NOT build this URL yourself. It carries a signed token whose payload includes the
-		/// recipient's gamer tag, which the journey funnel needs to resolve an account — a
-		/// federation-built copy cannot be signed and has historically dropped that field, which makes
-		/// every open it records invisible to the journey funnel.</para>
+		/// <para>Push gets Opened from the handset echoing <see cref="MessageRailContract.OutreachKey"/>,
+		/// so a push federation can ignore it.</para>
+		/// <para>Do NOT build this URL yourself: it carries a signed token the funnel needs.</para>
 		/// </summary>
 		public string openTrackingUrl;
 
 		/// <summary>
-		/// Values for THIS recipient only, beside the shared <see cref="MessageRailPayload.extraDataFed"/>.
-		/// Empty when the producer sent none (and when an older backend omits the field).
-		/// <para>The shared payload is what the backend coalesces batches on, so anything that differs
-		/// per player travels here instead. A rendering federation merges these over the payload's keys
-		/// for this player — a journey's offer grant ids
-		/// (<c>beam_offer_grants</c>, comma-separated) arrive this way.</para>
+		/// Ready-made call-to-action URL for this recipient: records a click and redirects to the send node's
+		/// button. Render it verbatim as the link's href; render no tracked link when empty.
+		/// <para>Do NOT derive it from <see cref="openTrackingUrl"/>: the click stage is signed into this
+		/// token, so a pixel URL with <c>?s=beam_clicked</c> appended records nothing.</para>
+		/// </summary>
+		public string clickTrackingUrl;
+
+		/// <summary>
+		/// Values for THIS recipient only; they override the payload's <see cref="MessageRailPayload.content"/>
+		/// keys of the same name (<see cref="MessageRailPayload.ContentFor"/> applies them). A journey's
+		/// offer grant ids arrive here as <c>beam_offer_grants</c>, comma-separated.
 		/// </summary>
 		public Dictionary<string, string> data = new Dictionary<string, string>();
 	}
@@ -72,35 +86,102 @@ namespace Beamable.Common
 	[Serializable]
 	public class MessageRailPayload
 	{
+		/// <summary>The id of the group the page belongs to. Every recipient in it shares <see cref="content"/>.</summary>
 		public string trackId;
-		public string externalSystemTrackId;
-		public string extraDataFed;
+
+		/// <summary>The analytics reference of the send (a journey's <c>journey:{id}:{version}:{node}</c>), or empty.</summary>
 		public string analyticsTrackRef;
+
+		/// <summary>
+		/// What to deliver, shared by the whole page: a JSON object. From a journey it holds
+		/// <c>journey</c>, <c>version</c>, <c>node</c>, <c>message</c> and the send node's own properties.
+		/// In a microservice, nested objects and arrays arrive as Newtonsoft <c>JObject</c>/<c>JArray</c>.
+		/// </summary>
+		public Dictionary<string, object> content = new Dictionary<string, object>();
+
+		/// <summary>This payload's <see cref="content"/> with <paramref name="recipient"/>'s data applied over it.</summary>
+		public Dictionary<string, object> ContentFor(MessageRailRecipient recipient)
+		{
+			var merged = new Dictionary<string, object>(content ?? new Dictionary<string, object>());
+			if (recipient?.data != null)
+			{
+				foreach (var pair in recipient.data)
+				{
+					merged[pair.Key] = pair.Value;
+				}
+			}
+
+			return merged;
+		}
 	}
 
 	[Serializable]
 	public class MessageRailSendResponse
 	{
-		public List<string> sentPlayers = new List<string>();
-		public Dictionary<string, string> sentPayloadFed = new Dictionary<string, string>();
-		public Dictionary<string, string> @params = new Dictionary<string, string>();
-		public List<MessageRailErrorPlayerStatus> errorPlayersWithStatus = new List<MessageRailErrorPlayerStatus>();
+		/// <summary>One entry per outreach id of the page. An outreach id left out is retried.</summary>
+		public List<MessageRailResult> results = new List<MessageRailResult>();
 
 		/// <summary>
-		/// The federation's declared max batch size. When it partial-accepts an oversized page it
-		/// returns the overflow as retriable <see cref="MessageRailContract.OverCapacityStatus"/> errors
-		/// and sets this so the backend caches it and right-sizes later pages. 0 = unspecified.
+		/// True when a sent message is already in the recipient's possession (in-game mail in a mailbox) and
+		/// no delivery receipt will ever follow: the platform records Delivered with Sent.
+		/// </summary>
+		public bool durable;
+
+		/// <summary>
+		/// The most recipients this rail takes in one page; the platform sizes later pages to it. Answer
+		/// the overflow <see cref="MessageRailContract.OverCapacityStatus"/>. 0 = none declared.
 		/// </summary>
 		public int maxBatchSize;
 	}
 
 	[Serializable]
-	public class MessageRailErrorPlayerStatus
+	public class MessageRailResult
 	{
-		public string playerId;
+		public string outreachId;
+
+		/// <summary>One of the <see cref="MessageRailContract"/> statuses. Any other value is recorded as invalid.</summary>
 		public string status;
+
+		/// <summary>Why, for a failure. Optional.</summary>
 		public string message;
-		public bool retriable;
+	}
+
+	/// <summary>
+	/// Builds a <see cref="MessageRailSendResponse"/> that answers each outreach id of a page exactly once:
+	/// the first answer for a recipient wins and later ones are ignored.
+	/// </summary>
+	public class MessageRailResults
+	{
+		public readonly MessageRailSendResponse Response = new MessageRailSendResponse();
+		private readonly List<MessageRailRecipient> _recipients;
+		private readonly HashSet<string> _answered = new HashSet<string>();
+
+		public MessageRailResults(List<MessageRailRecipient> recipients)
+		{
+			_recipients = recipients ?? new List<MessageRailRecipient>();
+		}
+
+		public void Sent(MessageRailRecipient recipient) => Answer(recipient, MessageRailContract.SentStatus, null);
+
+		public void Fail(MessageRailRecipient recipient, string status, string message = null) =>
+			Answer(recipient, status, message);
+
+		/// <summary>Fails every recipient not answered yet.</summary>
+		public void FailRemaining(string status, string message = null)
+		{
+			foreach (var recipient in _recipients)
+			{
+				Answer(recipient, status, message);
+			}
+		}
+
+		private void Answer(MessageRailRecipient recipient, string status, string message)
+		{
+			if (_answered.Add(recipient.outreachId))
+			{
+				Response.results.Add(new MessageRailResult { outreachId = recipient.outreachId, status = status, message = message });
+			}
+		}
 	}
 
 	/// <summary>
@@ -136,8 +217,8 @@ namespace Beamable.Common
 
 		/// <summary>
 		/// False when the federation could not READ its own configuration (auth, network, 5xx) and so
-		/// cannot answer. Defaults TRUE so an older federation build, which never sets this field,
-		/// deserializes as "the answer is meaningful" rather than as a permanent outage.
+		/// cannot answer. Defaults TRUE so a federation that never sets this field deserializes as
+		/// "the answer is meaningful" rather than as a permanent outage.
 		/// </summary>
 		public bool readable = true;
 
@@ -146,17 +227,33 @@ namespace Beamable.Common
 	}
 
 	/// <summary>
-	/// Shared wire vocabulary for the message-rail federation contract, so the SDK-side federation and
-	/// the Beamable backend agree on the exact strings. The backend mirrors these values
-	/// (<c>RailReconcile.OverCapacityStatus</c> and the rendered-payload outreach key).
+	/// Shared wire vocabulary for the message-rail federation contract. The Beamable backend mirrors
+	/// these values (<c>MessageRailStatus</c>).
+	/// <para>The statuses are a closed set, and the platform decides what each means: <c>network</c> is
+	/// retried with backoff, <c>overCapacity</c> waits without counting as a failure, the rest are final.</para>
 	/// </summary>
 	public static class MessageRailContract
 	{
+		/// <summary>Accepted by the provider.</summary>
+		public const string SentStatus = "sent";
+
+		/// <summary>The player has not opted in to this channel, including a player who never registered.</summary>
+		public const string OptedOutStatus = "optedOut";
+
+		/// <summary>The message or the player's address cannot be delivered, now or later.</summary>
+		public const string InvalidStatus = "invalid";
+
+		/// <summary>The rail is missing configuration, or the provider rejected its credentials.</summary>
+		public const string NotConfiguredStatus = "notConfigured";
+
+		/// <summary>A transient failure (the provider or the credential store could not be reached). Retried with backoff.</summary>
+		public const string NetworkStatus = "network";
+
 		/// <summary>
-		/// Per-player error status a federation returns for recipients it could not accept because a
-		/// page exceeded its provider batch limit. Retriable — the backend right-sizes and re-sends.
+		/// Not attempted because the page exceeded what the rail or its provider takes now. Retried later
+		/// without counting as a failure; set <see cref="MessageRailSendResponse.maxBatchSize"/> when the limit is fixed.
 		/// </summary>
-		public const string OverCapacityStatus = "over-capacity";
+		public const string OverCapacityStatus = "overCapacity";
 
 		/// <summary>
 		/// The well-known key a federation embeds into the rendered message/deep-links carrying the
@@ -164,21 +261,5 @@ namespace Beamable.Common
 		/// Opened/Clicked so the funnel attributes back to the exact recipient.
 		/// </summary>
 		public const string OutreachKey = "beam_outreach";
-
-		/// <summary>
-		/// Ack param a federation sets on <c>MessageRailSendResponse.params</c> to declare how delivery
-		/// works for it. Absent means the default: the message is in flight and a receipt may follow.
-		/// </summary>
-		public const string DeliveryModeKey = "delivery";
-
-		/// <summary>
-		/// The federation delivers DURABLY: an accepted message is already in the recipient's possession
-		/// (in-game mail lands in a mailbox and waits there), so there is no in-flight state and no
-		/// separate receipt will ever arrive. The platform emits <c>Delivered</c> alongside <c>Sent</c>
-		/// for such a send rather than leaving the stage structurally zero forever.
-		/// <para>Consequence worth surfacing in any UI: for a durable rail Sent and Delivered track ~1:1.
-		/// That is honest, not a bug — the two genuinely coincide when there is no transport in between.</para>
-		/// </summary>
-		public const string DeliveryDurable = "durable";
 	}
 }

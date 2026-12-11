@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking: the Message Rail federation contract (`IFederatedMessageRail<T>`).** `SendMessage` is gone: the platform only calls `SendMessageBatch`. An answer is one `MessageRailResult` per outreach id in `MessageRailSendResponse.results`, with a status from the closed set in `MessageRailContract` (`sent`, `optedOut`, `invalid`, `notConfigured`, `network`, `overCapacity`); the platform decides retries, so `retriable`, `sentPlayers`, `errorPlayersWithStatus`, `sentPayloadFed` and `params` are gone, and `durable` replaces `params["delivery"]`. `MessageRailPayload.content` (a JSON object) replaces `extraDataFed`, `trackId` is the page's group id and `externalSystemTrackId` is gone. `UnregisterUserWithMessageRail` takes `registrationData` (empty removes everything). A player never registered with a channel is `optedOut`; `unknown` is gone. `MessageRailResults` and `MessageRailPayload.ContentFor` are optional helpers. The `beam-message-rail-federation` skill describes the new contract.
+- `beam local setup` sizes the local stack like dev: the Scala gateway's pool of connections to microservices is 16 (passed as `-DserviceClient.http.maxConnections=16`; the code default of 4 made local federation load tests fail), and the Scala mail and notification services get a 2 GB heap unless a larger `-Xmx` is already set. Existing stacks pick it up with `beam local setup --only settings --force`.
+- The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
+
+### Added
+
+- `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
+
 ## [7.4.1]
 
 ### Fixed
