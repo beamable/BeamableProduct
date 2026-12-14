@@ -86,7 +86,8 @@ public class LocalStackStopCommand
 			WebPackagesService.RemoveOverlay(args.ConfigService.BeamableWorkspace);
 		}
 
-		// Only once everything is down: a step that couldn't be confirmed stopped may be the tunnel.
+		// Only once everything is down, whether in one stop or step by step: the run-state goes with the last step, so
+		// no later stop could delete them. A step that couldn't be confirmed stopped may be the tunnel.
 		if (remaining == 0)
 		{
 			DeleteRemoteMicroservices(runStatePath, state);
