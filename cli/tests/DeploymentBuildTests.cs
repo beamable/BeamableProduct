@@ -385,6 +385,31 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public async Task RepeatDeployOnlyRewritesChangedClientBytes()
+    {
+        var a = Service("A");
+        var clients = Extension("Portal", "A");
+        WriteSpec(a.OpenApiPath, "A");
+        var build = new DeploymentBuild(_manifest, new() { a });
+        await build.GenerateClients();
+        var client = Path.Combine(clients, "AClient.ts");
+        var index = Path.Combine(clients, "types", "index.ts");
+        var original = File.ReadAllBytes(client);
+        var timestamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(client, timestamp);
+        File.SetLastWriteTimeUtc(index, timestamp);
+        await build.GenerateClients();
+        Assert.That(File.GetLastWriteTimeUtc(client), Is.EqualTo(timestamp));
+        Assert.That(File.GetLastWriteTimeUtc(index), Is.EqualTo(timestamp));
+
+        File.WriteAllText(client, "// stale\n");
+        File.Delete(index);
+        await build.GenerateClients();
+        Assert.That(File.ReadAllBytes(client), Is.EqualTo(original));
+        Assert.That(File.ReadAllText(index), Does.Contain("AResult"));
+    }
+
+    [Test]
     public async Task MissingSpecLeavesSharedIndexAloneAndMalformedSpecStillFails()
     {
         var a = Service("A");
