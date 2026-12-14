@@ -994,12 +994,40 @@ public class LocalStackRemoteMicroservicesTests
 	public void HoldExit_HoldsUntilDisposed()
 	{
 		var lifecycle = new cli.Services.AppLifecycle();
+		var server = new cli.Services.AppLifecycle();
 		var first = lifecycle.HoldExit();
 		var second = lifecycle.HoldExit();
+		Assert.That(server.ExitHeld, Is.True, "another invocation in the same process (beam server serve) waits too");
 		first.Dispose();
 		first.Dispose();
 		Assert.That(lifecycle.ExitHeld, Is.True, "disposing one hold twice doesn't release another");
 		second.Dispose();
 		Assert.That(lifecycle.ExitHeld, Is.False);
+	}
+
+	[Test]
+	public void StillRuns_EndsWhenTheRunsBoardGoesOrIsReplaced()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"board-{Guid.NewGuid():N}", LocalStackBoardIO.FileName);
+		var board = new LocalStackBoardSnapshot { stack = "s", attached = true, runnerPid = Environment.ProcessId, startedUtc = DateTime.UtcNow };
+		try
+		{
+			LocalStackBoardIO.Save(path, board);
+			var seen = LocalStackBoardIO.Load(path);
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.True);
+
+			LocalStackBoardIO.Save(path, new LocalStackBoardSnapshot
+			{
+				stack = "s", attached = true, runnerPid = Environment.ProcessId, startedUtc = board.startedUtc.AddSeconds(1)
+			});
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.False, "another run in the same process (beam server serve)");
+
+			LocalStackBoardIO.Clear(path);
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.False, "the run ended, though its process lives on");
+		}
+		finally
+		{
+			Directory.Delete(Path.GetDirectoryName(path), true);
+		}
 	}
 }

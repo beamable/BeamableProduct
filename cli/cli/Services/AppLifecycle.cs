@@ -12,9 +12,11 @@ public class AppLifecycle
 
 	public void Cancel() => Source.Cancel();
 
-	private int _exitHolds;
+	// Process-wide: `beam server serve` runs several invocations in one process, each with its own Ctrl+C handler, and
+	// any one of them exiting ends them all.
+	private static int _exitHolds;
 
-	/// <summary>True while something holds Ctrl+C's hard exit (see <see cref="HoldExit"/>).</summary>
+	/// <summary>True while anything in this process holds Ctrl+C's hard exit (see <see cref="HoldExit"/>).</summary>
 	public bool ExitHeld => Volatile.Read(ref _exitHolds) > 0;
 
 	/// <summary>The longest a hold can keep Ctrl+C's hard exit waiting.</summary>
@@ -42,7 +44,7 @@ public class AppLifecycle
 			var owner = Interlocked.Exchange(ref _owner, null);
 			if (owner != null)
 			{
-				Interlocked.Decrement(ref owner._exitHolds);
+				Interlocked.Decrement(ref _exitHolds);
 			}
 		}
 	}

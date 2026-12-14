@@ -237,7 +237,7 @@ public class LocalStackPsCommand
 
 		var state = LocalStackRunStateIO.Load(runStatePath);
 		if (state == null) return "No stack is running here.";
-		var (stopped, _) = LocalStackStopCommand.Stop(runStatePath, state, e => string.Equals(e.name, step, StringComparison.OrdinalIgnoreCase), purge: false);
+		var (stopped, _) = LocalStackStopCommand.StopForGood(runStatePath, state, e => string.Equals(e.name, step, StringComparison.OrdinalIgnoreCase), purge: false);
 		return stopped.Count == 0 ? $"{step} wasn't running." : $"Stopped {string.Join(", ", stopped)}.";
 	}
 
@@ -403,15 +403,16 @@ public class LocalStackPsCommand
 	public static async Task<LocalStackControlResponse> AskAttached(string runStatePath, string action, List<string> items,
 		CancellationToken token)
 	{
-		var board = LocalStackBoardIO.Load(LocalStackBoardIO.PathFor(runStatePath));
+		var boardPath = LocalStackBoardIO.PathFor(runStatePath);
+		var board = LocalStackBoardIO.Load(boardPath);
 		if (board == null || !board.attached || LocalStackBoardIO.IsStale(board) || board.runnerPid == Environment.ProcessId)
 			return null;
 
 		Log.Information($"Asking the stack running in another terminal (pid {board.runnerPid}) to {action} {(items.Count == 0 ? "everything" : string.Join(", ", items))}...");
 		var answer = await LocalStackControl.Ask(runStatePath, new LocalStackControlRequest { action = action, items = items },
-			TimeSpan.FromMinutes(30), token, () => !LocalStackBoardIO.IsStale(board));
+			TimeSpan.FromMinutes(30), token, () => LocalStackBoardIO.StillRuns(boardPath, board));
 		// It was already stopping (a stop it acknowledged, then its teardown): now it's gone, there's nothing attached.
-		if (answer == null && LocalStackBoardIO.IsStale(board))
+		if (answer == null && !LocalStackBoardIO.StillRuns(boardPath, board))
 		{
 			Log.Information($"The stack in the other terminal (pid {board.runnerPid}) has stopped.");
 			return null;

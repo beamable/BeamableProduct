@@ -80,21 +80,32 @@ public class LocalStackStopCommand
 		var names = items.Count == 0
 			? null
 			: LocalStackPsCommand.MatchRecorded(args, runStatePath, state, items).Select(s => s.name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-		var (stopped, remaining) = Stop(runStatePath, state, e => names == null || names.Contains(e.name), args.purge);
+		var (stopped, remaining) = StopForGood(runStatePath, state, e => names == null || names.Contains(e.name), args.purge);
 		if (names == null)
 		{
 			WebPackagesService.RemoveOverlay(args.ConfigService.BeamableWorkspace);
 		}
 
-		// Only once everything is down, whether in one stop or step by step: the run-state goes with the last step, so
-		// no later stop could delete them. A step that couldn't be confirmed stopped may be the tunnel.
+		Log.Information($"Stopped {stopped.Count} step(s). {remaining} still recorded.");
+		return new LocalStackStopCommandResult { stopped = stopped.ToArray(), remaining = remaining };
+	}
+
+	/// <summary>
+	/// <see cref="Stop"/> for a stop that isn't a restart: once nothing is left recorded, it also deletes the Fargate
+	/// services a <c>:remote-ms</c> stack deployed. That holds whether the stack went down in one stop or step by step:
+	/// the run-state goes with the last step, so no later stop could. A step that couldn't be confirmed stopped may be
+	/// the tunnel, so they stay while any is left.
+	/// </summary>
+	public static (List<string> stopped, int remaining) StopForGood(string runStatePath, LocalStackRunState state,
+		Func<LocalStackRunEntry, bool> which, bool purge)
+	{
+		var (stopped, remaining) = Stop(runStatePath, state, which, purge);
 		if (remaining == 0)
 		{
 			DeleteRemoteMicroservices(runStatePath, state);
 		}
 
-		Log.Information($"Stopped {stopped.Count} step(s). {remaining} still recorded.");
-		return new LocalStackStopCommandResult { stopped = stopped.ToArray(), remaining = remaining };
+		return (stopped, remaining);
 	}
 
 	/// <summary>With the whole stack down, deletes the Fargate services a <c>:remote-ms</c> stack deployed: with no tunnel,
@@ -112,7 +123,8 @@ public class LocalStackStopCommand
 
 	/// <summary>
 	/// Stops the recorded steps <paramref name="which"/> picks, in reverse start order, and updates the run-state:
-	/// steps that are down are forgotten, and when none is left the run-state (and the run's temp logs) go.
+	/// steps that are down are forgotten, and when none is left the run-state (and the run's temp logs) go. Restarts and
+	/// stack changes use it; a stop for good is <see cref="StopForGood"/>.
 	/// </summary>
 	public static (List<string> stopped, int remaining) Stop(string runStatePath, LocalStackRunState state,
 		Func<LocalStackRunEntry, bool> which, bool purge)

@@ -659,9 +659,10 @@ public class LocalStackRunCommand
 		{
 			Log.Information($"'{runningBoard.stack}' is running in another terminal (pid {runningBoard.runnerPid}); changing it to '{args.stack}'...");
 			var answer = await LocalStackControl.Ask(runStatePath, new LocalStackControlRequest { action = "adjust", stack = args.stack },
-				TimeSpan.FromMinutes(30), args.Lifecycle.CancellationToken, () => !LocalStackBoardIO.IsStale(runningBoard));
+				TimeSpan.FromMinutes(30), args.Lifecycle.CancellationToken,
+				() => LocalStackBoardIO.StillRuns(LocalStackBoardIO.PathFor(runStatePath), runningBoard));
 			// It was already stopping (a stop it acknowledged, then its teardown): now it's gone, so this run starts fresh.
-			if (answer == null && LocalStackBoardIO.IsStale(runningBoard))
+			if (answer == null && !LocalStackBoardIO.StillRuns(LocalStackBoardIO.PathFor(runStatePath), runningBoard))
 			{
 				Log.Information($"The stack in the other terminal (pid {runningBoard.runnerPid}) has stopped; starting '{args.stack}' here.");
 			}
