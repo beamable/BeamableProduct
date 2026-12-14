@@ -640,6 +640,19 @@ public class BeamoServiceDefinition
 		// create a default instance so that downstream callers don't need to check for isLocal over and over again. 
 		= new MicroserviceFederationsConfig();
 
+	internal static async Task<(bool, OpenApiDocument)> TryGetOpenApiDocument(string openApiPath, string requiredBy)
+	{
+		try
+		{
+			return await TryGetOpenApiDocument(openApiPath);
+		}
+		catch (Exception ex) when (requiredBy != null && ex is not OperationCanceledException)
+		{
+			Log.Warning($"Cannot read OpenAPI document {openApiPath} for {requiredBy} ({ex.GetType().Name}).");
+			throw;
+		}
+	}
+
 	public static async Task<(bool, OpenApiDocument)> TryGetOpenApiDocument(string openApiPath)
 	{
 		if (!File.Exists(openApiPath))
@@ -667,10 +680,15 @@ public class BeamoServiceDefinition
 		return (true, document);
 	}
 
-	public static async Task<MicroserviceFederationsConfig> ReloadFederationsData(string openApiPath)
+	public static Task<MicroserviceFederationsConfig> ReloadFederationsData(string openApiPath) =>
+		ReloadFederationsData(openApiPath, null);
+
+	internal static async Task<MicroserviceFederationsConfig> ReloadFederationsData(string openApiPath, string serviceId)
 	{
-		// string openApiPath = definition.OpenApiPath;
-		(bool hasOpenApiDocument, OpenApiDocument document) = await TryGetOpenApiDocument(openApiPath);
+		(bool hasOpenApiDocument, OpenApiDocument document) = await TryGetOpenApiDocument(openApiPath,
+			serviceId == null ? null : $"federation components of {serviceId}");
+		if (!hasOpenApiDocument && serviceId != null)
+			Log.Warning($"OpenAPI document {openApiPath} is missing for {serviceId}. Federation components may be incomplete.");
 		if (hasOpenApiDocument)
 		{
 			if (!document.Extensions.TryGetValue(ServiceConstants.MICROSERVICE_FEDERATED_COMPONENTS_V2_KEY,

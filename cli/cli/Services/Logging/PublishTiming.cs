@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 
 namespace cli;
@@ -65,6 +66,22 @@ internal sealed class PublishTiming : IDisposable
     internal static async Task Measure(string phase, Func<Task> work, string subject = null)
     {
         await Measure(phase, async () => { await work(); return true; }, subject);
+    }
+
+    internal void ReadBuildTargets(string path)
+    {
+        try
+        {
+            var data = JsonSerializer.Deserialize<Utils.SolutionLogs>(File.ReadAllText(path),
+                new JsonSerializerOptions { IncludeFields = true });
+            if (data?.timings != null)
+                foreach (var target in data.timings) BuildTarget(target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Diagnostics must not change the result of a successful build.
+            Skip("msbuild.timings", ex.GetType().Name);
+        }
     }
 
     internal void BuildTarget(Utils.BuildTiming target)

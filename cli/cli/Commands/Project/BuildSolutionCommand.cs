@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Beamable.Server;
+using cli.Deployment.Services;
 using cli.OtelCommands;
 using cli.Services;
 using cli.Utils;
@@ -59,9 +60,12 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
     }
 
-    public static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args, 
-        bool forDeployment=true,
-        bool forceCpu=true)
+    public static Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+        bool forDeployment=true, bool forceCpu=true) where TArgs : CommandArgs, IHasSolutionFileArg =>
+        Build(args, forDeployment, forceCpu, deferPortalClients: false);
+
+    internal static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+        bool forDeployment, bool forceCpu, bool deferPortalClients)
         where TArgs : CommandArgs, IHasSolutionFileArg
     {
         var beamo = args.BeamoLocalSystem;
@@ -126,25 +130,24 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
                         //  is enabled. 
                         $" -p:BeamPublish=\"true\"";
         
+        if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
         Log.Verbose($"Running dotnet publish {buildArgs}");
         using var cts = new CancellationTokenSource();
 
         using var publish = PublishTiming.Start("publish.solution");
+        var environment = new Dictionary<string, string>
+        {
+            ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1",
+            ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
+            [MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = buildLogFile,
+            [MsBuildSolutionLogger.TIMING_ENV_VAR] = PublishTiming.Enabled ? "1" : null,
+            // Only microservices that explicitly opt in via BeamPublish should publish.
+            ["IsPublishable"] = "false"
+        };
+        // Pass the flag through the environment too so nested dotnet processes inherit it.
+        if (deferPortalClients) environment[DeploymentBuild.PortalProperty] = "true";
         var command = CliExtensions.GetDotnetCommand(dotnetPath, buildArgs)
-            .WithEnvironmentVariables(new Dictionary<string, string>
-            {
-                ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1", 
-                ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
-                
-                // control where the custom log file goes
-                [MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = buildLogFile,
-                [MsBuildSolutionLogger.TIMING_ENV_VAR] = PublishTiming.Enabled ? "1" : null,
-                
-                // this makes it so that no projects publish, unless those projects
-                //  explicitly set the `IsPublishable` property to true. Our
-                //  microservices do this in the .props file when BeamPublish it set.
-                ["IsPublishable"] = "false"
-            })
+            .WithEnvironmentVariables(environment)
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
             {
                 if (line == null) return;

@@ -1,5 +1,6 @@
 using Beamable.Common.BeamCli;
 using Beamable.Common.Dependencies;
+using cli.Deployment.Services;
 using cli.Dotnet;
 using cli.Services;
 using CliWrap;
@@ -206,13 +207,12 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		}
 	}
 
-	public static async Task<BuildImageSourceOutput> BuildLocalSource(
-		IDependencyProvider provider, 
-		string id, 
-		bool forceCpu,
-		Action<ServicesBuildCommandOutput> logMessage=null,
-		bool forDeployment=true
-	)
+	public static Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
+		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage=null, bool forDeployment=true) =>
+		BuildLocalSource(provider, id, forceCpu, logMessage, forDeployment, deferPortalClients: false);
+
+	internal static async Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
+		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage, bool forDeployment, bool deferPortalClients)
 	{
 		var beamoLocal = provider.GetService<BeamoLocalSystem>();
 		var app = provider.GetService<IAppContext>();
@@ -271,13 +271,20 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 			? $"--runtime unix-x64 -p:BeamPlatform=lin -p:BeamRunningArchitecture=x64 -p:BeamPublish=\"true\" -p:BeamCollectorPlatformArchArg=\"--platform {DownloadCollectorCommand.OS_LINUX} --arch {DownloadCollectorCommand.ARCH_X64}\" "
 			: $"--use-current-runtime ";
 		var buildArgs = $"publish {definition.AbsoluteProjectPath.EnquotePath()} --verbosity minimal --no-self-contained {runtimeArg} --disable-build-servers --configuration Release -p:Deterministic=\"True\" -p:ErrorLog=\"{errorPath}%2Cversion=2\" -p:BeamBakeCid={requester.Cid.EnquotePath()} -p:BeamBakePid={requester.Pid.EnquotePath()} {productionArgs} -o {buildDirSupport.EnquotePath()}";
+		if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
 		Log.Verbose($"Running dotnet publish {buildArgs}");
 		using var cts = new CancellationTokenSource();
 		File.Delete(errorPath);
 		var buildOutput = new BuildOutputBuffer();
 
+		var environment = new Dictionary<string, string>
+		{
+			["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1",
+			["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1"
+		};
+		if (deferPortalClients) environment[DeploymentBuild.PortalProperty] = "true";
 		var command = CliExtensions.GetDotnetCommand(dotnetPath, buildArgs)
-			.WithEnvironmentVariables(new Dictionary<string, string> { ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1", ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1", })
+			.WithEnvironmentVariables(environment)
 			.WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
 			{
 				if (line == null) return;

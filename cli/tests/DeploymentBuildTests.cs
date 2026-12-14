@@ -1,0 +1,366 @@
+using Beamable.Common.Dependencies;
+using cli.DeploymentCommands;
+using cli.Deployment.Services;
+using cli.Services;
+using Beamable.Server;
+using Microsoft.Build.Evaluation;
+using Microsoft.Build.Locator;
+using Microsoft.Extensions.Logging;
+using Microsoft.OpenApi.Exceptions;
+using Moq;
+using NUnit.Framework;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace cli.Tests;
+
+public class DeploymentBuildTests
+{
+    private string _root = null!;
+    private BeamoLocalManifest _manifest = null!;
+
+    [OneTimeSetUp]
+    public void RegisterBuildTools()
+    {
+        if (MSBuildLocator.CanRegister) MSBuildLocator.RegisterDefaults();
+    }
+
+    [SetUp]
+    public void Setup()
+    {
+        _root = Directory.CreateTempSubdirectory("beam deployment ").FullName;
+        _manifest = new BeamoLocalManifest { ServiceDefinitions = new(), HttpMicroserviceLocalProtocols = new() };
+    }
+
+    [TearDown]
+    public void Cleanup()
+    {
+        foreach (var protocol in _manifest.HttpMicroserviceLocalProtocols.Values)
+            protocol.Metadata.msbuildProject.ProjectCollection.UnloadAllProjects();
+        Directory.Delete(_root, true);
+    }
+
+    private BeamoServiceDefinition Service(string name, bool optOut = false)
+    {
+        var path = Path.Combine(_root, name + ".csproj");
+        File.WriteAllText(path, $"""
+            <Project>
+              <PropertyGroup>
+                <TargetFramework>net9.0</TargetFramework>
+                <BeamPreventPortalExtensionClients>{optOut}</BeamPreventPortalExtensionClients>
+              </PropertyGroup>
+              <Target Name="GeneratePortalExtensionClients" />
+            </Project>
+            """);
+        var project = new Project(path, null, null, new ProjectCollection());
+        var service = new BeamoServiceDefinition
+        {
+            BeamoId = name, ProjectPath = path, AbsoluteProjectPath = path,
+            Protocol = BeamoProtocolType.HttpMicroservice, OpenApiPath = Path.Combine(_root, name + ".json")
+        };
+        _manifest.ServiceDefinitions.Add(service);
+        _manifest.HttpMicroserviceLocalProtocols.Add(name,
+            new HttpMicroserviceLocalProtocol { Metadata = new CsharpProjectMetadata { msbuildProject = project } });
+        return service;
+    }
+
+    private string Extension(string name, params string[] services)
+    {
+        var path = Path.Combine(_root, name);
+        _manifest.ServiceDefinitions.Add(new BeamoServiceDefinition
+        {
+            BeamoId = name, ProjectPath = Path.Combine(path, "package.json"),
+            Protocol = BeamoProtocolType.PortalExtension,
+            PortalExtensionDefinition = new PortalExtensionDef
+            {
+                AbsolutePath = path, Name = name,
+                Properties = new PortalExtensionPackageProperties { MicroserviceDependencies = services.ToList() }
+            }
+        });
+        return Path.Combine(path, "beamable", "clients");
+    }
+
+    private static void WriteSpec(string path, string name)
+    {
+        var json = """
+            {
+              "openapi":"3.0.1",
+              "info":{"title":"NAME","version":"1"},
+              "x-beamable-federated-components-v2":[{"federationId":"player-inventory","interface":"Test.IExample","federationClassName":"Impl"}],
+              "paths":{"/Get":{"post":{"x-beamable-operation-method-type":"ClientCallableAttribute",
+                "responses":{"200":{"description":"OK","content":{"application/json":{"schema":{"$ref":"#/components/schemas/NAMEResult"}}}}}}}},
+              "components":{"schemas":{"NAMEResult":{"type":"object","properties":{"value":{"type":"string"}}}}}
+            }
+            """;
+        File.WriteAllText(path, json.Replace("NAME", name));
+    }
+
+    [Test]
+    public async Task HostBuildSharesReferencesAndGeneratesUpstreamSpecBeforeDependentCompiles()
+    {
+        DeploymentBuild.HostProject ProjectFile(string name, string references)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+            var path = Path.Combine(dir, name + ".csproj");
+            WriteSpec(Path.Combine(dir, "current.json"), name);
+            File.WriteAllText(path, $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+                    <NuGetAudit>false</NuGetAudit>
+                  </PropertyGroup>
+                  <ItemGroup>{references}</ItemGroup>
+                  <Target Name="GeneratePortalExtensionClients" AfterTargets="AfterBuild"
+                          Condition="'$(BeamPreventPortalExtensionClients)' != 'true'">
+                    <Error Text="A nested portal command would have run." />
+                  </Target>
+                  <Target Name="generate-oapi" AfterTargets="AfterBuild">
+                    <WriteLinesToFile File="builds.txt" Lines="built" />
+                    <Copy SourceFiles="current.json" DestinationFiles="$(TargetDir)beam_openApi.json" />
+                  </Target>
+                  <Target Name="CheckUpstream" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)'=='B'">
+                    <Error Condition="!Exists('../A/bin/$(Configuration)/net10.0/beam_openApi.json')" Text="Missing upstream spec." />
+                  </Target>
+                </Project>
+                """);
+            return new(name, path, "net10.0");
+        }
+
+        ProjectFile("Shared", "");
+        const string shared = """<ProjectReference Include="../Shared/Shared.csproj" />""";
+        var a = ProjectFile("A", shared);
+        var b = ProjectFile("B", shared + """<ProjectReference Include="../A/A.csproj" GenerateBeamClient="true" />""");
+        var lines = new List<string>();
+        using var root = PublishTiming.Begin("plan", () => 0, lines.Add);
+        BeamoServiceDefinition Local(DeploymentBuild.HostProject host)
+        {
+            var definition = Service(host.Id);
+            definition.AbsoluteProjectPath = host.Project;
+            definition.OpenApiPath = host.Spec("Debug");
+            var metadata = _manifest.HttpMicroserviceLocalProtocols[host.Id].Metadata.msbuildProject;
+            metadata.SetProperty("TargetFramework", host.Framework);
+            if (host == b)
+                metadata.AddItem("ProjectReference", a.Project).Single().SetMetadataValue("GenerateBeamClient", "true");
+            return definition;
+        }
+        var service = Local(a);
+        var selected = new List<BeamoServiceDefinition> { Local(b), service };
+        var clients = Extension("Extension", "A", "B");
+        var build = new DeploymentBuild(_manifest, selected);
+        await build.PrepareReleaseReferences("dotnet", 2, CancellationToken.None);
+        Assert.That(File.Exists(a.Spec("Release")), Is.True);
+        Assert.That(File.Exists(b.Spec("Release")), Is.False);
+        Assert.That(build.Specifications, Is.Empty);
+
+        await build.PrepareHost("dotnet", 2, CancellationToken.None);
+        root.Finish();
+        Assert.That(build.Specifications.Values, Is.EquivalentTo(new[] { a.Spec("Debug"), b.Spec("Debug") }));
+        Assert.That(File.ReadAllLines(Path.Combine(_root, "Shared", "builds.txt")), Has.Length.EqualTo(2));
+        Assert.That(lines, Has.Some.Contains("phase=msbuild.generate-oapi count=5"));
+        var config = await build.LoadFederations(service, "net10.0", "must-not-run", CancellationToken.None);
+        Assert.That(config.Federations["player-inventory"].Single().Interface, Is.EqualTo("IExample"));
+        await build.GenerateClients();
+        var client = Path.Combine(clients, "AClient.ts");
+        Assert.That(File.ReadAllText(client), Does.Contain("player-inventory"));
+        var index = Path.Combine(clients, "types", "index.ts");
+        Assert.That(File.ReadAllText(index), Does.Contain("AResult").And.Contain("BResult"));
+
+        // An incremental build that removes a federation must refresh both consumers.
+        File.WriteAllText(Path.Combine(_root, "A", "current.json"),
+            """{"openapi":"3.0.1","info":{"title":"A","version":"2"},"paths":{}}""");
+        var next = new DeploymentBuild(_manifest, selected);
+        await next.PrepareHost("dotnet", 2, CancellationToken.None);
+        config = await next.LoadFederations(service, "net10.0", "must-not-run", CancellationToken.None);
+        Assert.That(config.Federations, Is.Empty);
+        await next.GenerateClients();
+        Assert.That(File.ReadAllText(client), Does.Not.Contain("player-inventory").And.Not.Contain("federationIds"));
+        Assert.That(File.ReadAllText(index), Does.Contain("BResult").And.Not.Contain("AResult"));
+    }
+
+    [Test]
+    public async Task FailedFallbackWarnsWithoutTreatingAnOldSpecAsFresh()
+    {
+        // The metadata-only project has no Run target. The dotnet invocation must fail.
+        var service = Service("Fallback");
+        var build = new DeploymentBuild(_manifest, new() { service });
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "bin", "Release", "net9.0", "unix-x64"));
+        var spec = Path.Combine(dir.FullName, "beam_openApi.json");
+        WriteSpec(spec, "Fallback");
+        var previous = File.GetLastWriteTimeUtc(spec);
+        var logger = new Mock<ILogger>();
+        logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var saved = BeamableZLoggerProvider.LogContext.Value;
+        try
+        {
+            BeamableZLoggerProvider.LogContext.Value = logger.Object;
+            var config = await build.LoadFederations(service, "net9.0", "dotnet", CancellationToken.None);
+            Assert.That(config.Federations, Has.Count.EqualTo(1));
+            Assert.That(DeploymentBuild.IsFresh(spec, previous), Is.False);
+            Assert.That(build.Specifications, Is.Empty);
+            var path = service.OpenApiPath;
+            File.Move(spec, path);
+            // Projects with a non-standard OutDir used this document before coordinated builds.
+            config = await build.LoadFederations(service, "net9.0", "dotnet", CancellationToken.None);
+            Assert.That(config.Federations, Has.Count.EqualTo(1));
+            Assert.That(build.Specifications, Is.Empty);
+            File.Delete(path);
+            Assert.That((await BeamoServiceDefinition.ReloadFederationsData(path, "Fallback")).Federations, Is.Empty);
+            File.WriteAllText(path, """{"openapi":"3.0.1","paths":{}}""");
+            Assert.ThrowsAsync<OpenApiException>(() => BeamoServiceDefinition.ReloadFederationsData(path, "Fallback"));
+            var warnings = logger.Invocations.Where(i => i.Method.Name == "Log" && (LogLevel)i.Arguments[0] == LogLevel.Warning)
+                .Select(i => i.Arguments[2].ToString()).ToList();
+            Assert.That(warnings, Has.Some.Contains("Fallback").And.Contains("stale"));
+            Assert.That(warnings, Has.Some.Contains("missing for Fallback"));
+            Assert.That(warnings, Has.Some.Contains("federation components of Fallback"));
+        }
+        finally { BeamableZLoggerProvider.LogContext.Value = saved; }
+    }
+
+    [Test]
+    public async Task SequentialZonePlanUsesFreshFallbackForBothComponentsAndPortalClients()
+    {
+        _manifest.EmbeddedMongoDbLocalProtocols = new();
+        var service = Service("Zone");
+        service.ServiceScope = "zone";
+        service.ShouldBeEnabledOnRemote = false; // Exercise the real plan path without a Docker daemon.
+        Service("Realm").ShouldBeEnabledOnRemote = true;
+        var clients = Extension("ZoneExtension", "Zone");
+        _manifest.ServiceDefinitions.Last().ServiceScope = "zone";
+        _manifest.HttpMicroserviceLocalProtocols["Zone"].Metadata.msbuildProject.SetProperty("TargetFramework", "net10.0");
+        WriteSpec(service.OpenApiPath, "Stale");
+        File.WriteAllText(service.OpenApiPath, File.ReadAllText(service.OpenApiPath).Replace("player-inventory", "old"));
+        WriteSpec(Path.Combine(_root, "current.json"), "Zone");
+        File.WriteAllText(service.AbsoluteProjectPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+                <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+                <NuGetAudit>false</NuGetAudit>
+              </PropertyGroup>
+              <ItemGroup><None Update="current.json" CopyToOutputDirectory="Always" /></ItemGroup>
+              <Target Name="GeneratePortalExtensionClients" AfterTargets="AfterBuild"
+                      Condition="'$(BeamPreventPortalExtensionClients)' != 'true'">
+                <Error Text="A nested portal command would have run." />
+              </Target>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(_root, "Program.cs"), """
+            using System;
+            using System.IO;
+            if (Array.IndexOf(args, "--generate-oapi") < 0) return 1;
+            var output = Environment.GetEnvironmentVariable("OPEN_API_OUTPUT_PATH");
+            Directory.CreateDirectory(output);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "current.json"), Path.Combine(output, "beam_openApi.json"), true);
+            return 0;
+            """);
+
+        var dependencies = new Mock<IDependencyProvider>(MockBehavior.Strict);
+        dependencies.Setup(x => x.GetService<IAppContext>()).Returns(Mock.Of<IAppContext>(x => x.DotnetPath == "dotnet"));
+        dependencies.Setup(x => x.GetService<AppLifecycle>()).Returns(new AppLifecycle());
+        var (manifest, _) = await DeployUtil.CreateReleaseManifestFromLocal(new PlanDeploymentCommandArgs(),
+            dependencies.Object, _manifest, null, 2, useSequentialBuild: true, scope: DeployScope.Zone);
+        Assert.That(File.Exists(Path.Combine(_root, "bin", "Release", "net10.0", "unix-x64", "beam_openApi.json")), Is.True);
+        var reference = manifest.manifest.Single();
+        Assert.That(reference.serviceName, Is.EqualTo("Zone"));
+        Assert.That(reference.components.Value.Single().name, Is.EqualTo("IExample/player-inventory"));
+        var client = File.ReadAllText(Path.Combine(clients, "ZoneClient.ts"));
+        Assert.That(client, Does.Contain("BeamZoneSdk").And.Contain("player-inventory"));
+        Assert.That(File.ReadAllText(Path.Combine(clients, "types", "index.ts")),
+            Does.Contain("ZoneResult").And.Not.Contain("Stale"));
+    }
+
+    [Test]
+    public async Task FallbackWritersWaitForEachOtherAndReleaseAfterFailure()
+    {
+        var build = new DeploymentBuild(_manifest, new());
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = build.Fallback(() => gate.Task, CancellationToken.None);
+        var entered = false;
+        var second = build.Fallback(() => Task.FromResult(entered = true), CancellationToken.None);
+        Assert.That(entered, Is.False);
+        gate.SetException(new IOException());
+        Assert.ThrowsAsync<IOException>(() => first);
+        Assert.That(await second.WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
+    }
+
+    [Test]
+    public async Task NoExtensionsAndExplicitOptOutDoNotGenerateClients()
+    {
+        var service = Service("A", optOut: true);
+        var build = new DeploymentBuild(_manifest, new() { service });
+        Assert.That(build.DeferPortalClients, Is.True);
+        await build.GenerateClients();
+        WriteSpec(service.OpenApiPath, "A");
+        var path = Extension("Extension", "A");
+        await new DeploymentBuild(_manifest, new() { service }).GenerateClients();
+        Assert.That(Directory.Exists(path), Is.False);
+    }
+
+    [Test]
+    public async Task FilteredPlanWithCrossScopeDependencyLeavesGenerationToMSBuild()
+    {
+        var service = Service("Zone");
+        service.ServiceScope = "zone";
+        service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net9.0", "beam_openApi.json");
+        Service("Realm");
+        var clients = Extension("Extension", "Zone", "Realm");
+        _manifest.ServiceDefinitions.Last().ServiceScope = "zone";
+        var build = new DeploymentBuild(_manifest, new() { service });
+        Assert.That(build.DeferPortalClients, Is.False);
+        await build.PrepareHost("must-not-run", 2, CancellationToken.None);
+        await build.GenerateClients();
+        Assert.That(Directory.Exists(clients), Is.False);
+    }
+
+    [Test]
+    public async Task EachExtensionGetsOnePassWithAllClientsAndFederationData()
+    {
+        var a = Service("A");
+        var b = Service("B");
+        var other = Service("Other");
+        var first = Extension("First", "A", "B");
+        var second = Extension("Second", "A");
+        var build = new DeploymentBuild(_manifest, new() { a, b, other });
+        Assert.That(build.DeferPortalClients, Is.True);
+        WriteSpec(a.OpenApiPath, "A");
+        WriteSpec(b.OpenApiPath, "B");
+
+        var messages = new List<string>();
+        using var root = PublishTiming.Begin("plan", () => 0, line => { lock (messages) messages.Add(line); });
+        await build.GenerateClients();
+        root.Finish();
+        Assert.That(messages, Has.Some.Contains("phase=portal.clients count=2"));
+        Assert.That(File.ReadAllText(Path.Combine(first, "AClient.ts")), Does.Contain("player-inventory"));
+        Assert.That(File.Exists(Path.Combine(first, "BClient.ts")), Is.True);
+        Assert.That(File.Exists(Path.Combine(first, "OtherClient.ts")), Is.False);
+        Assert.That(File.Exists(Path.Combine(second, "AClient.ts")), Is.True);
+        var types = File.ReadAllText(Path.Combine(first, "types", "index.ts"));
+        Assert.That(types, Does.Contain("AResult").And.Contain("BResult"));
+    }
+
+    [Test]
+    public async Task MissingSpecLeavesSharedIndexAloneAndMalformedSpecStillFails()
+    {
+        var a = Service("A");
+        var b = Service("B");
+        var path = Extension("Both", "A", "B");
+        WriteSpec(a.OpenApiPath, "A");
+        Directory.CreateDirectory(Path.Combine(path, "types"));
+        var index = Path.Combine(path, "types", "index.ts");
+        File.WriteAllText(index, "original");
+        var build = new DeploymentBuild(_manifest, new() { a, b });
+        await build.GenerateClients();
+        Assert.That(File.Exists(Path.Combine(path, "AClient.ts")), Is.True);
+        Assert.That(File.Exists(Path.Combine(path, "BClient.ts")), Is.False);
+        Assert.That(File.ReadAllText(index), Is.EqualTo("original"));
+        Assert.That((await BeamoServiceDefinition.ReloadFederationsData(b.OpenApiPath)).Federations, Is.Empty);
+        File.WriteAllText(b.OpenApiPath, """{"openapi":"3.0.1","paths":{}}""");
+        Assert.ThrowsAsync<OpenApiException>(() => build.GenerateClients());
+    }
+}

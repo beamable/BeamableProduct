@@ -25,7 +25,9 @@ local build as skipped.
   Compare `max_ms` and `slowest` to find long-running services.
 - MSBuild target offsets start at logger initialization for that build. `exec_tasks`
   counts MSBuild Exec tasks. Each task can launch other processes internally.
-- `openapi.run_and_build` covers host compilation and execution for a service.
+- `openapi.host_build` groups compatible projects. Marked C# project references can
+  also require Release specs before the Unix publish. `openapi.run_and_build` covers
+  a per-service fallback, including compilation and execution.
 - Compare repeated runs with the same project selection, runner and packages.
   Measure cold and warm builds separately and confirm the result with verbose logging off.
 
