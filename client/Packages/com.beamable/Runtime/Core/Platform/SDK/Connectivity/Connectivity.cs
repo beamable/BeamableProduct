@@ -106,8 +106,11 @@ namespace Beamable.Api.Connectivity
 
 	public delegate Promise ConnectionCallback();
 
-	public static class IConnectivityServiceExtensions
+	public static partial class IConnectivityServiceExtensions
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static bool _globalForceDisabled;
 		public static bool GlobalForceDisabled
 		{
