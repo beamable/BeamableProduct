@@ -344,9 +344,7 @@ public class LocalStackBuildStepTests
 
 		foreach (var (buildName, runName, binary) in new[]
 		{
-			("build: c# worker runtime", "c# worker director", "BeamableWorkerRuntime"),
-			("build: c# worker runtime", "c# worker consumer", "BeamableWorkerRuntime"),
-			("build: c# worker runtime", "c# worker federation", "BeamableWorkerRuntime"),
+			("build: c# worker runtime", "c# worker", "BeamableWorkerRuntime"),
 			("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 			("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
 		})
@@ -371,7 +369,7 @@ public class LocalStackBuildStepTests
 		// host started second silently failing to bind.
 		var ports = new[]
 		{
-			"c# gateway", "c# worker director", "c# worker consumer", "c# worker federation", "c# analytics loader",
+			"c# gateway", "c# worker", "c# analytics loader",
 			"c# bundle runtime"
 		}
 			.Select(n => Step(config, n))
@@ -381,28 +379,52 @@ public class LocalStackBuildStepTests
 
 		// The worker joins the actor cluster, so the docker step bringing up Mongo + ActiveMQ runs first.
 		Assert.That(IndexOf(config, "docker: api deps + caddy"),
-			Is.LessThan(IndexOf(config, "c# worker director")));
+			Is.LessThan(IndexOf(config, "c# worker")));
 		Assert.That(Step(config, "c# journey runtime"), Is.Null);
 	}
 
 	/// <summary>
-	/// The local stack runs the worker as every deployed environment does: one process per role, all from one
-	/// build, each with its role and the service name of its role in telemetry.
+	/// The local stack runs the worker as every deployed environment does: one process per entry of the worker's
+	/// service list, in its order, all from one build, each naming its entry and the entry's service in telemetry.
 	/// </summary>
 	[Test]
-	public void Emits_one_worker_process_per_role_from_one_build()
+	public void Emits_one_worker_process_per_service_list_entry_from_one_build()
 	{
-		var config = CreateWithRepos();
-
-		Assert.That(config.steps.Count(s => s.build && s.arguments.Contains("BeamableWorkerRuntime")), Is.EqualTo(1));
-		Assert.That(Step(config, "c# worker runtime"), Is.Null, "the worker runs only as its role steps");
-		foreach (var role in new[] { "director", "consumer", "federation" })
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-local-worker-api-" + Guid.NewGuid().ToString("N"));
+		try
 		{
-			var run = Step(config, $"c# worker {role}");
-			Assert.That(run.environment["Worker__Roles"], Is.EqualTo(role));
-			Assert.That(run.environment["DD_SERVICE"], Is.EqualTo($"worker-{role}"));
-			Assert.That(run.environment["Serilog__WriteTo__0__Args__resourceAttributes__service.name"], Is.EqualTo($"worker-{role}"));
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			File.WriteAllText(Path.Combine(worker, "services.json"),
+				"[{\"name\":\"worker\",\"modules\":[\"journey\"]},{\"name\":\"worker-federation\",\"modules\":[\"rail-delivery\"]}]");
+			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+
+			Assert.That(config.steps.Count(s => s.build && s.arguments.Contains("BeamableWorkerRuntime")), Is.EqualTo(1));
+			Assert.That(config.steps.Count(s => !s.build && (s.command?.Contains("BeamableWorkerRuntime") ?? false)), Is.EqualTo(2));
+			foreach (var (service, port) in new[] { ("worker", 5045), ("worker-federation", 5030) })
+			{
+				var run = Step(config, $"c# {service}");
+				Assert.That(run.port, Is.EqualTo(port));
+				Assert.That(run.environment["Worker__Service"], Is.EqualTo(service));
+				Assert.That(run.environment["DD_SERVICE"], Is.EqualTo(service));
+				Assert.That(run.environment["Serilog__WriteTo__0__Args__resourceAttributes__service.name"], Is.EqualTo(service));
+			}
 		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
+	/// <summary>A checkout whose worker has no service list runs it as one process, with no service named.</summary>
+	[Test]
+	public void Emits_one_worker_process_without_a_service_list()
+	{
+		var run = Step(CreateWithRepos(), "c# worker");
+
+		Assert.That(run.environment.ContainsKey("Worker__Service"), Is.False);
+		Assert.That(run.environment["DD_SERVICE"], Is.EqualTo("worker"));
 	}
 
 	/// <summary>
@@ -422,7 +444,7 @@ public class LocalStackBuildStepTests
 			}
 			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
 
-			Assert.That(Step(config, "c# worker director"), Is.Null);
+			Assert.That(Step(config, "c# worker"), Is.Null);
 			Assert.That(Step(config, "build: c# worker runtime"), Is.Null);
 			Assert.That(Step(config, "c# message rail runtime").port, Is.EqualTo(5030));
 			Assert.That(Step(config, "c# journey runtime").port, Is.EqualTo(5045));
@@ -434,7 +456,7 @@ public class LocalStackBuildStepTests
 			Directory.CreateDirectory(worker);
 			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
 			config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
-			Assert.That(Step(config, "c# worker director"), Is.Not.Null);
+			Assert.That(Step(config, "c# worker"), Is.Not.Null);
 			Assert.That(Step(config, "c# journey runtime"), Is.Null);
 		}
 		finally
@@ -447,9 +469,7 @@ public class LocalStackBuildStepTests
 	private static readonly (string build, string run, string project)[] DotnetHosts =
 	{
 		("build: c# gateway", "c# gateway", "BeamableGateway"),
-		("build: c# worker runtime", "c# worker director", "BeamableWorkerRuntime"),
-		("build: c# worker runtime", "c# worker consumer", "BeamableWorkerRuntime"),
-		("build: c# worker runtime", "c# worker federation", "BeamableWorkerRuntime"),
+		("build: c# worker runtime", "c# worker", "BeamableWorkerRuntime"),
 		("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
 		("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
 	};

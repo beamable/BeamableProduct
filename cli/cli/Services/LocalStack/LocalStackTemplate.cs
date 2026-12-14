@@ -89,12 +89,10 @@ public static class LocalStackTemplate
 		// OWN launchSettings.json already declares, so it is reserved for this process across BeamableAPI and
 		// cannot collide with the gateway (5000), the message rail (5030) or the journey runtime (5045).
 		public string analyticsLoaderUrl = "http://localhost:5020";
-		// The worker runtime, which runs the journey, message-rail and segmentation modules in one host on a
-		// BeamableAPI checkout that has it, as one process per role. Each role takes the port of one of the
-		// three runtimes the worker replaced, so the ports already known to be free stay the ones in use.
-		public string workerDirectorUrl = "http://localhost:5045";
-		public string workerConsumerUrl = "http://localhost:5030";
-		public string workerFederationUrl = "http://localhost:5055";
+		// The worker runtime, one process per entry of its service list, in the list's order. Each entry takes
+		// the port of one of the three runtimes the worker replaced, so the ports already known to be free stay
+		// the ones in use.
+		public string[] workerUrls = { "http://localhost:5045", "http://localhost:5030", "http://localhost:5055" };
 		// The segmentation runtime. NOT 5050, which is what its own launchSettings.json declares: the two
 		// BeamableScheduler function profiles (Loader, Dispatcher) already default to --port 5050, the same
 		// collision that sent the journey runtime to 5045. 5055 is unused across BeamableAPI and this CLI.
@@ -574,10 +572,28 @@ public static class LocalStackTemplate
 	private const string WorkerRuntimeProject = "BeamableWorkerRuntime";
 	public const string WorkerRuntimeStepName = "c# worker runtime";
 
-	/// <summary>The worker's run steps, one per role, as dev, staging and production run it.</summary>
-	public static readonly string[] WorkerRoles = { "director", "consumer", "federation" };
+	/// <summary>The worker's service list, next to its project: the processes the deploy runs, one per entry.</summary>
+	private const string WorkerServiceList = "services.json";
 
-	public static string WorkerRoleStepName(string role) => $"c# worker {role}";
+	/// <summary>
+	/// The worker's run steps, one per entry of its service list, named after the entry. A checkout without the
+	/// list runs the worker as one process with no service named, the host's own default.
+	/// </summary>
+	public static string[] WorkerServices(string apiDir)
+	{
+		var list = Path.Combine(apiDir, WorkerRuntimeProject, WorkerServiceList);
+		if (!File.Exists(list))
+		{
+			return new[] { "" };
+		}
+
+		return Newtonsoft.Json.Linq.JArray.Parse(File.ReadAllText(list))
+			.Select(entry => (string)entry["name"])
+			.ToArray();
+	}
+
+	public static string WorkerStepName(string service) =>
+		string.IsNullOrEmpty(service) ? "c# worker" : $"c# {service}";
 
 	/// <summary>Whether the BeamableAPI checkout holds a project. Checks the .csproj, not the folder: a removed
 	/// project leaves its bin/obj folders behind, and a placeholder path holds nothing.</summary>
@@ -675,27 +691,38 @@ public static class LocalStackTemplate
 		// lane or sends, and the segments that age gain members and never lose them — each of which looks like
 		// a broken feature rather than a missing process. A BeamableAPI checkout from before the worker has the
 		// three runtimes it replaced instead, so the manifest follows what the checkout holds.
-		// One build, and one process per role (Worker:Roles), the layout of every deployed environment, so a
-		// mistake in how the roles split the work shows here first. Each process names its service after its
-		// role in telemetry, as the deployed services do.
+		// One build, and one process per entry of the worker's service list (Worker:Service), the layout of
+		// every deployed environment, so a mistake in how the list splits the work shows here first. Each
+		// process names its service after its entry in telemetry, as the deployed services do.
 		// Cluster Members, own ASPNETCORE_URLS, ready on /health. Deliver to the rail microservices, grant
 		// offers and push "entered segment" notifications through the Scala gateway, and read cluster state
 		// and presence from the actors the C# gateway hosts locally.
 		if (HasProject(apiDir, WorkerRuntimeProject) || !HasProject(apiDir, "BeamableJourneyRuntime"))
 		{
 			AddDotnetBuild(config, apiDir, WorkerRuntimeStepName, WorkerRuntimeProject);
-			var urls = new[] { o.workerDirectorUrl, o.workerConsumerUrl, o.workerFederationUrl };
-			for (var i = 0; i < WorkerRoles.Length; i++)
+			var workerServices = WorkerServices(apiDir);
+			if (workerServices.Length > o.workerUrls.Length)
 			{
-				var service = $"worker-{WorkerRoles[i]}";
-				AddDotnetRun(config, apiDir, WorkerRoleStepName(WorkerRoles[i]), WorkerRuntimeProject, urls[i], urls[i],
-					new Dictionary<string, string>
-					{
-						["Worker__Roles"] = WorkerRoles[i],
-						["DD_SERVICE"] = service,
-						["Serilog__WriteTo__0__Args__resourceAttributes__service.name"] = service
-					},
-					ScalaGatewayStep, "scala: notification", LocalStackDependencies.GatewayStep);
+				throw new CliException(
+					$"The worker's service list has {workerServices.Length} entries and the local stack has ports for " +
+					$"{o.workerUrls.Length}: add a URL per entry to workerUrls.");
+			}
+
+			for (var i = 0; i < workerServices.Length; i++)
+			{
+				var service = string.IsNullOrEmpty(workerServices[i]) ? "worker" : workerServices[i];
+				var environment = new Dictionary<string, string>
+				{
+					["DD_SERVICE"] = service,
+					["Serilog__WriteTo__0__Args__resourceAttributes__service.name"] = service
+				};
+				if (!string.IsNullOrEmpty(workerServices[i]))
+				{
+					environment["Worker__Service"] = workerServices[i];
+				}
+
+				AddDotnetRun(config, apiDir, WorkerStepName(workerServices[i]), WorkerRuntimeProject, o.workerUrls[i],
+					o.workerUrls[i], environment, ScalaGatewayStep, "scala: notification", LocalStackDependencies.GatewayStep);
 			}
 		}
 		else

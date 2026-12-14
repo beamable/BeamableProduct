@@ -2085,11 +2085,8 @@ public class LocalStackToolchainTests
 		List<string> Builds(string name) => LocalStackControl.BuildsFor(steps.Single(s => s.name == name), steps, stacks.TagsOf).Select(s => s.name).ToList();
 
 		Assert.That(Builds("c# gateway"), Is.EqualTo(new[] { "build: c# gateway" }));
-		// The worker's role steps share one build, found by the binary they run.
-		foreach (var role in new[] { "c# worker director", "c# worker consumer", "c# worker federation" })
-		{
-			Assert.That(Builds(role), Is.EqualTo(new[] { "build: c# worker runtime" }));
-		}
+		// The worker's steps (one per entry of its service list) share one build, found by the binary they run.
+		Assert.That(Builds("c# worker"), Is.EqualTo(new[] { "build: c# worker runtime" }));
 		Assert.That(Builds("scala: auth"), Is.EqualTo(new[] { "build: scala" }));
 		Assert.That(Builds("portal frontend"), Is.EqualTo(new[] { "build: portal deps" }));
 		Assert.That(Builds("docker: api deps + caddy"), Is.Empty);
@@ -2590,7 +2587,7 @@ public class LocalStackToolchainTests
 			LocalStackDependencies.Missing(catalogue.Where(s => names.Contains(s.name)).ToList(), catalogue, stacks.TagsOf, true).Select(m => m.name).ToList();
 
 		Assert.That(Missing("c# gateway"), Is.SupersetOf(new[] { "scala: auth", "scala: account", "scala: gateway", "scala: content", "scala: notification", "scala: session", "scala: stats" }));
-		Assert.That(Missing("c# worker director"), Does.Contain("scala: gateway").And.Contain("scala: notification").And.Contain("c# gateway"));
+		Assert.That(Missing("c# worker"), Does.Contain("scala: gateway").And.Contain("scala: notification").And.Contain("c# gateway"));
 		Assert.That(Missing("c# analytics loader"), Does.Contain("c# gateway"));
 	}
 
