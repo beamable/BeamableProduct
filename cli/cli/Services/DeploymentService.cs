@@ -1791,16 +1791,17 @@ public partial class DeployUtil
 			var excludeFromBuild = bundleComponentIds.ToHashSet();
 			var needsServiceBuild = beamo.BeamoManifest.ServiceDefinitions.Any(d =>
 				d.IsLocal && d.Protocol == BeamoProtocolType.HttpMicroservice && d.IsZoneScoped == (args.Scope == DeployScope.Zone) && (includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) && !excludeFromBuild.Contains(d.BeamoId));
+			DockerStatusCommandOutput dockerStatus = null;
 			if (needsServiceBuild)
 			{
-				var dockerStatus = await PublishTiming.Measure("docker.check", () => DockerStatusCommand.CheckDocker(provider));
+				dockerStatus = await PublishTiming.Measure("docker.check", () => DockerStatusCommand.CheckDocker(provider));
 				if (!dockerStatus.isDaemonRunning)
 				{
 					throw CliExceptions.DOCKER_NOT_RUNNING;
 				}
 			}
 
-			localTask = CreateReleaseManifestFromLocal(args, provider, beamo.BeamoManifest, progressHandler, args.MaxParallelTask, useSequentialBuild: args.UseSequentialBuild, includeOnlyBeamoIds: includeOnlyBeamoIds, scope: args.Scope, excludeBeamoIds: excludeFromBuild);
+			localTask = CreateReleaseManifestFromLocal(args, provider, beamo.BeamoManifest, progressHandler, args.MaxParallelTask, useSequentialBuild: args.UseSequentialBuild, includeOnlyBeamoIds: includeOnlyBeamoIds, scope: args.Scope, excludeBeamoIds: excludeFromBuild, dockerStatus: dockerStatus);
 		}
 		progressHandler?.Invoke(MergingManifestProgressName, 0);
 		var beamoV2Manifest = await beamoV2ManifestTask;
@@ -2405,7 +2406,7 @@ public partial class DeployUtil
 					{
 						progressHandler?.Invoke(progressTaskName, progressRatio, serviceName: service.serviceName);
 					},
-					repositoryName: repositoryName);
+					repositoryName: repositoryName, dockerStatus: dockerStatus);
 				upload?.Finish();
 			}
 			finally
@@ -2624,7 +2625,7 @@ public partial class DeployUtil
 		return (localManifest, new List<BuildImageOutput>());
 	}
 	
-	public static async Task<(ManifestView, List<BuildImageOutput>)> CreateReleaseManifestFromLocal<TArg>(TArg slnArg, IDependencyProvider provider, BeamoLocalManifest localManifest, ProgressHandler progressHandler, int maxParallelTask, bool useSequentialBuild=false, HashSet<string> includeOnlyBeamoIds = null, DeployScope scope = DeployScope.Realm, HashSet<string> excludeBeamoIds = null)
+	public static async Task<(ManifestView, List<BuildImageOutput>)> CreateReleaseManifestFromLocal<TArg>(TArg slnArg, IDependencyProvider provider, BeamoLocalManifest localManifest, ProgressHandler progressHandler, int maxParallelTask, bool useSequentialBuild=false, HashSet<string> includeOnlyBeamoIds = null, DeployScope scope = DeployScope.Realm, HashSet<string> excludeBeamoIds = null, DockerStatusCommandOutput dockerStatus = null)
 		where TArg : CommandArgs, IHasSolutionFileArg
 	{
 		using var localBuild = PublishTiming.Start("local.build");
@@ -2678,6 +2679,7 @@ public partial class DeployUtil
 						progressHandler, 
 						index,
 						build,
+						dockerStatus,
 						existingSourceReport: existingBuildReport
 					);
 					
@@ -2762,6 +2764,7 @@ public partial class DeployUtil
 		ProgressHandler progressHandler, 
 		int serviceIndex,
 		DeploymentBuild build,
+		DockerStatusCommandOutput dockerStatus,
 		BuildImageSourceOutput existingSourceReport=default
 		)
 	{
@@ -2794,7 +2797,7 @@ public partial class DeployUtil
 					}, provider.GetService<AppLifecycle>().CancellationToken);
 				}
 				report = await ServicesBuildCommand.Build(provider, definition.BeamoId, forceCpu: true,
-					report: existingSourceReport, logMessage: OnLog,
+					report: existingSourceReport, logMessage: OnLog, dockerStatus: dockerStatus,
 					progressMessage: progress => progressHandler?.Invoke(progressName, progress.Ratio, serviceName: definition.BeamoId));
 				progressHandler?.Invoke(progressName, 1);
 				imageId = report.ShortImageId;

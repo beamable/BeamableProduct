@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using Beamable.Server;
 using cli.OtelCommands;
 using cli.Utils;
+using cli.DockerCommands;
 using microservice.Extensions;
 
 #pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
@@ -399,7 +400,8 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		bool forceCpu=false,
 		bool pull=false,
 		string[] tags=null,
-		BuildImageSourceOutput report=default)
+		BuildImageSourceOutput report=default,
+		DockerStatusCommandOutput dockerStatus = null)
 	{
 		// a fake number of "steps" that the tarball is allotted. 
 		const int tarBallSteps = 2; // TODO: there is no tarball step anymore, so the loading around it doesn't make sense
@@ -447,10 +449,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		
 		
 		var dockerPath = app.DockerPath;
-		if (!DockerPathOption.TryValidateDockerExec(dockerPath, out var dockerPathError))
-		{
-			throw new CliException(dockerPathError);
-		}
+		DockerStatusCommand.ValidateExecutable(dockerPath, dockerStatus);
 		
 		if (tags == null)
 		{
