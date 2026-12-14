@@ -16,6 +16,7 @@ export type BundleSummaryView = {
   name?: string; 
   notices?: BundleNoticeView[]; 
   ownerCid?: string; 
+  placementSearch?: boolean; 
   tags?: Record<string, bigint | string>; 
   visibility?: BundleVisibility; 
 };

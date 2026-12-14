@@ -39,7 +39,6 @@ namespace Beamable.Api.Analytics
 			var p = new Dictionary<string, object>
 			{
 				{ "outreachId", outreachId },
-				{ "funnelType", "ingame" },
 				{ "mailId", mailId.ToString() }
 			};
 			if (!string.IsNullOrEmpty(trackId)) p["trackId"] = trackId;

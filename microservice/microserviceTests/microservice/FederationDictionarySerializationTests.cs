@@ -65,11 +65,12 @@ public class FederationDictionarySerializationTests
 	public void RecipientReadsBackendWireFixture()
 	{
 		// BeamableShared.Tests/Federation/MessageRailWireShapeTest.Recipient_CarriesItsOwnData.
-		const string json = "{\"gamerTag\":5,\"outreachId\":\"o-5\",\"openTrackingUrl\":\"\",\"data\":{\"beam_offer_grants\":\"g1\"}}";
+		const string json = "{\"gamerTag\":5,\"outreachId\":\"o-5\",\"openTrackingUrl\":\"\",\"clickTrackingUrl\":\"\",\"data\":{\"beam_offer_grants\":\"g1\"}}";
 		var recipient = JsonConvert.DeserializeObject<MessageRailRecipient>(json, UnitySerializationSettings.Instance);
 		Assert.That(recipient.gamerTag, Is.EqualTo(5));
 		Assert.That(recipient.outreachId, Is.EqualTo("o-5"));
 		Assert.That(recipient.openTrackingUrl, Is.Empty);
+		Assert.That(recipient.clickTrackingUrl, Is.Empty);
 		Assert.That(recipient.data["beam_offer_grants"], Is.EqualTo("g1"));
 		Assert.That(JToken.DeepEquals(JToken.Parse(json),
 			JToken.Parse(JsonConvert.SerializeObject(recipient, UnitySerializationSettings.Instance))), Is.True);

@@ -7,6 +7,7 @@ import type { InstallationOverride } from './InstallationOverride';
 import type { InstallationSite } from './InstallationSite';
 import type { InstallationTarget } from './InstallationTarget';
 import type { InstallationChange } from './enums/InstallationChange';
+import type { UpdateTrigger } from './enums/UpdateTrigger';
 
 export type InstallationHistoryView = { 
   actor?: string; 
@@ -16,4 +17,5 @@ export type InstallationHistoryView = {
   override?: InstallationOverride; 
   results?: Record<string, InstallationSite>; 
   to?: InstallationTarget; 
+  trigger?: UpdateTrigger; 
 };

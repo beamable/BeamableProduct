@@ -5,11 +5,13 @@
 
 import type { InstallationTarget } from './InstallationTarget';
 import type { UpdateMove } from './UpdateMove';
+import type { SiteFailureKind } from './enums/SiteFailureKind';
 import type { UpdateTargetState } from './enums/UpdateTargetState';
 
 export type UpdateTarget = { 
   at?: Date; 
   cid?: string; 
+  failure?: SiteFailureKind; 
   from?: InstallationTarget; 
   group?: string[]; 
   installationId?: string; 
