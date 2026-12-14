@@ -77,7 +77,6 @@ describe('MailService', () => {
       params: {
         outreachId: 'outreach-1',
         trackId: 'journey:c1:1:send',
-        funnelType: 'ingame',
         mailId: '1',
       },
     });

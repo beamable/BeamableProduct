@@ -869,6 +869,14 @@ public static class LocalStackTemplate
 			// the interpreter. The manifest already holds absolute machine-specific paths, so being
 			// OS-specific here is not a new portability constraint — re-run `init` per machine.
 			var onWindows = OperatingSystem.IsWindows();
+			// mail and notification carry the in-game rail's bulk sends; at 512m mail died of GC overhead near
+			// 80k mails. A later -Xmx wins, so raise a smaller shared cap but never lower a larger one.
+			var jvmArgs = tool.name is "mail" or "notification" && MaxHeapBytes(o.scalaJvmArgs) < 2L << 30
+				? $"{o.scalaJvmArgs} -Xmx2g"
+				: o.scalaJvmArgs;
+			// The code default (4) queues every microservice call behind 4 connections; dev and staging set 16.
+			// A -D property, not an env var: dash (/bin/sh on Debian) drops env names that contain dots.
+			if (isGateway) jvmArgs = $"{jvmArgs} -DserviceClient.http.maxConnections=16";
 			var step = new LocalStackStep
 			{
 				name = $"scala: {tool.name}",
@@ -885,8 +893,8 @@ public static class LocalStackTemplate
 				shellKind = onWindows ? "powershell" : "sh",
 				mainClass = tool.mainClass,
 				arguments = onWindows
-					? ScalaLaunchPowerShell(tool.name, tool.mainClass, o.scalaJvmArgs)
-					: ScalaLaunchShell(tool.name, tool.mainClass, o.scalaJvmArgs),
+					? ScalaLaunchPowerShell(tool.name, tool.mainClass, jvmArgs)
+					: ScalaLaunchShell(tool.name, tool.mainClass, jvmArgs),
 				// BASIC/OBJECT service providers log "<type> Service Started: <name>" when they register.
 				// HTTP gateway apps (com.*.gateway.App) never do — they log "Serving traffic at ..." on bind.
 				readyWhenLogContains = isHttpApp ? "Serving traffic" : "Service Started",
@@ -1393,6 +1401,15 @@ public static class LocalStackTemplate
 			"& \"$jhome\\bin\\java.exe\" @jvmArgs -cp $cp $main",
 			"exit $LASTEXITCODE",
 		});
+	}
+
+	/// <summary>The heap the JVM would get from <paramref name="jvmArgs"/>: its last -Xmx in bytes, 0 when none.</summary>
+	private static long MaxHeapBytes(string jvmArgs)
+	{
+		var xmx = SplitJvmArgs(jvmArgs).LastOrDefault(a => a.StartsWith("-Xmx", StringComparison.Ordinal));
+		if (xmx == null || xmx.Length < 5) return 0;
+		var unit = char.ToLowerInvariant(xmx[^1]) switch { 't' => 1L << 40, 'g' => 1L << 30, 'm' => 1L << 20, 'k' => 1L << 10, _ => 1L };
+		return long.TryParse(unit == 1 ? xmx[4..] : xmx[4..^1], out var n) ? n * unit : 0;
 	}
 
 	/// <summary>Splits a JVM argument string into individual flags (for PowerShell array splatting).</summary>

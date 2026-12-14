@@ -6,4 +6,5 @@
 export type UnregisterUserWithMessageRailRequest = { 
   federationId: string; 
   playerId: string; 
+  registrationData?: Record<string, string> | null; 
 };
