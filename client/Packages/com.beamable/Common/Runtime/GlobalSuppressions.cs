@@ -153,3 +153,6 @@ using System.Diagnostics.CodeAnalysis;
 
 [assembly: SuppressMessage("Serialization", "UAC1015",
 	Justification = "Federation JSON requires this field; preserve its existing dictionary contract.", Scope = "member", Target = "~F:Beamable.Common.OfferGrantRef.serverProperties")]
+
+[assembly: SuppressMessage("Serialization", "UAC1015",
+	Justification = "Message Rail delivers arbitrary JSON objects through this dictionary.", Scope = "member", Target = "~F:Beamable.Common.MessageRailPayload.content")]
