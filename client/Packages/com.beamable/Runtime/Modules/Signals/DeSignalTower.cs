@@ -6,6 +6,10 @@ namespace Beamable.Signals
 {
 	public class DeSignalTower : MonoBehaviour
 	{
+#if UNITY_6000_7_OR_NEWER
+		// OnEnable and OnDisable manage membership, including when the scene stays loaded.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, List<DeSignalTower>> _all = new Dictionary<Type, List<DeSignalTower>>();
 		public bool Diagnostic;
 

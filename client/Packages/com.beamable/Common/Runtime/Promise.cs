@@ -84,6 +84,10 @@ namespace Beamable.Common
 		/// </summary>
 		public bool IsFailed => done && err != null;
 
+#if UNITY_6000_7_OR_NEWER
+		// Beam registers the default handler once in its static constructor.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static event PromiseEvent OnPotentialUncaughtError;
 
 		public static bool HasUncaughtErrorHandler => OnPotentialUncaughtError != null;

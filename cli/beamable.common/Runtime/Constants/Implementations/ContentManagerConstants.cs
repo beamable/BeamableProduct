@@ -20,7 +20,13 @@ namespace Beamable.Common
 
 				public const string DEFAULT_MANIFEST_ID = "global";
 
+#if UNITY_6000_7_OR_NEWER
+				[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 				public static Vector2 ConfirmationPopupSize = new Vector2(300, 120);
+#if UNITY_6000_7_OR_NEWER
+				[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 				public static Vector2 WindowSizeMinimum = new Vector2(400, 300);
 
 				// Display Text
@@ -30,6 +36,9 @@ namespace Beamable.Common
 
 				public const string CONTENT_TYPE_VIEW_HEADER_TEXT = "Content group/content";
 
+#if UNITY_6000_7_OR_NEWER
+				[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 				public static Vector2 CreateNewPopupWindowSize = new Vector2(160, 30);
 				public const string CREATE_NEW_POPUP_WINDOW_TITLE = "Create New";
 				public const string CREATE_NEW_POPUP_ADD_BUTTON_DISABLED_TEXT = "New Item";
