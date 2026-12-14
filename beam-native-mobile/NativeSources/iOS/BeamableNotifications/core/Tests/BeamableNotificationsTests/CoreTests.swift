@@ -207,10 +207,11 @@ final class CoreTests: XCTestCase {
         let p = core["p"]
         XCTAssertEqual(p?["journeyId"]?.stringValue, "camp-1")
         XCTAssertEqual(p?["nodeId"]?.stringValue, "node-1")
-        // The beam_* stage schemas type gamerTag as an integer and fix funnelType to the push enum.
+        // The beam_* stage schemas type gamerTag as an integer.
         XCTAssertEqual(p?["gamerTag"], .number(123))
         XCTAssertEqual(p?["cidPid"]?.stringValue, "CID.PID")
-        XCTAssertEqual(p?["funnelType"]?.stringValue, "notification")
+        // No funnelType: the stage is the event name, the same funnel for every rail.
+        XCTAssertNil(p?["funnelType"])
         // A push sent before the rail stamped federationId falls back to the push rail.
         XCTAssertEqual(p?["federationId"]?.stringValue, "push")
         // offerData is a single column: a stringified JSON array of offer objects.
@@ -248,7 +249,7 @@ final class CoreTests: XCTestCase {
         let legacy = FunnelEvent(funnelType: "Clicked", journeyId: "c", nodeId: "n", timestamp: 0)
         let core = BeamableAnalytics.makeCoreEvent(for: legacy)
         XCTAssertEqual(core["e"]?.stringValue, "beam_clicked")
-        XCTAssertEqual(core["p"]?["funnelType"]?.stringValue, "notification")
+        XCTAssertNil(core["p"]?["funnelType"])
     }
 
     func testMakeEventReturnsNilForUntrackedJourney() {

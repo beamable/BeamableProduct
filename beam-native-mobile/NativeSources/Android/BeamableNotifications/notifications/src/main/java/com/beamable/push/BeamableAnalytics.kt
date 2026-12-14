@@ -40,9 +40,6 @@ object BeamableAnalytics {
     /** CoreEvent constants. */
     private const val CORE_OP = "g.core"
 
-    /** The schema's `funnelType` for every push stage (the stage itself is the event name). */
-    private const val FUNNEL_TYPE = "notification"
-
     /** The push rail's federation namespace; the fallback for pushes sent before the rail stamped it. */
     private const val PUSH_FEDERATION_ID = "push"
 
@@ -451,7 +448,6 @@ object BeamableAnalytics {
         // column rule as offerData). Present on every stage when the push carried it.
         intent.journeyDataJson?.let { sorted["journeyData"] = it }
         intent.deeplink?.let { sorted["deeplink"] = it }
-        sorted["funnelType"] = FUNNEL_TYPE
 
         val params = JSONObject()
         for ((k, v) in sorted) params.put(k, v)

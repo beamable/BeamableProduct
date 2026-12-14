@@ -295,15 +295,35 @@ namespace Beamable.Editor.ContentService
 
 		public void SaveContent(ContentObject selectedContentObject)
 		{
+			SaveContentTracked(selectedContentObject);
+		}
+
+		/// <summary>
+		/// Same as <see cref="SaveContent(ContentObject)"/>, but returns a promise that completes once the
+		/// write finishes. Failures are recorded the same way and do not fault the returned promise.
+		/// Await it before reloading so the watcher never reads a file the CLI is still writing.
+		/// </summary>
+		public Promise SaveContentTracked(ContentObject selectedContentObject)
+		{
 			// Capture the key now: a failure must stay with the realm and namespace the edit was made in.
 			var contentId = selectedContentObject != null ? selectedContentObject.Id : null;
 			var writeKey = string.IsNullOrEmpty(contentId) ? null : GetContentWriteKey(contentId);
 			var edit = ++_lastEdit;
 			var loadIdentity = writeKey != null && _loadedContent.TryGetValue(writeKey, out var loaded) &&
 			                   loaded.Content == selectedContentObject ? loaded.LoadIdentity : null;
+			var done = new Promise();
 			SaveContentAsync(selectedContentObject)
-				.Then(_ => ClearSaveFailure(writeKey, edit))
-				.Error(error => RecordSaveFailure(contentId, writeKey, edit, loadIdentity, error));
+				.Then(_ =>
+				{
+					ClearSaveFailure(writeKey, edit);
+					done.CompleteSuccess();
+				})
+				.Error(error =>
+				{
+					RecordSaveFailure(contentId, writeKey, edit, loadIdentity, error);
+					done.CompleteSuccess();
+				});
+			return done;
 		}
 
 		/// <summary>

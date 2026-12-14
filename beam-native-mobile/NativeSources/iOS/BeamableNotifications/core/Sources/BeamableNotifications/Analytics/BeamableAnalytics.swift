@@ -22,13 +22,12 @@ public enum BeamableAnalytics {
 
     /// Build the params bag (`p`) for a single funnel event. Matches the cross-platform
     /// contract: journeyId, nodeId, gamerTag, accountId, cidPid, optional offerData,
-    /// deeplink, funnelType, federationId — the fields the beam_* stage schemas require.
+    /// deeplink, federationId — the fields the beam_* stage schemas require. The stage is the
+    /// event name; every rail has the same funnel.
     public static func makeParams(for event: FunnelEvent) -> [String: JSONValue] {
         var p: [String: JSONValue] = [
             "journeyId": .string(event.journeyId),
             "nodeId": .string(event.nodeId),
-            // The schema's enum for every push stage; the stage itself is the event name.
-            "funnelType": .string("notification"),
             // A push sent before the rail stamped federationId came from the push rail.
             "federationId": .string(event.federationId ?? "push")
         ]

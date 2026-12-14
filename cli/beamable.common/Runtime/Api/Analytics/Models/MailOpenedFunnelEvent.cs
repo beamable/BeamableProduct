@@ -45,7 +45,6 @@ namespace Beamable.Api.Analytics
 				{ "federationId", string.IsNullOrEmpty(federationId) ? "ingame" : federationId },
 				{ "gamerTag", gamerTag },
 				{ "cidPid", cidPid },
-				{ "funnelType", "ingame" },
 				{ "mailId", mailId.ToString() }
 			};
 		}

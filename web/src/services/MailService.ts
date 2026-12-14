@@ -234,7 +234,6 @@ export class MailService extends ApiService {
           federationId: attribution.federationId || 'ingame',
           gamerTag,
           cidPid: `${this.beam.cid}.${this.beam.pid}`,
-          funnelType: 'ingame',
           mailId: key,
         },
       });

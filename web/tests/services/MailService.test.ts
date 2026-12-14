@@ -85,7 +85,6 @@ describe('MailService', () => {
         trackId: 'journey:c1:1:send',
         federationId: 'ingame',
         cidPid: 'cid.pid',
-        funnelType: 'ingame',
         mailId: '1',
       },
     });

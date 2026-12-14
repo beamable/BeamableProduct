@@ -366,12 +366,12 @@ namespace Beamable.Notifications
             new NotificationIntentData { JourneyId = journeyId, NodeId = nodeId };
 
         // Builds the funnel CoreEvent and sends it through the player's analytics service.
-        // `stage` is the event name the platform watches; `funnelType` is the readable label for logs.
-        private static void TrackOfferFunnel(string stage, string funnelType, NotificationIntentData journey, Offer offer)
+        // `stage` is the event name the platform watches; `label` only names it in log messages.
+        private static void TrackOfferFunnel(string stage, string label, NotificationIntentData journey, Offer offer)
         {
             if (journey == null || !journey.IsTrackedJourney)
             {
-                Debug.LogWarning("[BeamableNotifications] TrackOffer" + funnelType +
+                Debug.LogWarning("[BeamableNotifications] TrackOffer" + label +
                                  " ignored: intent data is not a tracked journey (journeyId + nodeId required).");
                 return;
             }
@@ -398,7 +398,6 @@ namespace Beamable.Notifications
             if (!string.IsNullOrEmpty(trackId)) p["trackId"] = trackId;
             // A push sent before the rail stamped federationId came from the push rail.
             p["federationId"] = journey.FederationId ?? "push";
-            p["funnelType"] = "notification"; // the schema's enum value for push
 
             try
             {
@@ -406,7 +405,7 @@ namespace Beamable.Notifications
                 if (analytics == null)
                 {
                     Debug.LogWarning("[BeamableNotifications] No IBeamAnalyticsService on the Beamable context; " +
-                                     "offer " + funnelType + " event was not sent.");
+                                     "offer " + label + " event was not sent.");
                     return;
                 }
                 var coreEvent = new CoreEvent(OfferCategory, stage, p);
@@ -414,7 +413,7 @@ namespace Beamable.Notifications
             }
             catch (Exception e)
             {
-                Debug.LogWarning("[BeamableNotifications] Failed to send offer " + funnelType +
+                Debug.LogWarning("[BeamableNotifications] Failed to send offer " + label +
                                  " analytics event: " + e.Message);
             }
         }

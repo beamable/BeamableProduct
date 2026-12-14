@@ -47,12 +47,13 @@ class BeamableAnalyticsTest {
         val p = event.getJSONObject("p")
         assertEquals("camp-1", p.getString("journeyId"))
         assertEquals("node-7", p.getString("nodeId"))
-        // The beam_* stage schemas type gamerTag as an integer and fix funnelType to the push enum.
+        // The beam_* stage schemas type gamerTag as an integer.
         assertEquals(12345L, p.get("gamerTag"))
         assertEquals("acc-9", p.getString("accountId"))
         assertEquals("CID.PID", p.getString("cidPid"))
         assertEquals("game://x", p.getString("deeplink"))
-        assertEquals("notification", p.getString("funnelType"))
+        // No funnelType: the stage is the event name, the same funnel for every rail.
+        assertFalse(p.has("funnelType"))
         // A push sent before the rail stamped federationId falls back to the push rail.
         assertEquals("push", p.getString("federationId"))
         // No offers/journeyData on the intent → both omitted.
@@ -163,7 +164,7 @@ class BeamableAnalyticsTest {
         assertEquals(keys.sorted(), keys)
         // Sanity: the expected sorted set is present.
         assertEquals(
-            listOf("accountId", "cidPid", "deeplink", "federationId", "funnelType", "gamerTag", "journeyData", "journeyId", "nodeId", "offerData"),
+            listOf("accountId", "cidPid", "deeplink", "federationId", "gamerTag", "journeyData", "journeyId", "nodeId", "offerData"),
             keys,
         )
     }

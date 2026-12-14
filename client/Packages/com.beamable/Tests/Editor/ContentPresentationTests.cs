@@ -1763,6 +1763,33 @@ namespace Beamable.Editor.Tests
             var stateType = typeof(global::Beamable.Editor.ContentService.CliContentService).GetProperty("AutoSyncState").PropertyType;
             Assert.That(method.Invoke(null, new object[] { Enum.Parse(stateType, state), compact }), Is.EqualTo(expected));
         }
+
+        // A publish briefly reports its own items as unacknowledged (Unknown/Incoming) until the CLI confirms them.
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void Publish_panel_stays_open_while_a_publish_is_running(bool hasChangedContents, bool hasIssues)
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(true, hasChangedContents, hasIssues, out var notification), Is.False);
+            Assert.That(notification, Is.Null);
+        }
+
+        [TestCase(true, true, ContentWindow.PUBLISH_PAUSED_NOTIFICATION)]
+        [TestCase(false, true, ContentWindow.PUBLISH_PAUSED_NOTIFICATION)]
+        [TestCase(false, false, ContentWindow.PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION)]
+        public void Publish_panel_closes_with_the_blocking_reason_when_idle(bool hasChangedContents, bool hasIssues, string expected)
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(false, hasChangedContents, hasIssues, out var notification), Is.True);
+            Assert.That(notification, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Publish_panel_stays_open_with_publishable_changes_and_no_issues()
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(false, true, false, out var notification), Is.False);
+            Assert.That(notification, Is.Null);
+        }
     }
 
     // Uses real content validators and native Unity objects; run inside Unity.
@@ -2056,7 +2083,7 @@ namespace Beamable.Editor.Tests
             try
             {
                 Event.current = new Event { type = EventType.Layout };
-                typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, owner.GetInstanceID(), 1 });
+                EditorGuiTestUtility.BeginGui(owner);
                 var summaryType = typeof(ContentWindow).GetNestedType("PublishIssueSummary", BindingFlags.NonPublic);
                 var summary = Activator.CreateInstance(summaryType, new object[] { 6, 3, 1, 1, 1, 1, 1 });
                 var popupType = typeof(ContentWindow).GetNestedType("PublishIssuesPopup", BindingFlags.NonPublic);
@@ -2130,7 +2157,7 @@ namespace Beamable.Editor.Tests
                     try
                     {
                         Event.current = input;
-                        typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, window.GetInstanceID(), 1 });
+                        EditorGuiTestUtility.BeginGui(window);
                         // The normal Editor event loop resets layout cursors between events.
                         var layoutCache = typeof(GUILayoutUtility).GetField("current", StaticFields).GetValue(null);
                         layoutCache.GetType().GetMethod("ResetCursor").Invoke(layoutCache, null);
@@ -2257,7 +2284,7 @@ namespace Beamable.Editor.Tests
                     });
                     queue.Refresh(entries, entries[0].FullId);
                     Set("_queue", queue);
-                    Set("_successMessage", new string('w', 500) + " resolved · Realm version used");
+                    Set("_successMessage", new string('w', 500) + " resolved Â· Realm version used");
                     typeof(ContentReconciliationWindow).GetMethod("CacheQueueLabels", InstanceFields).Invoke(window, null);
                 }
 
@@ -2269,7 +2296,7 @@ namespace Beamable.Editor.Tests
                     try
                     {
                         Event.current = new Event { type = eventType };
-                        typeof(GUIUtility).GetMethod("BeginGUI", StaticFields).Invoke(null, new object[] { 1, window.GetInstanceID(), 1 });
+                        EditorGuiTestUtility.BeginGui(window);
                         typeof(ContentReconciliationWindow).GetMethod("OnGUI", InstanceFields).Invoke(window, null);
                         if (eventType == EventType.Layout)
                             typeof(GUILayoutUtility).GetMethod("LayoutFromContainer", StaticFields).Invoke(null, new object[] { (float)width, (float)height });

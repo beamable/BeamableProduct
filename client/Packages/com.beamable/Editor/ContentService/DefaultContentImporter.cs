@@ -79,7 +79,9 @@ namespace Beamable.Editor.ContentService
 
 			// Seed the content locally. The default content's serialized icon references already
 			//    point at the pinned GUIDs, so no per-asset remap is needed.
-			SeedDefaultContent(contentService);
+			// Wait for every write to land: reloading earlier lets the watcher read a half-written
+			//    (empty) file and fail with a ContentDeserializationException.
+			await SeedDefaultContent(contentService);
 
 			// Refresh the Content Manager view. The seeded content is left local for the user to
 			//    review and publish on their own terms.
@@ -203,8 +205,9 @@ namespace Beamable.Editor.ContentService
 		/// <summary>
 		/// Loads the default content objects shipped in the package and saves them as local content.
 		/// </summary>
-		private static void SeedDefaultContent(CliContentService contentService)
+		private static async Promise SeedDefaultContent(CliContentService contentService)
 		{
+			var saves = new List<Promise>();
 			string[] guids = BeamableAssetDatabase.FindAssets<ContentObject>(new[] { Constants.Directories.DEFAULT_DATA_DIR });
 			foreach (string guid in guids)
 			{
@@ -215,8 +218,11 @@ namespace Beamable.Editor.ContentService
 
 				string fileName = Path.GetFileNameWithoutExtension(path);
 				obj.SetContentName(fileName);
-				contentService.SaveContent(obj);
+				saves.Add(contentService.SaveContentTracked(obj));
 			}
+
+			foreach (var save in saves)
+				await save;
 		}
 
 		/// <summary>
