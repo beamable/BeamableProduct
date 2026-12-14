@@ -11,8 +11,17 @@ namespace Beamable.Assets.Editor
 {
 	public class CheckMissingReferencesWindow : EditorWindow
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static string findString;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static string replaceString;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static int missingCount = -1;
 
 		[MenuItem(

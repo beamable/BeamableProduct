@@ -13,6 +13,9 @@ using Debug = UnityEngine.Debug;
 
 namespace Beamable.Editor.Dotnet
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static partial class DotnetUtil
 	{
 		private static readonly PackageVersion DOTNET_8_VERSION = "8.0.302";

@@ -9,6 +9,9 @@ namespace Beamable.Editor
 {
 	public static class BeamableLinker
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static string[] THIRD_PARTY_ASSEMBLIES = new[]
 		{
 			"PubNub",

@@ -22,6 +22,9 @@ namespace Beamable.Editor.BeamCli.UI
 		OTEL
 	}
 	
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class BeamCliWindow : BeamEditorWindow<BeamCliWindow>
 	{
 		private BeamWebCliCommandHistory _history;
