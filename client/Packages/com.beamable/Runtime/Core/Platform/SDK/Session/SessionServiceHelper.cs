@@ -13,6 +13,9 @@ namespace Beamable.Api.Sessions
 		public static string GetISO639CountryCodeFromSystemLanguage() =>
 			GetISO639CountryCodeFromSystemLanguage(Application.systemLanguage);
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<string, SystemLanguage> _codeToLang = new Dictionary<string, SystemLanguage>();
 
 		static SessionServiceHelper()

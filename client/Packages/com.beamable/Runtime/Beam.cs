@@ -72,6 +72,10 @@ namespace Beamable
 	/// and provides a few helper methods for Unity wide operations.
 	/// </summary>
 	[Preserve]
+#if UNITY_6000_7_OR_NEWER
+	// The static constructor builds the service scopes. RestartBeamable owns their teardown.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class Beam
 	{
 		/// <summary>

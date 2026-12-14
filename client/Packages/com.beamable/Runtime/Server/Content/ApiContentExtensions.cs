@@ -7,6 +7,9 @@ namespace Beamable.Server
 {
 	public static class ApiContentExtensions
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly ApiVariableBag EMPTY_VARIABLES = new ApiVariableBag();
 
 		/// <summary>

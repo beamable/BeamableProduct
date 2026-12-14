@@ -316,7 +316,13 @@ namespace Beamable.Content
 		private IConnectivityService _connectivityService;
 		private readonly ContentCache _contentCache;
 		private readonly OfflineCache _offlineCache;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static bool _testScopeEnabled;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static ContentTypeReflectionCache reflectionCache;
 
 		/// <summary>
@@ -361,6 +367,9 @@ namespace Beamable.Content
 
 		public class ContentServiceTestScope : IDisposable
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			internal static readonly ContentServiceTestScope Instance = new ContentServiceTestScope();
 
 			private ContentServiceTestScope()

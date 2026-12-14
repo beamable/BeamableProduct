@@ -13,6 +13,9 @@ namespace Beamable.Modules.Content
 #if UNITY_EDITOR
 		public List<ContentTexturePair> TextureConfigurations;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Dictionary<string, Texture> OriginalTypeIcons = new()
 		{
 			["announcements"] = GetTextureFromBeamAssets("IconBeam_Announcements.png"),

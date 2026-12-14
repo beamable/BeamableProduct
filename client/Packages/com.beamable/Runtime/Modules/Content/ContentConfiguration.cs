@@ -51,7 +51,13 @@ namespace Beamable.Content
 #if UNITY_EDITOR
 		[NonSerialized] private bool _isProjectAsset;
 		// One Editor per project and the setter is the only writer, so the value can be cached.
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static string _localContentPreferenceKey;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static bool? _localContentPreference;
 #endif
 		public bool EnableLocalContentInEditor
