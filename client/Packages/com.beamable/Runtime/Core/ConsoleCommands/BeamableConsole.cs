@@ -20,12 +20,15 @@ namespace Beamable.ConsoleCommands
 	public delegate void OnCommandRegistered(BeamableConsoleCommandAttribute command, ConsoleCommandCallback callback);
 
 	[BeamContextSystem]
-	public class BeamableConsole
+	public partial class BeamableConsole
 	{
 		public event OnConsoleLog OnLog;
 		public event OnConsoleExecute OnExecute;
 		public event OnCommandRegistered OnCommandRegistered;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static BeamableConsole commandInstance;
 		private bool asyncCommandInProcess = false;
 		public string scriptCommandReturn = String.Empty;
@@ -40,8 +43,16 @@ namespace Beamable.ConsoleCommands
 		[Obsolete("This field will be deleted.")]
 		public static bool AsyncCommandInProcess
 		{
-			get => commandInstance.asyncCommandInProcess;
-			set => commandInstance.asyncCommandInProcess = value;
+			// With no console, no command is running and writes do not carry over to a new console.
+			get => commandInstance?.asyncCommandInProcess ?? false;
+			set
+			{
+				var console = commandInstance;
+				if (console != null)
+				{
+					console.asyncCommandInProcess = value;
+				}
+			}
 		}
 
 		[RegisterBeamableDependencies]
