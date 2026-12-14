@@ -1235,6 +1235,9 @@ public class App
 
 			// The handler belongs to this invocation, including failures during context setup.
 			// Server invocations dispose their lifecycle after this middleware returns.
+			// Counted per handler, not read off the lifecycle: one already cancelled some other way (a server client
+			// stopping the invocation) hasn't had its first Ctrl+C yet.
+			var ctrlCPresses = 0;
 			using var consoleCancellation = new ConsoleCancellationRegistration((sender, eventArgs) =>
 				{
 					
@@ -1244,7 +1247,7 @@ public class App
 					
 					// give the CLI stuff a chance to shutdown gracefully
 					var lifecycle = provider.GetService<AppLifecycle>();
-					var again = lifecycle.IsCancelled;
+					var again = Interlocked.Increment(ref ctrlCPresses) > 1;
 					lifecycle.Cancel();
 
 					// and schedule a hard exit in some short amount of time later
