@@ -3,6 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
+import type { BundleSummaryView } from './BundleSummaryView';
 import type { LibraryInstallation } from './LibraryInstallation';
 
 export type LibraryEntry = { 
@@ -11,4 +12,5 @@ export type LibraryEntry = {
   bundle?: string; 
   installations?: LibraryInstallation[]; 
   owned?: boolean; 
+  summary?: BundleSummaryView; 
 };

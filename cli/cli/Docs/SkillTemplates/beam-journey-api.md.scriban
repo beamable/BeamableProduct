@@ -38,11 +38,11 @@ BeamableAPI repo:
 | List filters | `BeamableShared/Services/Journeys/Model/JourneyListQuery.cs` |
 | Lifecycle state machine | `BeamableShared/Services/Journeys/Runtime/JourneyLifecycleMachine.cs` |
 | Graph walk / node behaviour | `BeamableShared/Services/Journeys/Engine/` |
-| Send queueing (lease, pace) | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneySendDirectorHost.cs` |
-| Send dispatch to rails | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneySendDispatcher.cs` |
+| Send queueing (lease, pace) | `BeamableShared/Services/Journeys/Runtime/Send/JourneySendDirectorHost.cs` |
+| Send dispatch to rails | `BeamableShared/Services/Journeys/Runtime/Send/JourneySendDispatcher.cs` |
 | Offer grants of a send (origin, confirm, abandon) | `BeamableShared/Services/Journeys/Runtime/JourneyOfferStep.cs` |
 | Closing a version's offers | `BeamableShared/Services/Journeys/Runtime/JourneyDrainMonitor.cs` |
-| Rail backpressure, send throttle | `BeamableShared/Services/Journeys/Runtime/Nodes/Send/JourneyRailBreaker.cs` |
+| Rail backpressure, send throttle | `BeamableShared/Services/Journeys/Runtime/Send/JourneyRailBreaker.cs` |
 | Funnel model | `BeamableShared/Services/Journeys/Model/Funnel.cs` |
 | Funnel write buffer / storage | `BeamableShared/Services/Journeys/Storage/BufferedJourneyFunnelStorage.cs`, `MongoJourneyFunnelStorage.cs` |
 | Tunables (every `Journeys:*` section) | `BeamableShared/Services/Journeys/Runtime/JourneyRuntimeOptions.cs` |
@@ -156,6 +156,8 @@ Draft ──submit──▶ Proposed ──schedule──▶ Scheduled ──(sy
 | `beam_queued` | journey handed the send to the rail |
 | `beam_sent` | rail acked |
 | `beam_delivered` · `beam_opened` · `beam_clicked` | engagement |
+| `beam_offers_granted` | an Offer node's offers were granted and shown |
+| `beam_offers_not_granted` | the node's offers were not granted as its delivery policy requires |
 | `beam_converted` | player met an objective |
 | `beam_goal_{label}` | player **fired** one of the goal's leaves |
 | `beam_met_{label}` | player **met** the objective |
@@ -173,13 +175,17 @@ JourneyGraphDto { journeyId, version, config, nodes[], edges[], audit? }
 config: { name, description?, options[], acceptedRealms[], tags[], startAt?, endAt?, maxDrainDurationMs? }
         options ∈ "AllowSimultaneousLanes" | "AllowCidLevelSegments"
 node:   { id, lane?, body, outcomes[{ key, timing: "Immediate"|"Delayed" }], incomingDecorators[], outgoingDecorators[] }
-body:   { kind: "Entry"|"Segment"|"Schedule"|"Send"|"AnalyticsGate", entry?|segment?|schedule?|send?|analyticsGate?, customProperties? }
+body:   { kind: "Entry"|"Segment"|"Schedule"|"Message"|"Offer"|"Send"|"AnalyticsGate",
+          entry?|segment?|schedule?|message?|offer?|send?|analyticsGate?, customProperties? }
   entry       { trigger: { kind: "AutoSegment"|"Event"|"Inaction", segment?, event?, windowMs? },
                 requalify: { kind: "Never"|"Immediately"|"After", cooldownMs? } }
   segment     { segment, evaluationWindowMs? }
   schedule    { kind: "DelayFor"|"SendNow"|"AtDateTime", delayMs?, when? }
+  message     { railFederationId, targetPid, message, goals[], maxWaitMs, deliveryMaxWaitMs? }
+  offer       { targetPid, journeyOffers[], journeyOfferGroups?[], offerDelivery?, offerMaxGrantWaitMs?,
+                goals[], maxWaitMs }
   send        { railFederationId, targetPid, message, goals[], maxWaitMs, deliveryMaxWaitMs?,
-                journeyOffers?[], journeyOfferGroups?[] }
+                journeyOffers[], journeyOfferGroups?[], offerDelivery?, offerMaxGrantWaitMs? }
     offer     { entryId, offerId, federationId, label?, invalidatesEntryIds?[], condition?, extraData?, durationMs? }
       condition { payload (segmentation rule, flat REST encoding), lockedMessage? }
     group     { id, memberEntryIds[], mode: "All"|"Exclusive", label? }
@@ -187,11 +193,15 @@ body:   { kind: "Entry"|"Segment"|"Schedule"|"Send"|"AnalyticsGate", entry?|segm
 edge:   { id, from, outcome, to, decorators[] }
 ```
 
+- Three kinds reach a player: `Message` (a message on a rail), `Offer` (offers with no message) and `Send` (a message with at least one offer). A `Send` or `Offer` with no offers fails with `OutreachOffersRequired`; a message alone is a `Message` node.
+- `Message` and `Send` outcomes: `Sent`/`Delivered`/`Opened`/`Clicked` (the deepest stage reached when the window closes), `NotSent`, `Skipped`, `beam_met_{label}`, `NoGoal`; a `Send` also `OffersNotGranted`. `Offer` outcomes: `Granted` (routed when the window closes with no goal met), `OffersNotGranted`, `Skipped`, `beam_met_{label}`, `NoGoal`. Only declared outcomes route. A met goal whose outcome has no edge only counts: when the window closes the player leaves by the deepest declared stage (`Clicked` > `Opened` > `Delivered` > `Sent`, or `Granted`), else off the lane, never by `NoGoal`, which is only for players who met no goal.
+- An `Offer` node's offers are visible as soon as they are granted, and its conversion window starts then.
+- A goal may watch `beam_offer_redeemed`, the only `beam_*` event a journey can watch. Its `originId` is the journey id and its `originNode` the node that granted the offer, so a goal bounded by both (`IsOneOf`) is met only by a claim of that node's offers: the Portal's Claimed goal.
 - Every recipient of a send is granted every offer of the node through Beamable's offer registry, on the provider federation named by `federationId`. A grant becomes visible only once the message carrying it is staged; a send that gives up, or a version that ended while it was granting, fails its grants instead. A `condition` is a gate, not a filter: the offer reports itself unavailable until the player qualifies.
 - `durationMs`: how long each grant lasts, counted from when the send was due; null = `Journeys:Send:DefaultOfferDurationMs` (30 days). `extraData` goes to the provider as the grant's metadata, together with the journey's attribution keys (`beam_journey`, `beam_journey_version`, `beam_node`, `beam_outreach`), which overwrite an authored key of the same name.
 - A group's `mode`: `All` = members stack, `Exclusive` = members are alternatives, and redeeming one forfeits every other member. An offer's `invalidatesEntryIds` are the entries it forfeits when it is redeemed, in a group or not ("the premium forfeits the starter, the starter forfeits nothing"); a member of an `All` group may not forfeit another member. Unlike an `Exclusive` group, nothing arbitrates them: two redeems at the same time can both deliver.
 - When a version ends (it reaches Inactive), its grants still open in every realm expire.
-- Limits per graph: 500 nodes, 2000 edges; per send node: 32 goals, 48 offers, 48 offer groups.
+- Limits per graph: 500 nodes, 2000 edges; per Message, Offer or Send node: 32 goals, 48 offers, 48 offer groups.
 
 - `kind` must match the populated branch, else `400 InvalidJourneyGraph`.
 - `maxWaitMs` = conversion window from the rail's Sent ack; `deliveryMaxWaitMs` = delivery ceiling (default 15 min). Both > 0. Goal `timerMs` ≤ `maxWaitMs` (null inherits).
@@ -208,7 +218,7 @@ edge:   { id, from, outcome, to, decorators[] }
 - Goals: `GoalPredicateEmpty`, `GoalAbsenceWindowInvalid`, `GoalTimerExceedsMaxWait`, `GoalPropertyBoundInvalid`, `DuplicateGoalLabel`, `InvalidGoalLabel`, `ReservedEventName`
 - Windows: `SendDeliveryWindowInvalid`, `SendConversionWindowInvalid`
 - Analytics gate: `AnalyticsGateInvalid` (an absence leaf, a leaf window, or a non-positive `maxWaitMs`)
-- Offers: `OfferEntryIdDuplicate`, `OfferReferenceIncomplete`, `OfferGroupMemberUnknown`, `OfferGroupTooSmall`, `OfferGroupModeConflictsWithInvalidation`, `OfferInMultipleGroups`, `OfferSelfInvalidation`, `OfferForfeitsAcrossFederations`, `OfferConditionRuleInvalid`, `OfferDurationInvalid`
+- Offers: `OutreachOffersRequired`, `OfferEntryIdDuplicate`, `OfferReferenceIncomplete`, `OfferGroupMemberUnknown`, `OfferGroupTooSmall`, `OfferGroupModeConflictsWithInvalidation`, `OfferInMultipleGroups`, `OfferSelfInvalidation`, `OfferForfeitsAcrossFederations`, `OfferConditionRuleInvalid`, `OfferDurationInvalid`
 - Size: `GraphTooLarge`, `SendNodeTooLarge`, `PropertyTooLarge`
 - Submit only: `RailNotConfigured` (names every missing key), `OfferFederationNotRegistered`
 - HTTP: `400 InvalidJourneyGraph`, `400 InvalidJourneyPageLimit`/`InvalidJourneyPageSkip`, 401, 403, 404, 409

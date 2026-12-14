@@ -10,6 +10,7 @@
  */
 export interface NotificationEventMap {
   'segments.transition': SegmentMembershipChanged;
+  'offers.refresh': OffersChanged;
 }
 
 /**
@@ -22,6 +23,7 @@ export interface NotificationEventMap {
  */
 export const NOTIFICATION_CONTEXTS: (keyof NotificationEventMap)[] = [
   'segments.transition',
+  'offers.refresh',
 ];
 
 /**
@@ -64,3 +66,25 @@ export interface SegmentMembershipChanged {
   /** When the change happened, as an ISO-8601 UTC timestamp. */
   timestamp: string;
 }
+
+/**
+ * The player's offers changed: new ones were granted and can be shown now.
+ *
+ * A signal to re-read, not a source of truth. It carries no field: list the player's offers to see
+ * what changed. Like every notification it is best-effort and sent only to players who appear
+ * connected, so a game must also read its offers when it opens the store.
+ *
+ * @remarks
+ * Hand-written for the same reason as {@link SegmentMembershipChanged}: it exists only on the socket.
+ * Sent by the offer registry in `BeamableAPI` (`OfferNotifier` in
+ * `BeamableShared/Services/Offer/OfferEvents.cs`) after every grant is confirmed, whatever made it:
+ * a journey or the grant endpoint. Fields may be added later.
+ *
+ * @example
+ * ```ts
+ * beam.on('offers.refresh', async () => {
+ *   const page = await beam.offers.getOffers();
+ * });
+ * ```
+ */
+export type OffersChanged = Record<string, never>;
