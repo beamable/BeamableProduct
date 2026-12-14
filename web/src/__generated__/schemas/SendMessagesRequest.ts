@@ -10,7 +10,7 @@ export type SendMessagesRequest = {
   federationId: string; 
   recipients: SendMessageRecipient[]; 
   analyticsTrackRef?: string | null; 
-  delaySeconds?: bigint | string; 
+  clickUrl?: string | null; 
   deliveryLimitTimeSeconds?: bigint | string; 
   extraDataFed?: any | null; 
 };
