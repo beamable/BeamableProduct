@@ -1081,6 +1081,10 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 		
+#if UNITY_6000_7_OR_NEWER
+		// These cached attribute types are independent of the Play Mode session.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static class ObjectMapper
 		{
 			private static readonly Type SerializeFieldType = typeof(SerializeField);
