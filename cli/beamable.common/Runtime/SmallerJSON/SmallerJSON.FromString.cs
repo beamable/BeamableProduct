@@ -113,10 +113,6 @@ namespace Beamable.Serialization.SmallerJSON
 		readonly int _length;
 		int _pos;
 
-#if UNITY_6000_7_OR_NEWER
-		// ReturnStringCache clears every entry before pooling the array across parses.
-		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-#endif
 		private static ThreadLocal<StringCacheEntry[]> safePooledStringCache = new ThreadLocal<StringCacheEntry[]>();
 
 		private static StringCacheEntry[] PooledCacheString
