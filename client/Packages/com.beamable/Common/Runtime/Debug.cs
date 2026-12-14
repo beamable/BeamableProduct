@@ -16,12 +16,18 @@ namespace Beamable.Common
 	public abstract class BeamableLogProvider
 	{
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 #if UNITY_EDITOR || UNITY_ENGINE
       private static readonly BeamableLogProvider DefaultProvider = new BeamableLogUnityProvider();
 #else
 		private static readonly BeamableLogProvider DefaultProvider = new SilentLogProvider();
 #endif // UNITY_EDITOR || UNITY_ENGINE
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static BeamableLogProvider Provider { get; set; } = DefaultProvider;
 
 		public abstract void Info(string message);
