@@ -70,7 +70,13 @@ namespace Beamable.Editor.Tests.Common
 
 	class BaseClass
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static long InvokeTunaCount = 0;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static long InvokeFishCount = 0;
 		public void Tuna()
 		{
