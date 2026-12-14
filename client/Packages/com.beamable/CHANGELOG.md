@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
+- The Content window no longer reports "Publishing paused" after a publish succeeds.
 
 ## [6.3.1]
 

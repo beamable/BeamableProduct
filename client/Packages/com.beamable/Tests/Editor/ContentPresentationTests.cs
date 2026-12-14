@@ -1763,6 +1763,33 @@ namespace Beamable.Editor.Tests
             var stateType = typeof(global::Beamable.Editor.ContentService.CliContentService).GetProperty("AutoSyncState").PropertyType;
             Assert.That(method.Invoke(null, new object[] { Enum.Parse(stateType, state), compact }), Is.EqualTo(expected));
         }
+
+        // A publish briefly reports its own items as unacknowledged (Unknown/Incoming) until the CLI confirms them.
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void Publish_panel_stays_open_while_a_publish_is_running(bool hasChangedContents, bool hasIssues)
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(true, hasChangedContents, hasIssues, out var notification), Is.False);
+            Assert.That(notification, Is.Null);
+        }
+
+        [TestCase(true, true, ContentWindow.PUBLISH_PAUSED_NOTIFICATION)]
+        [TestCase(false, true, ContentWindow.PUBLISH_PAUSED_NOTIFICATION)]
+        [TestCase(false, false, ContentWindow.PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION)]
+        public void Publish_panel_closes_with_the_blocking_reason_when_idle(bool hasChangedContents, bool hasIssues, string expected)
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(false, hasChangedContents, hasIssues, out var notification), Is.True);
+            Assert.That(notification, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Publish_panel_stays_open_with_publishable_changes_and_no_issues()
+        {
+            Assert.That(ContentWindow.TryGetPublishPanelExit(false, true, false, out var notification), Is.False);
+            Assert.That(notification, Is.Null);
+        }
     }
 
     // Uses real content validators and native Unity objects; run inside Unity.
