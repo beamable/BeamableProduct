@@ -269,6 +269,8 @@ data class NotificationIntentData(
      */
     val outreachId: String? = null,
     val trackId: String? = null,
+    /** The rail that delivered this push (wire key `federationId`); null on pushes sent before it was stamped. */
+    val federationId: String? = null,
     /** Raw JSON-encoded string of the `offers` array, or null. */
     val offersJson: String? = null,
     /** Raw JSON-encoded string of the free-form `journeyData` object, or null. */
@@ -326,6 +328,7 @@ data class NotificationIntentData(
         const val KEY_OUTREACH_ID = "beam_outreach"
         const val KEY_OUTREACH_ID_ALT = "outreachId"
         const val KEY_TRACK_ID = "trackId"
+        const val KEY_FEDERATION_ID = "federationId"
         const val KEY_OFFERS = "offers"
         const val KEY_JOURNEY_DATA = "journeyData"
         const val KEY_DEEPLINK = "deeplink"
@@ -342,6 +345,7 @@ data class NotificationIntentData(
             cidPid = data[KEY_CID_PID]?.ifEmpty { null },
             outreachId = (data[KEY_OUTREACH_ID] ?: data[KEY_OUTREACH_ID_ALT])?.ifEmpty { null },
             trackId = data[KEY_TRACK_ID]?.ifEmpty { null },
+            federationId = data[KEY_FEDERATION_ID]?.ifEmpty { null },
             offersJson = data[KEY_OFFERS]?.ifEmpty { null },
             journeyDataJson = data[KEY_JOURNEY_DATA]?.ifEmpty { null },
             deeplink = data[KEY_DEEPLINK]?.ifEmpty { null }

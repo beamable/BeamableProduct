@@ -67,7 +67,10 @@ public static class LocalStackTemplate
 		// `platform/docs` answer 504, so `oapi generate --host <local>` fails and those APIs can't be called
 		// locally. Only stacks that run every Scala service (`full`, `backend` and what extends them) start them.
 		// "chat" serves object/chatV2.
-		"inventory", "commerce", "payments", "push", "social", "tournaments", "calendars", "trials", "chat"
+		"inventory", "commerce", "payments", "push", "social", "tournaments", "calendars", "trials", "chat",
+		// "legacy" serves legacy-timers, -cloud, -entitlement-defs, -promos, -pvp-defs, -shards and
+		// -launch-message (basic); without it the portal's Timers page times out on /basic/legacy-timers.
+		"legacy"
 	};
 
 	public class Options
@@ -95,6 +98,9 @@ public static class LocalStackTemplate
 		public string segmentationRuntimeUrl = "http://localhost:5055";
 		// The bundle runtime, on the port its own launchSettings.json declares.
 		public string bundleRuntimeUrl = "http://localhost:5060";
+		// The dataset runtime. NOT 5050, which its own launchSettings.json declares (the BeamableScheduler
+		// collision again). 5065 is unused across BeamableAPI and this CLI.
+		public string datasetRuntimeUrl = "http://localhost:5065";
 		public string apiDir;
 		public string scalaDir;
 		public string portalDir;
@@ -680,6 +686,13 @@ public static class LocalStackTemplate
 		AddDotnetHost(config, apiDir, "c# analytics loader", "BeamableAnalyticsLoader",
 			o.analyticsLoaderUrl, o.analyticsLoaderUrl, LocalStackDependencies.GatewayStep);
 
+		// The dataset runtime — hosts the virtual stat job worker and sweep (recompute/backfill), plus dataset
+		// ingest and imports. Without it a recompute starts its Athena UNLOAD and then sits in Running forever.
+		// Talks to the same shared `local` AWS environment as the analytics loader, and merges into the stats
+		// actors the C# gateway hosts locally.
+		AddDotnetHost(config, apiDir, "c# dataset runtime", "BeamableDatasetRuntime",
+			o.datasetRuntimeUrl, o.datasetRuntimeUrl, LocalStackDependencies.GatewayStep);
+
 		// The bundle runtime — runs the bundle lifecycle the gateway only records: the sweep that auto-updates
 		// installations (keep current, end of life, security advisories), the update runs, realm reconciliation
 		// and source deliveries. Without it an installation with auto-update on never moves. Joins the actor
@@ -707,7 +720,8 @@ public static class LocalStackTemplate
 			requiredOutput = Path.Combine(portalDir, "node_modules"),
 			inputs = PortalDepsInputs(),
 			waitForExit = true,
-			readyTimeoutSeconds = 600
+			// A cold install (no node_modules) in a fresh worktree ran past 600s; a warm one takes seconds either way.
+			readyTimeoutSeconds = 1800
 		});
 		// Drop Vite's dep-optimizer cache before the dev server starts.
 		//

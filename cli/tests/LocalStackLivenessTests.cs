@@ -167,7 +167,8 @@ public class LocalStackLivenessTests
 		{
 			"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
 			"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
-			"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
+			"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime",
+			"BeamableDatasetRuntime"
 		};
 		if (stackImages.Contains(current, StringComparer.OrdinalIgnoreCase))
 		{
