@@ -2257,20 +2257,21 @@ public partial class DeployUtil
 		int maxConcurrentUploads=6)
 	{
 		var beamoApi = provider.GetService<IBeamBeamoApi>();
-		var beamoService = provider.GetService<BeamoService>();
 		var beamo = provider.GetService<BeamoLocalSystem>();
 
 		using var releaseSetup = PublishTiming.Start("release.prepare");
-		var gamePidPromise = provider.GetService<IRealmsApi>().GetRealm();
-		// Resolve the registry URI + per-service canonical repository names from the scoped V2 endpoint, so a
-		// zone deploy pushes images to the zone repos the server expects (see BeamoService.GetImageUploadTargets).
-		var uploadTargetsPromise = beamoService.GetImageUploadTargets(plan.servicesToUpload);
+		var servicesToUpload = new HashSet<string>(plan.servicesToUpload);
+		var hasImages = plan.manifest.manifest.Any(s => servicesToUpload.Contains(s.serviceName));
+		// Lookup the scoped registry and root PID only for images that will actually be uploaded.
+		var gamePidPromise = hasImages ? provider.GetService<IRealmsApi>().GetRealm() : null;
+		var uploadTargetsPromise = hasImages
+			? provider.GetService<BeamoService>().GetImageUploadTargets(plan.servicesToUpload)
+			: null;
 
 		var beamoV2Manifest = await CreateReleaseManifestFromRealmV2(beamoApi);
-
 		var remote = await (remoteManifestTask ?? CreateReleaseManifestViewFromRealmV2(beamoApi));
-		var gamePid = (await gamePidPromise).FindRoot().Pid; // TODO I really think we should move this to _ctx/ConfigService and grab it during init...
-		var (dockerRegistryUrl, repositoryNames) = await uploadTargetsPromise;
+		var gamePid = hasImages ? (await gamePidPromise).FindRoot().Pid : null;
+		var (dockerRegistryUrl, repositoryNames) = hasImages ? await uploadTargetsPromise : default;
 
 		if (remote.checksum != plan.builtFromRemoteChecksum)
 		{
@@ -2279,12 +2280,12 @@ public partial class DeployUtil
 		}
 		
 		releaseSetup?.Finish();
-		// identify and upload the services that need it (shared with bundle publish).
-		var servicesToUpload = new HashSet<string>(plan.servicesToUpload);
-
 		progressHandler?.Invoke("publish", 0);
-		await PublishTiming.Measure("release.images", () => UploadServiceImages(plan.manifest.manifest, servicesToUpload,
-			provider, gamePid, dockerRegistryUrl, cts, progressHandler, maxConcurrentUploads, repositoryNames));
+		if (hasImages)
+			await PublishTiming.Measure("release.images", () => UploadServiceImages(plan.manifest.manifest, servicesToUpload,
+				provider, gamePid, dockerRegistryUrl, cts, progressHandler, maxConcurrentUploads, repositoryNames));
+		else
+			PublishTiming.Skip("release.images", "no-images");
 
 		// ── Portal Extension binary uploads ───────────────────────────────────────
 		// Must happen before building BeamoV2PostManifestRequest so files[] are populated.
