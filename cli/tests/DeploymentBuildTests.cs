@@ -183,6 +183,20 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public async Task DiscoveryReusesParsedSpecButReloadObservesRemoval()
+    {
+        var path = Service("Inventory").OpenApiPath;
+        Assert.That(BeamoServiceDefinition.ExtractFederations(null).Federations, Is.Empty);
+        WriteSpec(path, "Inventory");
+        var (_, document) = await BeamoServiceDefinition.TryGetOpenApiDocument(path);
+        File.WriteAllText(path, """{"openapi":"3.0.1","info":{"title":"Inventory","version":"2"},"paths":{}}""");
+
+        var discovered = BeamoServiceDefinition.ExtractFederations(document);
+        Assert.That(discovered.Federations["player-inventory"].Single().Interface, Is.EqualTo("IExample"));
+        Assert.That((await BeamoServiceDefinition.ReloadFederationsData(path)).Federations, Is.Empty);
+    }
+
+    [Test]
     public async Task FailedFallbackWarnsWithoutTreatingAnOldSpecAsFresh()
     {
         // The metadata-only project has no Run target. The dotnet invocation must fail.

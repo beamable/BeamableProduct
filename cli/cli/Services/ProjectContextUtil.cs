@@ -160,6 +160,8 @@ public static class ProjectContextUtil
 			if (ignoreIds.Contains(definition.BeamoId)) continue;
 			
 			var protocol = ProjectContextUtil.ConvertProjectToLocalHttpProtocol(serviceProject, nameToProject);
+			// Discovery already parsed this spec. Deployment reloads the generated file after building.
+			definition.FederationsConfig = BeamoServiceDefinition.ExtractFederations(protocol.OpenApiDoc);
 			manifest.ServiceDefinitions.Add(definition);
 			try
 			{
@@ -263,22 +265,6 @@ public static class ProjectContextUtil
 			existingDefinition.ImageId = MongoImage;
 			existingDefinition.IsInRemote = true;
 		}
-
-		// Let's make sure all the service definitions have a paired SourceGenConfig file
-		var microservicesOnly = manifest.ServiceDefinitions.Where(sd =>
-		{
-			var isMicroservice = sd.Protocol == BeamoProtocolType.HttpMicroservice;
-			var isLocal = sd.IsLocal;
-			return isMicroservice && isLocal;
-		});
-		
-		// Convert microservice openApi federation extensions into MicroserviceFederationsConfig
-		var convertOpenToMSFedConfigTasks = microservicesOnly.Select(async microservice =>
-		{
-			microservice.FederationsConfig = await BeamoServiceDefinition.ReloadFederationsData(microservice.OpenApiPath);
-		});
-		
-		await Task.WhenAll(convertOpenToMSFedConfigTasks);
 
 		manifest.ServiceGroupToBeamoIds =
 			ResolveServiceGroups(manifest.ServiceDefinitions, manifest.HttpMicroserviceLocalProtocols);

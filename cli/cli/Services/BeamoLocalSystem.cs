@@ -689,7 +689,12 @@ public class BeamoServiceDefinition
 			serviceId == null ? null : $"federation components of {serviceId}");
 		if (!hasOpenApiDocument && serviceId != null)
 			Log.Warning($"OpenAPI document {openApiPath} is missing for {serviceId}. Federation components may be incomplete.");
-		if (hasOpenApiDocument)
+		return ExtractFederations(document);
+	}
+
+	internal static MicroserviceFederationsConfig ExtractFederations(OpenApiDocument document)
+	{
+		if (document != null)
 		{
 			if (!document.Extensions.TryGetValue(ServiceConstants.MICROSERVICE_FEDERATED_COMPONENTS_V2_KEY,
 				    out var ext) ||
