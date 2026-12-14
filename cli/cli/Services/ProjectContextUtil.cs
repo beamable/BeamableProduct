@@ -49,7 +49,8 @@ public static class ProjectContextUtil
 		HashSet<string> ignoreIds,
 		BeamActivity rootActivity,
 		bool useCache=true,
-		bool fetchServerManifest=true)
+		bool fetchServerManifest=true,
+		bool shareProjectImports=false)
 	{
 		var totalsw = Stopwatch.StartNew();
 		ServiceManifest remote = new ServiceManifest();
@@ -105,7 +106,7 @@ public static class ProjectContextUtil
 			ignoreIds.Add(id);
 		}
 		using var projectsTime = PublishTiming.Start("workspace.projects");
-		var allProjects = FindCsharpProjects(configService.BeamableWorkspace, scan.Csprojs).ToArray();
+		var allProjects = FindCsharpProjects(configService.BeamableWorkspace, scan.Csprojs, shareProjectImports);
 		projectsTime?.Finish();
 		sw.Stop();
 		Log.Verbose($"Gathering csprojs took {sw.Elapsed.TotalMilliseconds} ");
@@ -356,7 +357,7 @@ public static class ProjectContextUtil
 		| ProjectLoadSettings.IgnoreInvalidImports
 		| ProjectLoadSettings.IgnoreEmptyImports;
 
-	static Project LoadProjectFresh(string fullPath)
+	static Project LoadProjectFresh(string fullPath, ProjectCollection imports)
 	{
 		// The tolerant settings stop a *missing/invalid* generated import from throwing, but a file caught
 		// truly mid-write (partial XML) can still surface a transient parse/IO error; a short backoff lets
@@ -366,7 +367,8 @@ public static class ProjectContextUtil
 		Exception lastError = null;
 		for (var attempt = 0; attempt < maxAttempts; attempt++)
 		{
-			var collection = new ProjectCollection { IsBuildEnabled = true };
+			// Retry in isolation so a transient bad import cannot poison the retry or unload earlier projects.
+			var collection = (attempt == 0 ? imports : null) ?? new ProjectCollection { IsBuildEnabled = true };
 			try
 			{
 				return new Project(fullPath, globalProperties: null, toolsVersion: null, collection,
@@ -376,7 +378,7 @@ public static class ProjectContextUtil
 			                           || ex is System.IO.IOException)
 			{
 				lastError = ex;
-				collection.UnloadAllProjects();
+				if (collection != imports) collection.UnloadAllProjects();
 				System.Threading.Thread.Sleep(50 * (attempt + 1));
 			}
 		}
@@ -468,7 +470,7 @@ public static class ProjectContextUtil
 		return projects;
 	}
 
-	public static CsharpProjectMetadata[] FindCsharpProjects(string rootFolder, IReadOnlyList<string> csprojPaths)
+	public static CsharpProjectMetadata[] FindCsharpProjects(string rootFolder, IReadOnlyList<string> csprojPaths, bool shareProjectImports = false)
 	{
 		var sw = new Stopwatch();
 		sw.Start();
@@ -478,11 +480,15 @@ public static class ProjectContextUtil
 
 		var projects = new CsharpProjectMetadata[paths.Count];
 
+		// MSBuild can reuse the parsed SDK imports across a deployment scan. Keep these projects out
+		// of the process-wide metadata cache so a later command cannot retain the entire collection.
+		var imports = shareProjectImports ? new ProjectCollection() : null;
+
 		for (var i = 0 ; i < paths.Count; i ++)
 		{
 			var path = paths[i];
 
-			if (TryGetCachedProject(path, out var metadata))
+			if (imports == null && TryGetCachedProject(path, out var metadata))
 			{
 				projects[i] = metadata;
 				continue;
@@ -501,7 +507,7 @@ public static class ProjectContextUtil
 				    StringComparison.InvariantCultureIgnoreCase))
 			{
 				projects[i] = null;
-				CacheProjectNow(path, projects[i]);
+				if (imports == null) CacheProjectNow(path, projects[i]);
 				continue;
 			}
 			
@@ -522,7 +528,8 @@ public static class ProjectContextUtil
 				fileNameWithoutExtension = Path.GetFileNameWithoutExtension(path)
 			};
 
-			var buildProject = LoadProjectFresh(Path.GetFullPath(path));
+			var fullPath = Path.GetFullPath(path);
+			var buildProject = imports?.GetLoadedProjects(fullPath).FirstOrDefault() ?? LoadProjectFresh(fullPath, imports);
 
 			// Log.Verbose($"loaded csproj - {sw.ElapsedMilliseconds}");
 
@@ -594,7 +601,7 @@ public static class ProjectContextUtil
 				});
 			}
 			projects[i].projectReferences = allProjectRefs;
-			CacheProjectNow(path, projects[i]);
+			if (imports == null) CacheProjectNow(path, projects[i]);
 		}
 
 		Log.Verbose("filtering csproj files only took " + sw.ElapsedMilliseconds);

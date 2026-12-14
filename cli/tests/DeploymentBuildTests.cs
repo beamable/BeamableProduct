@@ -183,6 +183,32 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public void DeployScanReusesImportsOnlyWithinOneInvocation()
+    {
+        var props = Path.Combine(_root, "shared.props");
+        File.WriteAllText(props, "<Project><PropertyGroup><BeamServiceScope>zone</BeamServiceScope></PropertyGroup></Project>");
+        var paths = new[] { "Inventory", "Player" }.Select(name =>
+        {
+            var path = Path.Combine(_root, name + ".csproj");
+            File.WriteAllText(path, $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                    <Import Project="shared.props" />
+                    <PropertyGroup><TargetFramework>net9.0</TargetFramework><BeamId>{name}</BeamId></PropertyGroup>
+                </Project>
+                """);
+            return path;
+        }).ToArray();
+        var first = ProjectContextUtil.FindCsharpProjects(_root, paths, shareProjectImports: true);
+        Assert.That(first.Select(p => p.properties.BeamId), Is.EqualTo(new[] { "Inventory", "Player" }));
+        Assert.That(first[0].msbuildProject.ProjectCollection, Is.SameAs(first[1].msbuildProject.ProjectCollection));
+        Assert.That(first[1].properties.ServiceScope, Is.EqualTo("zone"));
+        File.WriteAllText(props, "<Project />");
+        var second = ProjectContextUtil.FindCsharpProjects(_root, paths, shareProjectImports: true);
+        Assert.That(second[1].properties.ServiceScope, Is.Empty);
+        Assert.That(second[0].msbuildProject.ProjectCollection, Is.Not.SameAs(first[0].msbuildProject.ProjectCollection));
+    }
+
+    [Test]
     public async Task DiscoveryReusesParsedSpecButReloadObservesRemoval()
     {
         var path = Service("Inventory").OpenApiPath;

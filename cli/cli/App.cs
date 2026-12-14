@@ -1437,7 +1437,8 @@ public class App
 					{
 						var beamoSystem = provider.GetService<BeamoLocalSystem>();
 						using var discovery = PublishTiming.Start("workspace");
-						beamoSystem.InitManifest(useManifestCache: true).Wait();
+						beamoSystem.InitManifest(useManifestCache: true,
+							shareProjectImports: command is PlanDeploymentCommand or ReleaseDeploymentCommand).Wait();
 						discovery?.Finish();
 					}
 					catch (AggregateException aggregateException)

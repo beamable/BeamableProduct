@@ -100,7 +100,7 @@ public partial class BeamoLocalSystem
 	}
 	
 
-	public async Task InitManifest(bool useManifestCache=true, bool fetchServerManifest=true)
+	public async Task InitManifest(bool useManifestCache=true, bool fetchServerManifest=true, bool shareProjectImports=false)
 	{
 		// Load or create the local manifest
 		if (!_configService.DirectoryExists.GetValueOrDefault(false))
@@ -116,7 +116,7 @@ public partial class BeamoLocalSystem
 		}
 		
 		
-		BeamoManifest = await ProjectContextUtil.GenerateLocalManifest(_ctx.DotnetPath, _beamo, _configService, _ctx.IgnoreBeamoIds, _provider.GetService<BeamActivity>(), useCache: useManifestCache, fetchServerManifest);
+		BeamoManifest = await ProjectContextUtil.GenerateLocalManifest(_ctx.DotnetPath, _beamo, _configService, _ctx.IgnoreBeamoIds, _provider.GetService<BeamActivity>(), useCache: useManifestCache, fetchServerManifest, shareProjectImports);
 
 		// Surface portal extension name collisions (e.g. after a rename) as warnings. This is a purely
 		// local, non-fatal check; the hard failure for conflicts happens during `beam deploy`.
