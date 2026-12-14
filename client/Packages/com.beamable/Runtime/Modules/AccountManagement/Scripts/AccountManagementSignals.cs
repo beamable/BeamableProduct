@@ -139,7 +139,10 @@ namespace Beamable.AccountManagement
 	}
 
 	[HelpURL(Constants.URLs.Documentations.URL_DOC_ACCOUNT_HUD)]
-	public class AccountManagementSignals : DeSignalTower
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
+	public partial class AccountManagementSignals : DeSignalTower
 	{
 #pragma warning disable CS0649
 		[SerializeField] private AccountForgotPassword _accountForgotPassword;

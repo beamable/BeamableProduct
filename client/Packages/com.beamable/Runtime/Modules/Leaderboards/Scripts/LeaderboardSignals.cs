@@ -6,9 +6,12 @@ namespace Beamable.Leaderboards
 {
 	[Serializable] public class ToggleEvent : DeSignal<bool> { }
 
-	public class LeaderboardSignals : DeSignalTower
+	public partial class LeaderboardSignals : DeSignalTower
 	{
 		[Header("Flow Events")] public ToggleEvent OnToggleLeaderboard;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static bool ToggleState { get; private set; }
 
 		private void Broadcast<TArg>(TArg arg, Func<LeaderboardSignals, DeSignal<TArg>> getter)

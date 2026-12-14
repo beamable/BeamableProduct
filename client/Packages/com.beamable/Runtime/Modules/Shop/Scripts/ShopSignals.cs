@@ -17,11 +17,14 @@ namespace Beamable.Shop
 
 	}
 
-	public class ShopSignals : DeSignalTower
+	public partial class ShopSignals : DeSignalTower
 	{
 		public ToggleEvent OnToggle;
 		public StoreListingEvent OnPurchase;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static bool _toggleState;
 
 		public static bool ToggleState => _toggleState;
