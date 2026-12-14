@@ -21,6 +21,9 @@ namespace PubNubMessaging.Core
 
 	public static class JSONSerializer
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static IJsonPluggableLibrary JsonPluggableLibrary = new SmallerJSONObjectSerializer();
 
 	}
