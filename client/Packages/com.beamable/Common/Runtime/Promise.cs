@@ -507,6 +507,9 @@ namespace Beamable.Common
 
 	}
 
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class ExceptionUtilities
 	{
 		private static readonly FieldInfo STACK_TRACE_STRING_FI = typeof(Exception).GetField("_stackTraceString", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -690,6 +693,9 @@ namespace Beamable.Common
 	[AsyncMethodBuilder(typeof(PromiseAsyncMethodBuilder))]
 	public class Promise : Promise<Unit>
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Promise Success { get; } = new Promise { done = true };
 
 		public void CompleteSuccess() => CompleteSuccess(PromiseBase.Unit);
