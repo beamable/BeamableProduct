@@ -83,7 +83,7 @@ namespace Beamable.AccountManagement
 		}
 	}
 
-	public class ThirdPartyLoginResponse
+	public partial class ThirdPartyLoginResponse
 	{
 		public string AuthToken;
 		public readonly bool Cancelled;
@@ -124,6 +124,10 @@ namespace Beamable.AccountManagement
 		public static ThirdPartyLoginResponse NoCredentialFound() =>
 			new ThirdPartyLoginResponse(null, true, false, true);
 
+#if UNITY_6000_7_OR_NEWER
+		// The legacy cancellation object has a writable AuthToken.
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static ThirdPartyLoginResponse CANCELLED = new ThirdPartyLoginResponse(null, true);
 	}
 

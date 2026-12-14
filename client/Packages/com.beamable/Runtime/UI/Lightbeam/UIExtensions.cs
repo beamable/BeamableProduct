@@ -10,8 +10,11 @@ using Object = UnityEngine.Object;
 
 namespace Beamable.Runtime.LightBeams
 {
-	public static class LightBeamUtilExtensions
+	public static partial class LightBeamUtilExtensions
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static Dictionary<string, string> Hints = new Dictionary<string, string>();
 
 		/// <summary>
