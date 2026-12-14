@@ -210,7 +210,7 @@ public static class PlanCommandExtensions {
 		{
 			// bundle plan/publish save their own BundlePlanFile in temp/bundles-plans instead, so a
 			// bundle build never becomes `deploy release --from-latest-plan`'s most recent plan.
-			var planPath = savePlanToTemp ? await DeployUtil.SavePlanToTempFolder(args.DependencyProvider, plan) : null;
+			var planPath = savePlanToTemp ? await PublishTiming.Measure("plan.save", () => DeployUtil.SavePlanToTempFolder(args.DependencyProvider, plan)) : null;
 			return (plan, planPath);
 		}
 	}
@@ -255,7 +255,8 @@ public class PlanDeploymentCommand
 		DeployUtil.PrintPlanInfo(plan, args, out var hasChanges);
 		this.ApplyDeployComments(plan, args);
 		DeployUtil.PrintPlanNextSteps(args.toFile ?? planPath, hasChanges);
-		await DeployArgs.MaybeSaveToFile(args.toFile, plan);
+		if (!string.IsNullOrEmpty(args.toFile))
+			await PublishTiming.Measure("plan.export", () => DeployArgs.MaybeSaveToFile(args.toFile, plan));
 		Log.Information("Saved plan: " + planPath);
 
 		if (!string.IsNullOrEmpty(args.DockerComposeDirectoryPath))

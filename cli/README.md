@@ -12,6 +12,23 @@ Prereqs: `dotnet` (8+ or as required by `global.json`), `docker` only if you pla
 
 - Dev scripts and local feed: See the root `README.md` for the repository-level dev scripts (`setup.sh`, `dev.sh`) and their workflow. These scripts live at the repo root and prepare local package feeds and tooling used by downstream projects.
 
+### Measuring deployment time
+
+Run `dotnet beam deploy plan --logs v` and filter the verbose logs for `publish run=`.
+The same diagnostics are available with `--logs v` during an actual `deploy release`.
+Each invocation has a separate run ID. The entry with `parent=0` gives total elapsed
+milliseconds, including interactive confirmation. A saved-plan release reports the
+local build as skipped.
+
+- Use `op`, `parent`, `start_ms` and `elapsed_ms` to see which phases overlap.
+  The summary's `cumulative_ms` adds work across services and can exceed wall time.
+  Compare `max_ms` and `slowest` to find long-running services.
+- MSBuild target offsets start at logger initialization for that build. `exec_tasks`
+  counts MSBuild Exec tasks. Each task can launch other processes internally.
+- `openapi.run_and_build` covers host compilation and execution for a service.
+- Compare repeated runs with the same project selection, runner and packages.
+  Measure cold and warm builds separately and confirm the result with verbose logging off.
+
 ### When to reference Common as a ProjectReference
 The `dev.sh` flow publishes local NuGet packages, but for tight debugging you may want to reference the `Common` project directly. Add a `ProjectReference` to your consuming `.csproj`, for example:
 

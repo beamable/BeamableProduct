@@ -129,6 +129,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         Log.Verbose($"Running dotnet publish {buildArgs}");
         using var cts = new CancellationTokenSource();
 
+        using var publish = PublishTiming.Start("publish.solution");
         var command = CliExtensions.GetDotnetCommand(dotnetPath, buildArgs)
             .WithEnvironmentVariables(new Dictionary<string, string>
             {
@@ -137,6 +138,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
                 
                 // control where the custom log file goes
                 [MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = buildLogFile,
+                [MsBuildSolutionLogger.TIMING_ENV_VAR] = PublishTiming.Enabled ? "1" : null,
                 
                 // this makes it so that no projects publish, unless those projects
                 //  explicitly set the `IsPublishable` property to true. Our
@@ -150,7 +152,9 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
             }))
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(cts.Token);
-        await command;
+        var exit = await command;
+        publish?.Finish(exit.ExitCode == 0 ? "ok" : "failed");
+        using var staging = PublishTiming.Start("publish.stage");
 
         { // read the build log
             string json = "{}";
@@ -162,6 +166,12 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
             {
                 IncludeFields = true
             });
+
+            if (results.timings != null)
+            {
+                foreach (var target in results.timings)
+                    publish?.BuildTarget(target);
+            }
 
             foreach (var (projectPath, result) in results.projects)
             {
@@ -227,6 +237,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
 
 
+        staging?.Finish();
         return resultMap;
     }
 }

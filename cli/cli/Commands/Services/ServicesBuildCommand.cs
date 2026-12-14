@@ -424,7 +424,9 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 
 		if (string.IsNullOrEmpty(report.service))
 		{
+			using var fallback = PublishTiming.Start("publish.fallback", id);
 			report = await BuildLocalSource(provider, id, forceCpu, logMessage);
+			fallback?.Finish(report.Success ? "ok" : "failed");
 		}
 		if (!report.Success){
 			return new BuildImageOutput
@@ -635,7 +637,9 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 				}
 			}));
 		
+		using var dockerBuild = PublishTiming.Start("docker.build", id);
 		var result = await command.ExecuteAsync();
+		dockerBuild?.Finish(result.ExitCode == 0 ? "ok" : "failed");
 
 		// Resolve the built image's canonical store id via `docker inspect` on the tag we just applied.
 		// This is the id that `docker image save` and the registry push accept, and — with attestations
@@ -649,11 +653,13 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 			{
 				var primaryTag = $"{id.ToLowerInvariant()}:{tags[0]}";
 				var inspectBuffer = new StringBuilder();
-				await Cli.Wrap(dockerPath)
+				using var inspection = PublishTiming.Start("docker.inspect", id);
+				var inspectResult = await Cli.Wrap(dockerPath)
 					.WithArguments($"inspect {primaryTag} --format {{{{.Id}}}}")
 					.WithValidation(CommandResultValidation.None)
 					.WithStandardOutputPipe(PipeTarget.ToStringBuilder(inspectBuffer))
 					.ExecuteAsync();
+				inspection?.Finish(inspectResult.ExitCode == 0 ? "ok" : "failed");
 				var inspected = inspectBuffer.ToString().Trim();
 				if (inspected.StartsWith("sha256:"))
 				{

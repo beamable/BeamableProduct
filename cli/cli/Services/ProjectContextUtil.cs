@@ -54,6 +54,7 @@ public static class ProjectContextUtil
 		var totalsw = Stopwatch.StartNew();
 		ServiceManifest remote = new ServiceManifest();
 		Promise<ServiceManifest> remoteFetch = null;
+		Task<ServiceManifest> timedFetch = null;
 		using var activity = rootActivity.CreateChild("generateManifest");
 		var ssw = new Stopwatch();
 
@@ -78,6 +79,8 @@ public static class ProjectContextUtil
 				}
 				remoteFetch = _existingManifest;
 			}
+			if (PublishTiming.Enabled)
+				timedFetch = PublishTiming.Measure("workspace.remote", async () => await remoteFetch);
 			// the remote fetch is left in flight intentionally; we await it just before
 			// merging remote services/storages into the manifest, so the network
 			// round-trip overlaps with the local file scan and csproj parsing.
@@ -90,7 +93,9 @@ public static class ProjectContextUtil
 
 		// a single pruned tree walk collects every relevant file kind at once, replacing the three
 		// independent recursive Directory.GetFiles walks that each traversed the whole workspace.
+		using var scanTime = PublishTiming.Start("workspace.scan");
 		var scan = DirectoryUtils.ScanProjectFiles(searchPaths, pathsToIgnore);
+		scanTime?.Finish();
 		sw.Stop();
 		Log.Verbose($"Scanning project files took {sw.Elapsed.TotalMilliseconds} ");
 		sw.Restart();
@@ -99,12 +104,16 @@ public static class ProjectContextUtil
 		{
 			ignoreIds.Add(id);
 		}
+		using var projectsTime = PublishTiming.Start("workspace.projects");
 		var allProjects = FindCsharpProjects(configService.BeamableWorkspace, scan.Csprojs).ToArray();
+		projectsTime?.Finish();
 		sw.Stop();
 		Log.Verbose($"Gathering csprojs took {sw.Elapsed.TotalMilliseconds} ");
 		sw.Restart();
 
+		using var extensionsTime = PublishTiming.Start("workspace.extensions");
 		var allPortalExtensions = FindPortalExtensionProjects(configService.BeamableWorkspace, scan.PackageJsons);
+		extensionsTime?.Finish();
 
 		sw.Stop();
 		Log.Verbose($"Gathering portal extension apps took {sw.Elapsed.TotalMilliseconds} ");
@@ -197,7 +206,9 @@ public static class ProjectContextUtil
 		{
 			var rsw = new Stopwatch();
 			rsw.Start();
-			remote = await remoteFetch;
+			using var remoteWaitTime = PublishTiming.Start("workspace.remote_wait");
+			remote = timedFetch == null ? await remoteFetch : await timedFetch;
+			remoteWaitTime?.Finish();
 			rsw.Stop();
 			ssw.Stop();
 			Log.Verbose($"Awaiting remote manifest took {rsw.Elapsed.TotalMilliseconds}");
