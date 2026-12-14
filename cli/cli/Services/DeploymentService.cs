@@ -1749,15 +1749,12 @@ public partial class DeployUtil
 		}
 		
 		ManifestView localManifest = null;
-		ManifestView remote = null;
 		List<BuildImageOutput> localBuildReports = null;
 		Task<(ManifestView, List<BuildImageOutput>)> localTask = null;
 		
 		progressHandler?.Invoke(FetchManifestProgressName, 0);
-		// Read the remote manifest from the V2 API (adapted to the legacy ManifestView the merge uses)
-		// for both realm and zone scopes — see CreateReleaseManifestViewFromRealmV2.
+		// Start the scoped read alongside local work. Both merge views must describe the same revision.
 		using var planning = PublishTiming.Start("plan");
-		var remoteTask = PublishTiming.Measure("plan.remote_view", () => CreateReleaseManifestViewFromRealmV2(beamoApi));
 		var beamoV2ManifestTask = PublishTiming.Measure("plan.remote_v2", () => CreateReleaseManifestFromRealmV2(beamoApi));
 
 		// TODO: scope better; explain how to resolve remote and local manifest
@@ -1767,11 +1764,8 @@ public partial class DeployUtil
 		} else if (isLoadingManifestId)
 		{
 			localTask = CreateReleaseManifestFromId(provider, args.ManifestId, progressHandler);
-		} else if (isLoadingMostRecent)
-		{
-			localTask = CreateReleaseManifestFromId(remoteTask);
 		}
-		else
+		else if (!isLoadingMostRecent)
 		{
 			// A storage whose MongoDB database name doesn't fit the target would only fail once the manifest is
 			// posted or the service first touches it; stop before building anything. The target is the requester's
@@ -1809,7 +1803,8 @@ public partial class DeployUtil
 			localTask = CreateReleaseManifestFromLocal(args, provider, beamo.BeamoManifest, progressHandler, args.MaxParallelTask, useSequentialBuild: args.UseSequentialBuild, includeOnlyBeamoIds: includeOnlyBeamoIds, scope: args.Scope, excludeBeamoIds: excludeFromBuild);
 		}
 		progressHandler?.Invoke(MergingManifestProgressName, 0);
-		remote = await remoteTask;
+		var beamoV2Manifest = await beamoV2ManifestTask;
+		var remote = beamoV2Manifest.ConvertToManifestView();
 		progressHandler?.Invoke(FetchManifestProgressName, 1);
 
 		// The realm's current manifest can carry several entries for the same name — archived history
@@ -1825,7 +1820,9 @@ public partial class DeployUtil
 				s => s.id, s => s.archived).ToArray();
 		}
 
-		(localManifest, localBuildReports) = await localTask;
+		(localManifest, localBuildReports) = isLoadingMostRecent
+			? (remote, new List<BuildImageOutput>())
+			: await localTask;
 
 		{ // if there are ANY failures in the build, then the entire plan is a failure.
 			if (localBuildReports.Any(r => !r.success))
@@ -1837,9 +1834,6 @@ public partial class DeployUtil
 		ManifestView next = null;
 		DeploymentDiffSummary diff = null;
 
-		// the v2 manifest carries the realm's current portal extension references and pinned bundle
-		// references; both participate in the additive/replace merge below, alongside services/storages.
-		var beamoV2Manifest = await beamoV2ManifestTask;
 		var keptOverrides = CheckOverrides(overrideDeclarations, endOverrides, beamoV2Manifest);
 
 		// ── Portal Extensions (build local references) ────────────────────────────

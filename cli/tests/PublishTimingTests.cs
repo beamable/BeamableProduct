@@ -20,6 +20,46 @@ namespace cli.Tests;
 
 public class PublishTimingTests
 {
+    [TestCase(DeployScope.Realm, 200)]
+    [TestCase(DeployScope.Zone, 200)]
+    [TestCase(DeployScope.Realm, 404)]
+    [TestCase(DeployScope.Zone, 500)]
+    public async Task RestartReadsOneScopedSnapshot(DeployScope scope, int status)
+    {
+        var config = new ConfigService(null);
+        var deps = new Mock<IDependencyProvider>(MockBehavior.Strict);
+        var local = new BeamoLocalSystem(deps.Object, config, null, null, null, null);
+        config.SetWorkingDir(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        await local.InitManifest();
+        var api = new Mock<IBeamBeamoApi>(MockBehavior.Strict);
+        api.Setup(x => x.GetManifestsCurrent(null, true)).Returns(() =>
+        {
+            if (status != 200) throw new RequesterException("test", "GET", "/current", status, "{}");
+            return Promise<BeamoV2Manifest>.Successful(new BeamoV2Manifest
+            {
+                checksum = "current",
+                portalExtensionReferences = new OptionalArrayOfBeamoV2PortalExtensionReference(
+                    new[] { new BeamoV2PortalExtensionReference { name = "Extension" } })
+            });
+        });
+        deps.Setup(x => x.GetService<IBeamBeamoApi>()).Returns(api.Object);
+        deps.Setup(x => x.GetService<BeamoLocalSystem>()).Returns(local);
+        deps.Setup(x => x.GetService<ConfigService>()).Returns(config);
+        var args = new PlanDeploymentCommandArgs
+            { UseLatestDeployedManifest = true, Scope = scope, DeployMode = DeployMode.Additive };
+        var task = DeployUtil.Plan(deps.Object, args, null, excludeAuthoredBundleComponents: false);
+        if (status == 500)
+            Assert.ThrowsAsync<RequesterException>(async () => await task);
+        else
+        {
+            var (plan, _) = await task;
+            Assert.That(plan.scope, Is.EqualTo(scope));
+            Assert.That(plan.builtFromRemoteChecksum, Is.EqualTo(status == 404 ? "" : "current"));
+            Assert.That(plan.portalExtensionReferences.Count, Is.EqualTo(status == 404 ? 0 : 1));
+        }
+        api.Verify(x => x.GetManifestsCurrent(null, true), Times.Once);
+    }
+
     [Test]
     public async Task SavedPlanReusesUnchangedExtensionAssetsBeforeSubmittingManifest()
     {
