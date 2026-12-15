@@ -739,10 +739,7 @@ public class SwaggerService
 			(nameof(ReduceProtoActorMimeTypes), ReduceProtoActorMimeTypes),
 			(nameof(RewriteInlineResultSchemasAsReferences), RewriteInlineResultSchemasAsReferences),
 			(nameof(SplitTagsIntoSeparateDocuments), SplitTagsIntoSeparateDocuments),
-			(nameof(ExtractBeamoV2Names), ExtractBeamoV2Names),
-			(nameof(ExtractAuthV2Names), ExtractAuthV2Names),
-			(nameof(ExtractInventoryV2Names), ExtractInventoryV2Names),
-			(nameof(ExtractPlayerInventoryV2Names), ExtractPlayerInventoryV2Names),
+			(nameof(ExtractV2Names), ExtractV2Names),
 			(nameof(AddTitlesToAllSchemasIfNone), AddTitlesToAllSchemasIfNone),
 			(nameof(RewriteObjectEnumsAsStrings), RewriteObjectEnumsAsStrings),
 			(nameof(DetectNonSelfReferentialTypes), DetectNonSelfReferentialTypes),
@@ -978,16 +975,33 @@ public class SwaggerService
 		};
 	}
 
-	private static List<OpenApiDocumentResult> ExtractBeamoV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("Beamo Actor", "BeamoV2")(swagger);
-	private static List<OpenApiDocumentResult> ExtractAuthV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("Auth Actor", "AuthV2")(swagger);
-	// C# inventory shares type names with Scala inventory's (InventoryView, CurrencyView...),
-	// which shipped games compile against: its two controllers' types take a prefix.
-	private static List<OpenApiDocumentResult> ExtractInventoryV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("Inventory Actor", "InventoryV2")(swagger);
-	private static List<OpenApiDocumentResult> ExtractPlayerInventoryV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("PlayerInventory Actor", "InventoryV2")(swagger);
+	// A C# port of a Scala service reuses Scala's type names (InventoryView,
+	// AnnouncementAttachment, ContentVisibility...), which shipped games compile against. Left
+	// alone, a clash renames Scala's type, or merges two enums whose values differ: every
+	// document of a port takes its service's prefix.
+	private static readonly (string title, string prefix)[] V2Prefixes =
+	{
+		("Beamo Actor", "BeamoV2"),
+		("Auth Actor", "AuthV2"),
+		("Inventory Actor", "InventoryV2"),
+		("PlayerInventory Actor", "InventoryV2"),
+		("Announcements Actor", "AnnouncementsV2"),
+		("PlayerAnnouncements Actor", "AnnouncementsV2"),
+		("ContentLocalization Actor", "ContentV2"),
+		("ContentManifest Actor", "ContentV2"),
+		("ContentObject Actor", "ContentV2"),
+		("Mail Actor", "MailV2"),
+		("PlayerMail Actor", "MailV2"),
+	};
+
+	private static List<OpenApiDocumentResult> ExtractV2Names(OpenApiDocumentResult swagger)
+	{
+		var (title, prefix) = V2Prefixes.FirstOrDefault(p => string.Equals(p.title,
+			swagger.Document.Info.Title, StringComparison.InvariantCultureIgnoreCase));
+		return title == null
+			? new List<OpenApiDocumentResult> { swagger }
+			: BuildProtoActorV2Extractor(title, prefix)(swagger);
+	}
 	
 	private static List<OpenApiDocumentResult> RewriteInlineResultSchemasAsReferences(OpenApiDocumentResult swagger)
 	{
