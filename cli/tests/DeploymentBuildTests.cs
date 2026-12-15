@@ -103,8 +103,9 @@ public class DeploymentBuildTests
         File.WriteAllText(path, json.Replace("NAME", name));
     }
 
-    [Test]
-    public async Task CleanPortalDependencyRestoresNuGetTargetOnceAndBatchesFederatedClients()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CleanPortalDependencyRestoresNuGetTargetOnceAndBatchesFederatedClients(bool customOutput)
     {
         // Use a local package so the target really is absent until NuGet generates obj imports.
         using (var package = ZipFile.Open(Path.Combine(_root, "PortalFixture.1.0.0.nupkg"), ZipArchiveMode.Create))
@@ -115,6 +116,16 @@ public class DeploymentBuildTests
                       <authors>Tests</authors><description>Portal import fixture</description>
                     </metadata></package>
                     """);
+            // Set OutDir before the SDK derives TargetDir and the executable path.
+            if (customOutput)
+            {
+                using var props = new StreamWriter(package.CreateEntry("build/PortalFixture.props").Open());
+                props.Write("""
+                    <Project>
+                      <PropertyGroup><OutDir>$(MSBuildProjectDirectory)/custom output/</OutDir></PropertyGroup>
+                    </Project>
+                    """);
+            }
             using var targets = new StreamWriter(package.CreateEntry("build/PortalFixture.targets").Open());
             targets.Write("""
                 <Project>
@@ -131,10 +142,13 @@ public class DeploymentBuildTests
 
         var service = Service("A");
         var path = service.AbsoluteProjectPath;
+        // The fallback runs the service. Its imported build hook writes the spec to TargetDir.
+        File.WriteAllText(Path.Combine(_root, "Program.cs"), "return 0;");
         File.WriteAllText(path, """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Exe</OutputType>
                 <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
                 <RestorePackagesPath>$(MSBuildProjectDirectory)/packages</RestorePackagesPath>
                 <NuGetAudit>false</NuGetAudit>
@@ -157,8 +171,15 @@ public class DeploymentBuildTests
         await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", path, CancellationToken.None);
         var build = new DeploymentBuild(_manifest, selected);
         Assert.That(build.DeferPortalClients, Is.True);
-        await build.PrepareHost("dotnet", 2, CancellationToken.None);
-        var config = await build.LoadFederations(service, "net10.0", "must-not-run", CancellationToken.None);
+        if (customOutput)
+        {
+            var spec = Path.Combine(_root, "custom output", "beam_openApi.json");
+            Assert.That(service.OpenApiPath, Is.EqualTo(spec));
+            Assert.That(protocol.ExpectedOpenApiDocPath, Is.EqualTo(spec));
+        }
+        await build.PrepareHost(customOutput ? "must-not-run" : "dotnet", 2, CancellationToken.None);
+        var config = await build.LoadFederations(service, "net10.0", customOutput ? "dotnet" : "must-not-run", CancellationToken.None);
+        Assert.That(File.Exists(service.OpenApiPath), Is.True, service.OpenApiPath);
         Assert.That(config.Federations["player-inventory"].Single().Interface, Is.EqualTo("IExample"));
         await build.GenerateClients();
         foreach (var clients in new[] { first, second })
@@ -166,6 +187,59 @@ public class DeploymentBuildTests
         await DeploymentBuild.RestorePortalImports(_manifest, selected, "must-not-run", path, CancellationToken.None);
         timing.Finish();
         Assert.That(lines.Single(l => l.Contains("phase=portal.restore subject=")), Does.Contain("outcome=ok"));
+    }
+
+    [Test]
+    public async Task PortalRestoreRefreshesSharedReferencesButLeavesUnselectedProjectsAlone()
+    {
+        string ProjectFile(string name, string references = "")
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+            var path = Path.Combine(dir, name + ".csproj");
+            File.WriteAllText(path, $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+                    <NuGetAudit>false</NuGetAudit>
+                  </PropertyGroup>
+                  <ItemGroup>{references}</ItemGroup>
+                  <Import Project="../AfterRestore.targets" Condition="Exists('obj/{name}.csproj.nuget.g.targets')" />
+                </Project>
+                """);
+            return path;
+        }
+
+        File.WriteAllText(Path.Combine(_root, "AfterRestore.targets"), """
+            <Project>
+              <PropertyGroup><BeamClientGenOutputDir>../A/bin/beamApp/support/</BeamClientGenOutputDir></PropertyGroup>
+              <Target Name="GeneratePortalExtensionClients" />
+            </Project>
+            """);
+        var solution = Path.Combine(_root, "All services.slnx");
+        File.WriteAllText(solution, """
+            <Solution>
+              <Project Path="A/A.csproj" />
+              <Project Path="Shared/Shared.csproj" />
+              <Project Path="Other/Other.csproj" />
+            </Solution>
+            """);
+        var service = Service("A");
+        var paths = new[] { ProjectFile("A", """<ProjectReference Include="../Shared/Shared.csproj" />"""),
+            ProjectFile("Shared"), ProjectFile("Other") };
+        service.AbsoluteProjectPath = paths[0];
+        var projects = ProjectContextUtil.FindCsharpProjects(_root, paths, shareProjectImports: true);
+        var protocol = _manifest.HttpMicroserviceLocalProtocols["A"];
+        protocol.Metadata.msbuildProject.ProjectCollection.UnloadAllProjects();
+        protocol.Metadata = projects[0];
+        Extension("Portal", "A");
+        var selected = new List<BeamoServiceDefinition> { service };
+        await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", solution, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromMinutes(1));
+        Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.True);
+        Assert.That(projects[1].msbuildProject.GetPropertyValue("BeamClientGenOutputDir"), Is.Not.Empty);
+        Assert.That(File.Exists(Path.Combine(_root, "Other", "obj", "Other.csproj.nuget.g.targets")), Is.True);
+        Assert.That(projects[2].msbuildProject.GetPropertyValue("BeamClientGenOutputDir"), Is.Empty);
     }
 
     [Test]
@@ -594,6 +668,14 @@ public class DeploymentBuildTests
         shared.SetProperty("OutDir", support);
         Assert.That(Eligible(), Is.False, "A shared project writes to Docker inputs");
         shared.SetProperty("OutDir", originalOutput);
+        Assert.That(Eligible(), Is.True);
+        shared.SetProperty("BeamClientGenOutputDir", support);
+        Assert.That(Eligible(), Is.False, "Shared client generation writes to Docker inputs");
+        shared.SetProperty("BeamClientGenOutputDir", Path.Combine("obj", "BeamGenerated"));
+        var project = projects[0].msbuildProject;
+        project.SetProperty("BeamOapiOutputDir", app);
+        Assert.That(Eligible(), Is.False, "OpenAPI generation writes to Docker inputs");
+        project.SetProperty("BeamOapiOutputDir", Path.Combine("bin", "Debug", "net9.0"));
         Assert.That(Eligible(), Is.True);
         File.AppendAllText(dockerfile, "\nCOPY . /custom/\n");
         Assert.That(Eligible(), Is.False);

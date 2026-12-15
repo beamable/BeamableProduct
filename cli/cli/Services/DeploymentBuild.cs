@@ -67,9 +67,12 @@ internal sealed class DeploymentBuild
         // Include references in the same scan. Their restored properties also inform Docker output isolation.
         token.ThrowIfCancellationRequested();
         var refresh = projects.Select(p => p.ProjectCollection).Distinct()
-            .SelectMany(c => c.LoadedProjects).Where(MissingImports).ToList();
+            .SelectMany(c => c.LoadedProjects).Where(MissingImports).ToHashSet();
         using var timing = PublishTiming.Start("portal.restore");
-        var args = string.IsNullOrEmpty(solution) ? new[] { "restore" } : new[] { "restore", solution };
+        // Reusable MSBuild workers can inherit the redirected streams and keep CliWrap
+        // waiting for EOF long after the restore process has exited.
+        var args = new List<string> { "restore", "-nodeReuse:false" };
+        if (!string.IsNullOrEmpty(solution)) args.Add(solution);
         var result = await Cli.Wrap(dotnet).WithArguments(args)
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
             .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
@@ -80,12 +83,35 @@ internal sealed class DeploymentBuild
             return; // Let publish run its normal configuration-specific restore and report any errors.
         }
 
-        foreach (var project in refresh)
+        refresh.RemoveWhere(MissingImports);
+        var visited = new HashSet<Project>();
+        void Refresh(Project project)
         {
+            if (!visited.Add(project)) return;
             token.ThrowIfCancellationRequested();
-            if (MissingImports(project)) continue;
-            project.MarkDirty();
-            project.ReevaluateIfNecessary();
+            if (refresh.Contains(project))
+            {
+                project.MarkDirty();
+                project.ReevaluateIfNecessary();
+            }
+
+            // A collection also contains unrelated projects, including services outside the plan.
+            foreach (var reference in project.GetItems("ProjectReference"))
+                if (LoadedReference(project, reference) is { } dependency) Refresh(dependency);
+        }
+
+        foreach (var service in selected)
+        {
+            var protocol = manifest.HttpMicroserviceLocalProtocols[service.BeamoId];
+            var project = protocol.Metadata.msbuildProject;
+            Refresh(project);
+            if (!refresh.Contains(project)) continue;
+
+            // Discovery captured OutDir before NuGet imports could change it. Both fallback
+            // federation reads and client generation must see the same path as a warm scan.
+            var path = ProjectContextUtil.GetServiceOpenApiPath(project);
+            if (path != protocol.ExpectedOpenApiDocPath) protocol.OpenApiDoc = null;
+            service.OpenApiPath = protocol.ExpectedOpenApiDocPath = path;
         }
         timing?.Finish();
     }
@@ -277,26 +303,34 @@ internal sealed class DeploymentBuild
         return true;
     }
 
+    private static Project LoadedReference(Project project, ProjectItem reference)
+    {
+        var path = reference.GetMetadataValue("FullPath");
+        return string.IsNullOrEmpty(path) ? null :
+            project.ProjectCollection.GetLoadedProjects(path).FirstOrDefault(p => p.FullPath == path);
+    }
+
     // A reference can redirect its outputs into a service's staging tree. Check each project
     // once using the already evaluated deployment graph. Unknown references use the serial path.
     private static bool HasIsolatedOutputs(Project project, HashSet<Project> visited)
     {
         if (!visited.Add(project)) return true;
-        bool Under(string property, string directory)
+        bool Under(string property, string directory, bool optional = false)
         {
             var value = project.GetPropertyValue(property).LocalizeSlashes();
-            if (string.IsNullOrEmpty(value)) return false;
+            if (string.IsNullOrEmpty(value)) return optional;
             var root = Path.Combine(project.DirectoryPath, directory) + Path.DirectorySeparatorChar;
             return Path.GetFullPath(value, project.DirectoryPath).StartsWith(root, StringComparison.Ordinal);
         }
-        if (!Under("OutDir", Path.Combine("bin", "Debug")) || !Under("OutputPath", Path.Combine("bin", "Debug")) ||
+        var debug = Path.Combine("bin", "Debug");
+        if (!Under("OutDir", debug) || !Under("OutputPath", debug) ||
+            !Under("BeamOapiOutputDir", debug, optional: true) || !Under("BeamClientGenOutputDir", "obj", optional: true) ||
             !Under("IntermediateOutputPath", "obj") || !Under("MSBuildProjectExtensionsPath", "obj")) return false;
 
         foreach (var reference in project.GetItems("ProjectReference"))
         {
-            var path = reference.GetMetadataValue("FullPath");
-            if (string.IsNullOrEmpty(path) || !string.IsNullOrEmpty(reference.GetMetadataValue("AdditionalProperties"))) return false;
-            var dependency = project.ProjectCollection.GetLoadedProjects(path).FirstOrDefault(p => p.FullPath == path);
+            if (!string.IsNullOrEmpty(reference.GetMetadataValue("AdditionalProperties"))) return false;
+            var dependency = LoadedReference(project, reference);
             if (dependency == null || !HasIsolatedOutputs(dependency, visited)) return false;
         }
         return true;

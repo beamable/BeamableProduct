@@ -106,7 +106,9 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         var runtimeArg = forceCpu
             ? $"--runtime unix-x64 -p:BeamPlatform=lin -p:BeamRunningArchitecture=x64 -p:BeamCollectorPlatformArchArg=\"--platform {DownloadCollectorCommand.OS_LINUX} --arch {DownloadCollectorCommand.ARCH_X64}\" "
             : $"--use-current-runtime ";
-        var buildArgs = $"publish {slnPath}" +
+        var buildArgs = $"publish {slnPath.EnquotePath()}" +
+                        // Keep reusable MSBuild workers from holding the CLI's output pipe open.
+                        $" -nodeReuse:false" +
                         $" --verbosity minimal" +
                         $" --no-self-contained {runtimeArg}" +
                         $" --configuration Release" +

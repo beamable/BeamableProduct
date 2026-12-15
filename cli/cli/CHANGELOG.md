@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed slow `beam deploy plan` and local `beam deploy release` builds on clean checkouts with portal extensions. The CLI now restores missing NuGet imports before checking which services support batched portal client generation. CI no longer needs a separate restore step to enable batching.
 - Eligible services now share OpenAPI generation on clean builds as they do on incremental builds. Federation discovery and portal clients use the same specifications, avoiding repeated builds of shared libraries. Projects with unsupported targets and plans that omit portal dependencies still use MSBuild's generation hooks.
+- Fixed deployment plans hanging after restore or publish when MSBuild workers kept output streams open. Solution paths containing spaces now work during publish.
+- Portal clients and federation discovery now follow custom output paths supplied by restored packages. Docker builds wait for generation when a service or shared library redirects generated files into image inputs.
 
 ### Changed
 

@@ -686,6 +686,13 @@ public static class ProjectContextUtil
 		return protocol;
 	}
 	
+	internal static string GetServiceOpenApiPath(Project project)
+	{
+		var output = project.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
+		// OutDir can be rooted, including when a package redirects the build after restore.
+		return Path.Combine(project.DirectoryPath, output, Beamable.Common.Constants.OPEN_API_FILE_NAME);
+	}
+
 	public static HttpMicroserviceLocalProtocol ConvertProjectToLocalHttpProtocol(CsharpProjectMetadata project, Dictionary<string, CsharpProjectMetadata> fileNameToProject)
 	{
 		var protocol = new HttpMicroserviceLocalProtocol();
@@ -738,8 +745,7 @@ public static class ProjectContextUtil
 			}
 		}
 
-		string outDirDirectory = project.msbuildProject.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
-		string openApiPath = protocol.ExpectedOpenApiDocPath = Path.Join(project.msbuildProject.DirectoryPath, outDirDirectory, Beamable.Common.Constants.OPEN_API_FILE_NAME);
+		string openApiPath = protocol.ExpectedOpenApiDocPath = GetServiceOpenApiPath(project.msbuildProject);
 		if (File.Exists(openApiPath))
 		{
 			var openApiStringReader = new OpenApiStringReader();
@@ -810,10 +816,7 @@ public static class ProjectContextUtil
 		Log.Verbose($"set beam enabled for service=[{project.relativePath}] prop=[{project.properties.Enabled}] value=[{definition.ShouldBeEnabledOnRemote}]");
 
 
-		// the project directory is just "where is the csproj" 
-		string outDirDirectory = project.msbuildProject.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
-		string openApiPath = Path.Join(project.msbuildProject.DirectoryPath, outDirDirectory, Beamable.Common.Constants.OPEN_API_FILE_NAME);
-		definition.OpenApiPath = openApiPath;
+		definition.OpenApiPath = GetServiceOpenApiPath(project.msbuildProject);
 		definition.ProjectPath = project.relativePath;
 		definition.AbsoluteProjectPath = project.absolutePath;
 		definition.Protocol = BeamoProtocolType.HttpMicroservice;
