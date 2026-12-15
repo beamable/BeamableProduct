@@ -691,7 +691,14 @@ namespace Beamable.Serialization.SmallerJSON
 						name = Next(value);
 					}
 
-					return new ArrayDict(keys, values, size);
+					var made = new ArrayDict(keys, values, size);
+					if ((_slots[node * Slots] & RepeatedNames) == 0)
+					{
+						// the names were compared when the tape was written.
+						made.MarkKeysAllDifferent();
+					}
+
+					return made;
 				default:
 					return null;
 			}

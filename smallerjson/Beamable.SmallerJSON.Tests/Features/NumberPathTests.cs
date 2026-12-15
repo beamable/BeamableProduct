@@ -35,6 +35,12 @@ public class NumberPathTests
 			return negative ? -whole : whole;
 		}
 
+		// the smallest long has digits that do not fit one without the sign.
+		if (text == "-9223372036854775808")
+		{
+			return long.MinValue;
+		}
+
 		double.TryParse(digits, NumberStyles.Any, CultureInfo.InvariantCulture, out var fraction);
 		return negative ? -fraction : fraction;
 	}

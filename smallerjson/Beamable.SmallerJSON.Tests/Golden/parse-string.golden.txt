@@ -27,7 +27,7 @@ null
 ### number long max
 9223372036854775807L
 ### number long min
--9.223372036854776E+18D
+-9223372036854775808L
 ### number above long max
 9.223372036854776E+18D
 ### number ulong max
@@ -251,7 +251,7 @@ null
 ### block comment
 null
 ### byte order mark
-null
+{"a":1L}
 ### form feed whitespace
 null
 ### non breaking space

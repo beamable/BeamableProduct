@@ -40,7 +40,15 @@ This package is released together with the Beamable CLI and the other Beamable N
 - `Json.Walk(tree, visitor)` and `IJsonTreeVisitor`, to go over a parsed tree in document order.
 - `ArrayDict.TryGetString`, `TryGetLong`, `TryGetDouble`, `TryGetBool`, `TryGetObject` and `TryGetList`.
 - `JsonSerializable.FromJsonArray<T>` reads a document that is an array. `FromJson<T>` only reads an object.
+- `JsonTape` and `JsonTapeKind`: a document as a flat list of its values, for reading it without the tree of
+  dictionaries and lists. A value is made from the text when it is asked for.
 - `JsonSerializable.ToJson` writes a `Gradient`, in the shape `JsonSerializable.Serialize` already used.
+- A limit of 256 on how deep arrays and objects may be nested. Reading a document that is nested deeper throws
+  `FormatException`, and writing a value that is nested deeper, or that contains itself, throws
+  `CannotSerializeException`. Before, both ended the process with a stack overflow.
+- The compiled field accessors of the `net8.0` build can be turned off, so that every field is read and written
+  through reflection: with the `AppContext` switch `Beamable.SmallerJSON.DisableCompiledAccessors`, or with the define
+  `BEAMABLE_JSON_NO_COMPILED_ACCESSORS`.
 
 ### Changed
 
@@ -51,6 +59,12 @@ This package is released together with the Beamable CLI and the other Beamable N
   string no longer copies it into a `char[]` first. The output is the same as before.
 - `Json.Deserialize<T>` works out once for each type whether it is a semantic type (`IBeamSemanticType<T>`). Before,
   it looked through the interfaces of the type for every value it read.
+- `JsonSerializable.FromJson<T>`, `FromJsonArray<T>` and `Json.Deserialize<T>` read from a `JsonTape`. The tree of
+  dictionaries and lists is no longer made first. The objects that are read are the same as before.
+- `LoadStream.curDict`, and every dictionary a load stream gives for an object of the document, reads its object
+  from the text when it is first used. An object of the document still has one dictionary, whoever asks for it and
+  in whatever order, so a change made through one reference is seen through every other. A serializer that reads
+  from `curDict` directly costs a second parse of that object.
 
 ### Fixed
 
@@ -69,6 +83,30 @@ These change output, but only where the output was wrong before.
 - Reading with `SerializeKnownList` works. Before, it threw `NotImplementedException`.
 - Reading a list or an array that holds a `null` gives null for that element, or zero for a number. Before, it threw
   `NullReferenceException`.
+- `Json.Deserialize(byte[])` reads an escaped surrogate pair such as `"\ud83d\ude00"` as one character. Before, it
+  gave six replacement characters, so every emoji that `Json.Serialize` wrote was lost when it was read from bytes.
+- `-9223372036854775808`, the smallest `long`, is read as a `long`. Before, it was read as a `double`.
+- A document that starts with a byte order mark is read. Before, it gave `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char`, which `Json.Serialize`
+  writes. Before, it threw `InvalidOperationException`. A number for an enum is no longer cut to an `int` first.
+- `Json.Deserialize<T>` fills a class that is derived from `List<T>` or from `Dictionary<string, T>`, and reads a
+  dictionary whose keys are numbers or enums from the names of the members. Before, such a dictionary was left empty
+  and such a list threw `ArgumentException`.
+- `Json.Populate` fills an object that exists already at every depth. Before, an object more than ten levels down
+  was replaced by a new one, and the fields the JSON did not mention were lost. A struct field is filled in the same
+  way, and a target that is a list, a dictionary or a string is refused with `ArgumentException`.
+- `Json.ConvertToType` and `Json.Populate` take a tree of any `IDictionary<string, object>`, not only of `ArrayDict`.
+- The first `Json.Serialize` of an `ArrayDict` no longer compares every key with every other key. With 60,000 keys
+  that took minutes.
+- A converter that is removed from `Json.Converters` while another thread looks a type up can no longer stay in use.
+- `JsonSerializable.ToJson` writes a `decimal` with a point in every culture, writes a `Guid`, a `char`, a `TimeSpan`
+  and a `DateTimeOffset` in quotes, and writes `null` for a null in a list of nullable numbers. Before, each of these
+  gave a document that does not parse. It also writes an untyped dictionary of any type, such as the `ArrayDict` a
+  load stream reads, and a null one. Before, those threw `NotSupportedException`.
+- Reading a list of nullable numbers with the load stream reads the numbers. Before, only the nulls were read.
+- Reading a dictionary that holds a `null` with the load stream gives null, or zero, for that entry, and reading an
+  array with an element of the wrong kind leaves that element empty and logs an error. Before, both threw
+  `NullReferenceException`.
 - The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
   `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
 
@@ -77,14 +115,10 @@ These change output, but only where the output was wrong before.
 These were found while recording the current behaviour for the tests. They are not new. They are left as they are in
 this version, because a fix changes output that existing data or code may depend on.
 
-- `Json.Deserialize(byte[])` turns an escaped surrogate pair such as `"\ud83d\ude00"` into six replacement
-  characters. `Json.Deserialize(string)` reads it correctly.
 - Reading a JSON number into a `string` field, or a JSON string into a number field, uses the culture of the current
   thread. With a culture that writes a decimal comma, `1.5` becomes `"1,5"`.
 - Many invalid documents are accepted. For example `[1,,2]` and `[1 2]` read as `[1,2]`, an unterminated string reads
   as a string, and most other invalid input reads as `null` instead of failing.
-- `Json.Deserialize<T>` does not read `char`, `short`, `byte`, `uint` or `ulong` fields. It throws
-  `InvalidOperationException` for them.
 - `float.NaN` and the float infinities are written as `NaN` and `Infinity`, which is not JSON. The `double` ones throw
   `CannotSerializeException`.
 
@@ -92,8 +126,8 @@ In the stream serializers:
 
 - `JsonSerializable.Serialize`, and with it `ToSmallerJson` and `Copy`, write a dictionary of numbers, booleans or
   strings as an empty dictionary. `ToJson` writes the entries.
-- `JsonSerializable.ToJson` throws `NotSupportedException` for `SerializeILL`, and for an untyped dictionary that is
-  an `ArrayDict` or is null. `JsonSerializable.Serialize` throws `NotImplementedException` for `SerializeNestedJson`.
+- `JsonSerializable.ToJson` throws `NotSupportedException` for `SerializeILL`. `JsonSerializable.Serialize` throws
+  `NotImplementedException` for `SerializeNestedJson`.
 - Reading into a `StringBuilder` that is null throws `NullReferenceException`.
 - Reading a list of lists, or a dictionary of lists, gives an empty result and logs an error.
 - `NaN` and the infinities are written as `NaN` and `Infinity` by `ToJson`, for `float` and `double`. The document

@@ -18,6 +18,9 @@ namespace Beamable.SmallerJSON.Benchmarks
 		private byte[] _largeBytes;
 		private byte[] _scratch;
 		private object _largeTree;
+
+		// one object with 4096 keys, all different.
+		private string _wideJson;
 		private Item _smallObject;
 		private Inventory _largeObject;
 		private string _plainText;
@@ -35,6 +38,14 @@ namespace Beamable.SmallerJSON.Benchmarks
 			_largeBytes = Encoding.UTF8.GetBytes(_largeJson);
 			_scratch = new byte[_largeBytes.Length];
 			_largeTree = Json.Deserialize(_largeJson);
+
+			var wide = new StringBuilder("{");
+			for (int i = 0; i < 4096; i++)
+			{
+				wide.Append(i == 0 ? "" : ",").Append("\"key").Append(i).Append("\":").Append(i);
+			}
+
+			_wideJson = wide.Append('}').ToString();
 
 			var plain = new StringBuilder();
 			var escaped = new StringBuilder();
@@ -79,6 +90,18 @@ namespace Beamable.SmallerJSON.Benchmarks
 
 		[Benchmark]
 		public string WriteTree_Large() => Json.Serialize(_largeTree, _builder);
+
+		// WriteTree_Large writes a tree that was written before, so what the first write works
+		// out about it is there already. A tree is mostly written once: these two parse a new
+		// tree each time. Take ParseString_Large, or ParseString_WideObject, away for the write.
+		[Benchmark]
+		public string WriteTree_Fresh_Large() => Json.Serialize(Json.Deserialize(_largeJson), _builder);
+
+		[Benchmark]
+		public object ParseString_WideObject() => Json.Deserialize(_wideJson);
+
+		[Benchmark]
+		public string WriteTree_Fresh_WideObject() => Json.Serialize(Json.Deserialize(_wideJson), _builder);
 
 		[Benchmark]
 		public string WriteObject_Small() => Json.Serialize(_smallObject, _builder);

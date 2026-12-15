@@ -1667,6 +1667,9 @@ namespace Beamable.Serialization
 					return true;
 				}
 
+				// a nullable that is not null is read as the value it holds.
+				elemType = Nullable.GetUnderlyingType(elemType) ?? elemType;
+
 				IDictionary<string, object> d = data as IDictionary<string, object>;
 				var dataType = data.GetType();
 

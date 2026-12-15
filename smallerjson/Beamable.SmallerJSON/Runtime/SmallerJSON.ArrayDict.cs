@@ -262,8 +262,26 @@ namespace Beamable.Serialization.SmallerJSON
 			return _keyState == KeysRepeat;
 		}
 
+		// up to this many keys each one is compared with the ones before it. Past it that takes
+		// too long: a thousand keys are half a million comparisons, and an object can have more.
+		const int LinearKeyCheckLimit = 16;
+
 		bool FindRepeatedKey()
 		{
+			if (_size > LinearKeyCheckLimit)
+			{
+				var seen = new HashSet<TKey>(StringComparer.Ordinal);
+				for (int i = 0; i < _size; ++i)
+				{
+					if (!seen.Add(_keys[i]))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
 			for (int i = 1; i < _size; ++i)
 			{
 				TKey key = _keys[i];
@@ -283,6 +301,14 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 
 			return false;
+		}
+
+		/// <summary>
+		/// The keys are known to be all different: whoever made the entries checked.
+		/// </summary>
+		internal void MarkKeysAllDifferent()
+		{
+			_keyState = KeysAllDifferent;
 		}
 
 		public void AddUnchecked(TKey key, TValue value)
@@ -333,7 +359,14 @@ namespace Beamable.Serialization.SmallerJSON
 				if (string.Equals(key, _keys[i], StringComparison.Ordinal))
 				{
 					--_size;
-					_keyState = KeysNotChecked;
+
+					// keys that were all different still are. Keys of which one was there twice
+					// may be all different now.
+					if (_keyState == KeysRepeat)
+					{
+						_keyState = KeysNotChecked;
+					}
+
 					_keys[i] = _keys[_size];
 					_values[i] = _values[_size];
 					return true;

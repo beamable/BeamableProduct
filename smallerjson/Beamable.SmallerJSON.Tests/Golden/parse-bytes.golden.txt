@@ -27,7 +27,7 @@ null
 ### number long max
 9223372036854775807L
 ### number long min
--9.223372036854776E+18D
+-9223372036854775808L
 ### number above long max
 9.223372036854776E+18D
 ### number ulong max
@@ -77,7 +77,7 @@ null
 ### string unicode escape upper hex
 "\u00e9\u4e2d"
 ### string escaped surrogate pair
-"\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd"
+"\ud83d\ude00"
 ### string escaped lone high surrogate
 "\ufffd\ufffd\ufffd"
 ### string escaped lone low surrogate
@@ -251,7 +251,7 @@ null
 ### block comment
 null
 ### byte order mark
-null
+{"a":1L}
 ### form feed whitespace
 null
 ### non breaking space

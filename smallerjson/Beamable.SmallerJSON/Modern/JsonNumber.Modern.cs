@@ -31,6 +31,11 @@ namespace Beamable.Serialization.SmallerJSON
 				return Box(negative ? -whole : whole);
 			}
 
+			if (negative && !floatingPoint && text.SequenceEqual(LongMinDigits))
+			{
+				return long.MinValue;
+			}
+
 			double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double value);
 			return negative ? -value : value;
 		}
@@ -42,6 +47,20 @@ namespace Beamable.Serialization.SmallerJSON
 			if (!floatingPoint && long.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out long whole))
 			{
 				return Box(negative ? -whole : whole);
+			}
+
+			if (negative && !floatingPoint && text.Length == LongMinDigits.Length)
+			{
+				bool isLongMin = true;
+				for (int i = 0; i < text.Length; i++)
+				{
+					isLongMin &= text[i] == LongMinDigits[i];
+				}
+
+				if (isLongMin)
+				{
+					return long.MinValue;
+				}
 			}
 
 			double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double value);

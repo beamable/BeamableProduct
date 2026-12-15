@@ -80,9 +80,11 @@ namespace Beamable.Serialization.SmallerJSON
 		internal StringBasedParser(string jsonChars)
 		{
 			_chars = jsonChars;
-			_pos = 0;
 			_depth = 0;
 			_length = _chars.Length;
+
+			// a byte order mark is not part of the document.
+			_pos = _length > 0 && jsonChars[0] == '\uFEFF' ? 1 : 0;
 			_scratch = JsonParseScratch.Rent();
 			_handedOut = null;
 		}
@@ -703,7 +705,8 @@ namespace Beamable.Serialization.SmallerJSON
 									}
 									accum += hexDigit;
 								}
-								builder.Append((char)accum); // TODO: surrogate pairs
+								// the two halves of a surrogate pair are two escapes, and two chars.
+								builder.Append((char)accum);
 								break;
 						}
 						break;

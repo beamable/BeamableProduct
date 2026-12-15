@@ -933,13 +933,13 @@ Dictionary<String,Object>{"v":Dictionary<String,Object>{"text":"x","whole":Int64
 ### untyped dictionary / load
 ArrayDict{"text":"x","whole":Int64(1),"fraction":double(1.5),"flag":true,"nothing":null,"list":List<Object>[Int64(1),"two",false],"nested":ArrayDict{"inner":"y"}}  returned=True
 ### untyped dictionary as ArrayDict / ToJson
-THROWS NotSupportedException
+{"v":{"b":2,"a":{"inner":1}}}  returned=True
 ### untyped dictionary as ArrayDict / Serialize
 Dictionary<String,Object>{"v":ArrayDict{"b":Int64(2),"a":ArrayDict{"inner":Int64(1)}}}  returned=True
 ### untyped dictionary as ArrayDict / ToSmallerJson
 {"v":{"b":2,"a":{"inner":1}}}
 ### untyped dictionary as ArrayDict / load
-nothing to load
+ArrayDict{"b":Int64(2),"a":ArrayDict{"inner":Int64(1)}}  returned=True
 ### untyped dictionary empty / ToJson
 {"v":{}}  returned=True
 ### untyped dictionary empty / Serialize
@@ -949,13 +949,13 @@ Dictionary<String,Object>{"v":Dictionary<String,Object>{}}  returned=True
 ### untyped dictionary empty / load
 ArrayDict{}  returned=True
 ### untyped dictionary null / ToJson
-THROWS NotSupportedException
+{"v":null}  returned=True
 ### untyped dictionary null / Serialize
 Dictionary<String,Object>{"v":null}  returned=True
 ### untyped dictionary null / ToSmallerJson
 {"v":null}
 ### untyped dictionary null / load
-nothing to load
+null  returned=False
 ### nested json from text / ToJson
 {"v":{"a":1,"b":[true,null,"x"]}}  returned=True
 ### nested json from text / Serialize

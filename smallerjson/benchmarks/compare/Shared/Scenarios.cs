@@ -288,6 +288,15 @@ namespace SmallerJsonCompare
 			var largeStream = ToStream(largeObject);
 			var builder = new StringBuilder(1024 * 1024);
 
+			// one object with many keys, all different: the first write of a tree checks its keys.
+			var wide = new StringBuilder("{");
+			for (int i = 0; i < 4096; i++)
+			{
+				wide.Append(i == 0 ? "" : ",").Append("\"key").Append(i).Append("\":").Append(i);
+			}
+
+			string wideJson = wide.Append('}').ToString();
+
 			var list = new List<Scenario>();
 			Action<string, string, Func<object>, Func<object, bool>> add = (name, what, run, check) =>
 			{
@@ -325,6 +334,13 @@ namespace SmallerJsonCompare
 			add("WriteTree_Large", "Json.Serialize of the parsed tree, 500 items", () => Json.Serialize(largeTree, builder), r => (string)r == largeJson);
 			add("WriteTree_Numbers", "Json.Serialize of the parsed numbers", () => Json.Serialize(numbersTree, builder), r => ((string)r).Length > 1000);
 			add("WriteTree_LongStrings", "Json.Serialize of the long strings", () => Json.Serialize(longStringsTree, builder), r => (string)r == longStringsJson);
+
+			// a tree is written once far more often than twice. The rows above write a tree that was
+			// written before; these parse a new one each time, so they are the parse and the first
+			// write together. Take the parse row of the same document away to get the write alone.
+			add("WriteTree_Fresh_Large", "parse 500 items and Json.Serialize the new tree (less Parse_Large = first write)", () => Json.Serialize(Json.Deserialize(largeJson), builder), r => (string)r == largeJson);
+			add("Parse_WideObject", "Json.Deserialize(string), one object with 4096 keys", () => Json.Deserialize(wideJson), r => r is IDictionary<string, object>);
+			add("WriteTree_Fresh_WideObject", "parse the 4096 keys and Json.Serialize the new tree (less Parse_WideObject = first write)", () => Json.Serialize(Json.Deserialize(wideJson), builder), r => (string)r == wideJson);
 
 			// typed through reflection: Json.Deserialize<T> and Json.Serialize of plain classes.
 			add("ReadObject_Small", "Json.Deserialize<Item>", () => Json.Deserialize<Item>(smallJson), r => Write(r) == smallJson);

@@ -67,13 +67,16 @@ namespace Beamable.Serialization.SmallerJSON
 		public static JsonConverterRegistry Converters { get; } = new JsonConverterRegistry();
 
 		/// <summary>
-		/// Parses the string json into a value
+		/// Parses the string json into a value.
+		///
+		/// The array is used to work in: a string with escapes is decoded where it stands, so
+		/// the bytes of the array are not the same document afterwards. Give a copy when the
+		/// array is needed again.
 		/// </summary>
-		/// <param name="json">a utf8 byte array containing json</param>
-		/// <returns>An List&lt;object&gt;, a Dictionary&lt;string, object&gt;, a double, an integer,a string, null, true, or false</returns>
+		/// <param name="json">a utf8 byte array containing json, with or without a byte order mark</param>
+		/// <returns>A List&lt;object&gt;, an <see cref="ArrayDict"/>, a double, a long, a string, null, true, or false</returns>
 		public static object Deserialize(byte[] json)
 		{
-			// save the string for debug information
 			if (json == null)
 			{
 				return null;
@@ -544,6 +547,12 @@ namespace Beamable.Serialization.SmallerJSON
 			{
 				_bytes = jsonBytes;
 				_scratch = JsonParseScratch.Rent();
+
+				// a byte order mark is not part of the document.
+				if (jsonBytes.Length >= 3 && jsonBytes[0] == 0xEF && jsonBytes[1] == 0xBB && jsonBytes[2] == 0xBF)
+				{
+					_pos = 3;
+				}
 			}
 
 			public static object Parse(byte[] jsonBytes)
@@ -781,6 +790,27 @@ namespace Beamable.Serialization.SmallerJSON
 										}
 
 										accum += hexDigit;
+									}
+
+									// a character outside the first 65536 is written as two escapes,
+									// the two halves of a surrogate pair. They are one character,
+									// and UTF-8 has no way to write a half.
+									if (accum >= 0xD800 && accum <= 0xDBFF
+									    && _pos + 5 < _bytes.Length
+									    && _bytes[_pos] == (byte)'\\'
+									    && _bytes[_pos + 1] == (byte)'u')
+									{
+										uint low = 0;
+										for (int i = 2; i < 6; i++)
+										{
+											low = low * 16 + (uint)ParseHexByte(_bytes[_pos + i]);
+										}
+
+										if (low >= 0xDC00 && low <= 0xDFFF)
+										{
+											accum = 0x10000 + ((accum - 0xD800) << 10) + (low - 0xDC00);
+											_pos += 6;
+										}
 									}
 
 									currentInPos = WriteUtf8(accum, currentInPos);
@@ -1421,8 +1451,7 @@ namespace Beamable.Serialization.SmallerJSON
 						builder.Append(',');
 					}
 
-					// the name is written as it is, without escaping.
-					builder.Append('"').Append(field.SerializedName).Append("\":");
+					builder.Append(field.JsonNamePrefix);
 					if (fieldsMayWrite && field.TryAppend(obj, builder))
 					{
 						continue;

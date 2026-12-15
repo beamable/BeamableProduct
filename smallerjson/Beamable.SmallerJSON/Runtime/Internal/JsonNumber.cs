@@ -43,6 +43,10 @@ namespace Beamable.Serialization.SmallerJSON
 		private const int MaxPowerOfTen = 22;
 		private const int MaxExponentDigits = 3;
 
+		// the digits of the smallest long. Without its sign the number does not fit a long, so
+		// it used to be read as a double, which does not hold it exactly.
+		private const string LongMinDigits = "9223372036854775808";
+
 		private static object[] CreateSmallBoxes()
 		{
 			var boxes = new object[SmallBoxMax - SmallBoxMin + 1];
@@ -348,6 +352,11 @@ namespace Beamable.Serialization.SmallerJSON
 			if (!floatingPoint && long.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out long whole))
 			{
 				return Box(negative ? -whole : whole);
+			}
+
+			if (negative && !floatingPoint && text == LongMinDigits)
+			{
+				return long.MinValue;
 			}
 
 			double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double value);
