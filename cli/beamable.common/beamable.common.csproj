@@ -35,7 +35,7 @@
         <ProjectReference Include="..\..\microservice\unityenginestubs.addressables\unityenginestubs.addressables.csproj" />
         <ProjectReference Include="..\..\microservice\unityEngineStubs\unityenginestubs.csproj" />
         <ProjectReference Include="..\..\microservice\unrealenginestubs\unrealenginestubs.csproj" />
-        <!-- SmallerJSON is its own package with its own version. See smallerjson/README.md -->
+        <!-- SmallerJSON is its own package, released together with this one. See smallerjson/README.md -->
         <ProjectReference Include="..\..\smallerjson\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj" />
     </ItemGroup>
     <ItemGroup Label="Pack: custom targets">

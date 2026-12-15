@@ -209,7 +209,6 @@ handlers to its `BeamableLogProvider`, unless you set them first.
 | `Beamable.SmallerJSON.UnityLayoutCheck/` | Compiles `Streams/` the way Unity does. Ships nothing; it exists to fail the build. |
 | `Beamable.SmallerJSON.Benchmarks/` | BenchmarkDotNet benchmarks. Not packed, not part of CI gating. |
 | `benchmarks/BASELINE.md` | Recorded benchmark results, and how to run the benchmarks. |
-| `Directory.Build.props` | The package version (`SmallerJsonVersion`). |
 | `CHANGELOG.md` | Release notes. |
 
 ### Two builds
@@ -311,12 +310,15 @@ SMALLERJSON_UPDATE_GOLDEN=1 dotnet test smallerjson/Beamable.SmallerJSON.Tests
 
 ## Releasing
 
-The package has its own version and its own release workflow. Releasing the Beamable CLI does not publish it.
+The package is released together with the Beamable CLI and the other Beamable NuGet packages, and has their version.
+There is nothing to do for it on its own:
 
-1. Bump `SmallerJsonVersion` in `smallerjson/Directory.Build.props`.
-2. Add a `## [x.y.z] - YYYY-MM-DD` section to `smallerjson/CHANGELOG.md`. Its heading must match the version.
-3. Merge, then run the **Release SmallerJSON** workflow (`.github/workflows/release-smallerjson.yml`) on that commit.
-   Run it with `dryRun` first if you want to see the package without publishing. The workflow publishes to nuget.org
-   and creates the tag `smallerjson-<version>`.
-4. Release the CLI as usual. `Beamable.Common` depends on the `SmallerJsonVersion` that is committed at that point, so
-   the CLI release workflow checks that this version is published and that the source has not changed since its tag.
+- The project is part of `build/LocalBuild/LocalBuild.sln`. The **Release Nuget Packages (and CLI)** workflow packs
+  that solution with one version for every package in it and publishes them together, so a new version of
+  `Beamable.SmallerJSON` comes out with every release, whether or not this folder changed.
+- `Beamable.Common` then depends on the `Beamable.SmallerJSON` of the same version, and the source the Unity SDK
+  vendors is the source that package was built from.
+- The release workflows run the tests of this folder in both builds, and build the layout check, before they publish.
+
+Describe a change under `## [Unreleased]` in `CHANGELOG.md`. At a release, that heading gets the version of the
+release.

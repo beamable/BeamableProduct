@@ -28,12 +28,11 @@
         <OutputType>Library</OutputType>
 
         <!--
-            The version is set explicitly from smallerjson/Directory.Build.props, so that the
-            VersionPrefix / version-suffix that build/bin/release-nuget.sh passes to the whole
-            LocalBuild solution does not change it. A global -p:PackageVersion (dev.sh, PR builds)
-            still overrides the package version, which is what local 0.0.123.N builds need.
+            The package has the version of the other Beamable packages and is released with
+            them: it is part of build/LocalBuild/LocalBuild.sln, which build/bin/release-nuget.sh
+            packs with one VersionPrefix and version suffix for all of them.
         -->
-        <Version>$(SmallerJsonVersion)</Version>
+        <VersionPrefix>$(VersionPrefix)</VersionPrefix>
 
         <PackageOutputPath>./nupkg</PackageOutputPath>
 
@@ -60,10 +59,9 @@
 
         <!--
             Fails the pack when the two target frameworks do not have the same public API.
-            After the first release, also set PackageValidationBaselineVersion to the last
-            released version, so that a breaking change against it fails the pack as well:
-
-            <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+            After the first release, PackageValidationBaselineVersion can also be set, to the
+            last released version of the Beamable packages, so that a breaking change against
+            it fails the pack as well.
         -->
         <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>

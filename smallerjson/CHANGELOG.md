@@ -5,16 +5,9 @@ All notable changes to the `Beamable.SmallerJSON` package will be documented in 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-This package is versioned on its own. Its version is not tied to the Beamable CLI or the Beamable Unity SDK.
+This package is released together with the Beamable CLI and the other Beamable NuGet packages, and has their version.
 
 ## [Unreleased]
-
-### Fixed
-
-- The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
-  `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
-
-## [1.0.0] - Unreleased
 
 ### Added
 
@@ -76,6 +69,8 @@ These change output, but only where the output was wrong before.
 - Reading with `SerializeKnownList` works. Before, it threw `NotImplementedException`.
 - Reading a list or an array that holds a `null` gives null for that element, or zero for a number. Before, it threw
   `NullReferenceException`.
+- The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
+  `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
 
 ### Known issues
 
