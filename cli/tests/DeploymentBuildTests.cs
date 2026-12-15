@@ -14,6 +14,7 @@ using NUnit.Framework;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -100,6 +101,115 @@ public class DeploymentBuildTests
             }
             """;
         File.WriteAllText(path, json.Replace("NAME", name));
+    }
+
+    [Test]
+    public async Task CleanPortalDependencyRestoresNuGetTargetOnceAndBatchesFederatedClients()
+    {
+        // Use a local package so the target really is absent until NuGet generates obj imports.
+        using (var package = ZipFile.Open(Path.Combine(_root, "PortalFixture.1.0.0.nupkg"), ZipArchiveMode.Create))
+        {
+            using (var manifest = new StreamWriter(package.CreateEntry("PortalFixture.nuspec").Open()))
+                manifest.Write("""
+                    <package><metadata><id>PortalFixture</id><version>1.0.0</version>
+                      <authors>Tests</authors><description>Portal import fixture</description>
+                    </metadata></package>
+                    """);
+            using var targets = new StreamWriter(package.CreateEntry("build/PortalFixture.targets").Open());
+            targets.Write("""
+                <Project>
+                  <Target Name="GeneratePortalExtensionClients" AfterTargets="AfterBuild"
+                          Condition="'$(BeamPreventPortalExtensionClients)' != 'true'">
+                    <Error Text="A nested portal command would have run." />
+                  </Target>
+                  <Target Name="generate-oapi" AfterTargets="AfterBuild">
+                    <Copy SourceFiles="current.json" DestinationFiles="$(TargetDir)beam_openApi.json" />
+                  </Target>
+                </Project>
+                """);
+        }
+
+        var service = Service("A");
+        var path = service.AbsoluteProjectPath;
+        File.WriteAllText(path, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+                <RestorePackagesPath>$(MSBuildProjectDirectory)/packages</RestorePackagesPath>
+                <NuGetAudit>false</NuGetAudit>
+              </PropertyGroup>
+              <ItemGroup><PackageReference Include="PortalFixture" Version="1.0.0" /></ItemGroup>
+            </Project>
+            """);
+        var protocol = _manifest.HttpMicroserviceLocalProtocols["A"];
+        protocol.Metadata.msbuildProject.ProjectCollection.UnloadAllProjects();
+        protocol.Metadata = ProjectContextUtil.FindCsharpProjects(_root, new[] { path }, shareProjectImports: true).Single();
+        service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net10.0", "beam_openApi.json");
+        WriteSpec(Path.Combine(_root, "current.json"), "A");
+        var first = Extension("First", "A");
+        var second = Extension("Second", "A");
+        var selected = new List<BeamoServiceDefinition> { service };
+        Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.False);
+
+        var lines = new List<string>();
+        using var timing = PublishTiming.Begin("plan", () => 0, lines.Add);
+        await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", path, CancellationToken.None);
+        var build = new DeploymentBuild(_manifest, selected);
+        Assert.That(build.DeferPortalClients, Is.True);
+        await build.PrepareHost("dotnet", 2, CancellationToken.None);
+        var config = await build.LoadFederations(service, "net10.0", "must-not-run", CancellationToken.None);
+        Assert.That(config.Federations["player-inventory"].Single().Interface, Is.EqualTo("IExample"));
+        await build.GenerateClients();
+        foreach (var clients in new[] { first, second })
+            Assert.That(File.ReadAllText(Path.Combine(clients, "AClient.ts")), Does.Contain("player-inventory"));
+        await DeploymentBuild.RestorePortalImports(_manifest, selected, "must-not-run", path, CancellationToken.None);
+        timing.Finish();
+        Assert.That(lines.Single(l => l.Contains("phase=portal.restore subject=")), Does.Contain("outcome=ok"));
+    }
+
+    [Test]
+    public async Task FailedPortalRestoreLeavesGenerationWithMSBuild()
+    {
+        var service = Service("A");
+        Extension("First", "A");
+        var selected = new List<BeamoServiceDefinition> { service };
+        var project = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
+        project.Xml.RemoveChild(project.Xml.Targets.Single());
+        project.SetProperty("MSBuildProjectExtensionsPath", _root);
+        project.ReevaluateIfNecessary();
+        var lines = new List<string>();
+        using var timing = PublishTiming.Begin("plan", () => 0, lines.Add);
+        await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet",
+            Path.Combine(_root, "missing.sln"), CancellationToken.None);
+        timing.Finish();
+        Assert.That(lines.Single(l => l.Contains("phase=portal.restore subject=")), Does.Contain("outcome=failed"));
+        Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.False);
+    }
+
+    [Test]
+    public async Task MissingPortalTargetSkipsRestoreForOptOutFilteredAndAlreadyRestoredProjects()
+    {
+        var service = Service("A");
+        var selected = new List<BeamoServiceDefinition> { service };
+        var project = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
+        project.Xml.RemoveChild(project.Xml.Targets.Single());
+        project.SetProperty("MSBuildProjectExtensionsPath", _root);
+        project.ReevaluateIfNecessary();
+        Task Check() => DeploymentBuild.RestorePortalImports(_manifest, selected, "must-not-run",
+            service.AbsoluteProjectPath, CancellationToken.None);
+        await Check(); // No extensions.
+        Extension("First", "A");
+        project.SetProperty(DeploymentBuild.PortalProperty, "True");
+        await Check();
+        project.SetProperty(DeploymentBuild.PortalProperty, "false");
+        File.WriteAllText(Path.Combine(_root, "A.csproj.nuget.g.targets"), "<Project />");
+        await Check();
+        Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.False);
+        File.Delete(Path.Combine(_root, "A.csproj.nuget.g.targets"));
+        Extension("Second", "A", "Unselected");
+        await Check();
+        Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.False);
     }
 
     [Test]

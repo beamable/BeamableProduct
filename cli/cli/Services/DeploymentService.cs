@@ -2650,6 +2650,9 @@ public partial class DeployUtil
 			(includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) &&
 			(excludeBeamoIds == null || !excludeBeamoIds.Contains(d.BeamoId))).ToList();
 		var selected = included.Where(d => d.Protocol == BeamoProtocolType.HttpMicroservice).ToList();
+		if (!useSequentialBuild && selected.Count > 0)
+			await DeploymentBuild.RestorePortalImports(localManifest, selected, slnArg.AppContext.DotnetPath,
+				slnArg.SolutionFilePath, slnArg.Lifecycle.CancellationToken);
 		var build = new DeploymentBuild(localManifest, selected);
 		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
 		BuildImageOutput[] stagedImages = null;

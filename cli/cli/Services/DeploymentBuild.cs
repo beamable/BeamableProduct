@@ -12,6 +12,7 @@ namespace cli.Deployment.Services;
 internal sealed class DeploymentBuild
 {
     internal const string PortalProperty = "BeamPreventPortalExtensionClients";
+    private const string PortalTarget = "GeneratePortalExtensionClients";
     private const string StopReason = "Stopped service to generate Release Plan.";
     internal bool DeferPortalClients { get; }
     private readonly Dictionary<string, string> _specifications = new();
@@ -31,24 +32,79 @@ internal sealed class DeploymentBuild
             configuration, Framework, Beamable.Common.Constants.OPEN_API_FILE_NAME);
     }
 
+    // Unknown extensions and filtered plans with dependencies outside the selection stay MSBuild-owned.
+    private static HashSet<string> PortalDependencies(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected)
+    {
+        var extensions = manifest.ServiceDefinitions.Where(d => d.Protocol == BeamoProtocolType.PortalExtension && d.IsLocal)
+            .Select(d => d.PortalExtensionDefinition).ToList();
+        if (extensions.Any(e => e?.Properties == null)) return null;
+        var dependencies = extensions.SelectMany(e => e.MicroserviceDependencies).ToHashSet();
+        return dependencies.IsSubsetOf(selected.Select(d => d.BeamoId)) ? dependencies : null;
+    }
+
+    private static bool PortalDisabled(Project project) =>
+        string.Equals(project.GetPropertyValue(PortalProperty), "true", StringComparison.OrdinalIgnoreCase);
+
+    // Discovery runs before publish's implicit restore. On a fresh checkout the runtime target
+    // may only become visible once NuGet writes the project's generated imports.
+    internal static async Task RestorePortalImports(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected,
+        string dotnet, string solution, CancellationToken token)
+    {
+        var dependencies = PortalDependencies(manifest, selected);
+        if (dependencies == null || dependencies.Count == 0) return;
+
+        static bool MissingImports(Project project)
+        {
+            var directory = project.GetPropertyValue("MSBuildProjectExtensionsPath").LocalizeSlashes();
+            return !string.IsNullOrEmpty(directory) && !File.Exists(Path.Combine(
+                Path.GetFullPath(directory, project.DirectoryPath), Path.GetFileName(project.FullPath) + ".nuget.g.targets"));
+        }
+
+        var projects = selected.Select(s => manifest.HttpMicroserviceLocalProtocols[s.BeamoId].Metadata.msbuildProject);
+        var clients = dependencies.Select(id => manifest.HttpMicroserviceLocalProtocols[id].Metadata.msbuildProject);
+        if (!clients.Any(p => !PortalDisabled(p) && !p.Targets.ContainsKey(PortalTarget) && MissingImports(p))) return;
+
+        // Include references in the same scan. Their restored properties also inform Docker output isolation.
+        token.ThrowIfCancellationRequested();
+        var refresh = projects.Select(p => p.ProjectCollection).Distinct()
+            .SelectMany(c => c.LoadedProjects).Where(MissingImports).ToList();
+        using var timing = PublishTiming.Start("portal.restore");
+        var args = string.IsNullOrEmpty(solution) ? new[] { "restore" } : new[] { "restore", solution };
+        var result = await Cli.Wrap(dotnet).WithArguments(args)
+            .WithStandardOutputPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
+            .WithValidation(CommandResultValidation.None).ExecuteAsync(token);
+        if (result.ExitCode != 0)
+        {
+            timing?.Finish("failed", "msbuild-owned");
+            return; // Let publish run its normal configuration-specific restore and report any errors.
+        }
+
+        foreach (var project in refresh)
+        {
+            token.ThrowIfCancellationRequested();
+            if (MissingImports(project)) continue;
+            project.MarkDirty();
+            project.ReevaluateIfNecessary();
+        }
+        timing?.Finish();
+    }
+
     internal DeploymentBuild(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected)
     {
         _services = manifest.ServiceDefinitions;
         _serviceCount = selected.Count;
-        var extensions = _services.Where(d => d.Protocol == BeamoProtocolType.PortalExtension && d.IsLocal)
-            .Select(d => d.PortalExtensionDefinition).ToList();
-        var dependencies = extensions.Where(e => e?.Properties != null)
-            .SelectMany(e => e.MicroserviceDependencies).ToHashSet();
-        var unknown = extensions.Any(e => e?.Properties == null);
+        var dependencies = PortalDependencies(manifest, selected);
+        var unknown = dependencies == null;
         var clientReferences = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         _clientSources = new List<string>();
         foreach (var service in selected)
         {
             var project = manifest.HttpMicroserviceLocalProtocols[service.BeamoId].Metadata.msbuildProject;
             bool IsTrue(string key) => string.Equals(project.GetPropertyValue(key), "true", StringComparison.OrdinalIgnoreCase);
-            if (dependencies.Contains(service.BeamoId) && !IsTrue(PortalProperty))
+            if (dependencies?.Contains(service.BeamoId) == true && !PortalDisabled(project))
             {
-                if (!project.Targets.ContainsKey("GeneratePortalExtensionClients")) unknown = true;
+                if (!project.Targets.ContainsKey(PortalTarget)) unknown = true;
                 else _clientSources.Add(service.BeamoId);
             }
 
@@ -80,8 +136,7 @@ internal sealed class DeploymentBuild
             else PublishTiming.Skip("openapi.host_project", "custom-output", service.BeamoId);
         }
 
-        // If a filtered plan cannot account for every dependency, leave generation with MSBuild.
-        DeferPortalClients = !unknown && dependencies.IsSubsetOf(selected.Select(d => d.BeamoId));
+        DeferPortalClients = !unknown;
 
         // The Unix publish consumes non-RID Release specs for marked C# references. Prepare
         // shared upstreams before consumers can race to run _BeamEnsureServiceOapi on a clean build.
