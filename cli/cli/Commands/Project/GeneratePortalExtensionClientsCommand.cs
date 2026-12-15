@@ -1,10 +1,8 @@
 using Beamable.Server;
 using cli.Dotnet;
-using cli.Portal;
 using cli.Services;
 using cli.Services.Web;
 using Microsoft.OpenApi.Models;
-using System.Collections.Concurrent;
 using System.CommandLine;
 
 namespace cli.Commands.Project;
@@ -19,7 +17,6 @@ public class GeneratePortalExtensionClientsCommandArgs : CommandArgs
 
 public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalExtensionClientsCommandArgs>
 {
-	private static readonly ConcurrentDictionary<string, object> _pathLocks = new();
 	public override bool IsForInternalUse => true;
 
 	public GeneratePortalExtensionClientsCommand() : base("portal-extension-clients", "Generates portal extension clients for a specified microservice (or for all if none is passed)")
@@ -73,11 +70,10 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 		{
 			var extensionPath = extension.PortalExtensionDefinition.AbsolutePath;
 			using var timing = PublishTiming.Start("portal.clients", extension.BeamoId);
-			var clientsOutputDirectory = Path.Combine(extensionPath, "beamable/clients");
 			var generators = new List<WebClientCodeGenerator>();
 			var skippedDependencies = new List<string>();
 
-			foreach (var dependency in extension.PortalExtensionDefinition.MicroserviceDependencies)
+			foreach (var dependency in extension.PortalExtensionDefinition.MicroserviceDependencies.Distinct())
 			{
 				if (string.IsNullOrWhiteSpace(dependency) || !micros.TryGetValue(dependency, out var ms))
 				{
@@ -91,7 +87,6 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 
 				if (!hasOpenApiDocument)
 				{
-					Log.Warning("Could not find any open API document: {path} for service {beamoId}", new object[] { path, ms.BeamoId });
 					skippedDependencies.Add(ms.BeamoId);
 					continue;
 				}
@@ -108,18 +103,7 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 				generators.Add(new WebClientCodeGenerator(document, "ts", WebClientCodeGenerator.AugmentTypeFor(ms)));
 			}
 
-			object pathLock = _pathLocks.GetOrAdd(clientsOutputDirectory, _ => new object());
-
-			// Concurrent runs in the same process (e.g. the MCP server) might generate into the same extension, so we lock this by path
-			lock (pathLock)
-			{
-				foreach (var generator in generators)
-				{
-					generator.GenerateClientCode(clientsOutputDirectory);
-				}
-
-				PortalExtensionAddDependencyCommand.WriteClientTypes(extensionPath, generators, skippedDependencies);
-			}
+			PortalClientSet.Publish(extensionPath, generators, skippedDependencies);
 			timing?.Finish();
 		});
 	}

@@ -891,18 +891,74 @@ public class DeploymentBuildTests
 
     [TestCase("Undiscovered")]
     [TestCase(null)]
-    public async Task UndiscoveredDependencyPreservesSharedTypes(string dependency)
+    public async Task UndiscoveredDependencyOnCleanCheckoutWritesMatchingTypes(string dependency)
     {
         var a = Service("A");
         WriteSpec(a.OpenApiPath, "A");
         Extension("Malformed");
         _manifest.ServiceDefinitions.Last().PortalExtensionDefinition.Properties = null!;
         var clients = Extension("Partial", "A", dependency);
-        var index = Path.Combine(Directory.CreateDirectory(Path.Combine(clients, "types")).FullName, "index.ts");
-        File.WriteAllText(index, "original");
+        var index = Path.Combine(clients, "types", "index.ts");
         await GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A" }, null);
         Assert.That(File.Exists(Path.Combine(clients, "AClient.ts")), Is.True);
-        Assert.That(File.ReadAllText(index), Is.EqualTo("original"));
+        Assert.That(File.ReadAllText(index), Does.Contain("export type AResult"));
+    }
+
+    [Test]
+    public async Task PartialPortalClientsTypeCheckBeforeAndAfterRecovery()
+    {
+        // Use the compiler pinned by cli/local-web/pnpm-lock.yaml. No compiler is shipped with the CLI.
+        var compiler = Environment.GetEnvironmentVariable("BEAM_TEST_TSC") ?? Path.GetFullPath(Path.Combine(
+            TestContext.CurrentContext.TestDirectory, "../../../../local-web/node_modules/typescript/bin/tsc"));
+        if (!File.Exists(compiler)) Assert.Ignore("Install cli/local-web dependencies or set BEAM_TEST_TSC to typescript/bin/tsc.");
+
+        var a = Service("A");
+        WriteSpec(a.OpenApiPath, "A");
+        var clients = Extension("Partial", "A", "B");
+        var independent = Extension("Independent", "A");
+        Task Generate() => GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A" }, null);
+        async Task Check(string root, string dto, bool both)
+        {
+            File.WriteAllText(Path.Combine(root, "sdk.d.ts"), """
+                declare module '@beamable/sdk' {
+                  export interface BeamBase {}
+                  export interface BeamZoneSdk {}
+                  export class BeamMicroServiceClient {
+                    constructor(beam: BeamBase | BeamZoneSdk);
+                    request<T>(args: unknown): Promise<T>;
+                  }
+                }
+                """);
+            File.WriteAllText(Path.Combine(root, "consumer.ts"),
+                $"import {{ AClient }} from './AClient'; import * as Types from './types'; " +
+                $"declare const a: AClient; const result: Promise<Types.{dto}> = a.get();" +
+                (both ? "import { BClient } from './BClient'; declare const b: BClient; const second: Promise<Types.BResult> = b.get();" : ""));
+            var start = new System.Diagnostics.ProcessStartInfo("node")
+            {
+                WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                ArgumentList = { compiler, "--noEmit", "--strict", "--target", "es2020", "--module", "commonjs", "sdk.d.ts", "consumer.ts" }
+            };
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.That(process.ExitCode, Is.Zero, await output + await errors);
+        }
+
+        await Generate();
+        await Check(clients, "AResult", false);
+        var b = Service("B");
+        b.ServiceScope = "zone";
+        WriteSpec(b.OpenApiPath, "B");
+        await Generate();
+        File.Delete(b.OpenApiPath);
+        File.WriteAllText(a.OpenApiPath, File.ReadAllText(a.OpenApiPath).Replace("AResult", "ChangedResult"));
+        await Generate();
+        await Check(clients, "AResult", true);
+        await Check(independent, "ChangedResult", false);
+        WriteSpec(b.OpenApiPath, "B");
+        await Generate();
+        await Check(clients, "ChangedResult", true);
     }
 
     [Test]
@@ -949,14 +1005,33 @@ public class DeploymentBuildTests
         var b = Service("B");
         var path = Extension("Both", "A", "B");
         WriteSpec(a.OpenApiPath, "A");
-        Directory.CreateDirectory(Path.Combine(path, "types"));
-        var index = Path.Combine(path, "types", "index.ts");
-        File.WriteAllText(index, "original");
+        WriteSpec(b.OpenApiPath, "B");
         var build = new DeploymentBuild(_manifest, new() { a, b });
         await build.GenerateClients();
-        Assert.That(File.Exists(Path.Combine(path, "AClient.ts")), Is.True);
-        Assert.That(File.Exists(Path.Combine(path, "BClient.ts")), Is.False);
-        Assert.That(File.ReadAllText(index), Is.EqualTo("original"));
+        var files = Directory.GetFiles(path, "*.ts", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
+        Assert.That(files, Has.Count.EqualTo(3));
+        File.Delete(b.OpenApiPath);
+        File.WriteAllText(a.OpenApiPath, File.ReadAllText(a.OpenApiPath).Replace("AResult", "ChangedResult"));
+        var logger = new Mock<ILogger>();
+        logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var saved = BeamableZLoggerProvider.LogContext.Value;
+        try
+        {
+            BeamableZLoggerProvider.LogContext.Value = logger.Object;
+            await build.GenerateClients();
+            foreach (var (file, bytes) in files) Assert.That(File.ReadAllBytes(file), Is.EqualTo(bytes), file);
+            var warnings = logger.Invocations.Where(i => i.Method.Name == "Log" && (LogLevel)i.Arguments[0] == LogLevel.Warning)
+                .Select(i => i.Arguments[2].ToString()).ToList();
+            Assert.That(warnings.Single(), Does.Contain("Both").And.Contain("B").And.Contain("pe-client"));
+            WriteSpec(b.OpenApiPath, "B");
+            logger.Invocations.Clear();
+            await build.GenerateClients();
+            Assert.That(logger.Invocations.Any(i => i.Method.Name == "Log" && (LogLevel)i.Arguments[0] == LogLevel.Warning), Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(path, "AClient.ts")), Does.Contain("Types.ChangedResult"));
+            Assert.That(File.ReadAllText(Path.Combine(path, "types", "index.ts")), Does.Contain("ChangedResult").And.Contain("BResult"));
+        }
+        finally { BeamableZLoggerProvider.LogContext.Value = saved; }
+        File.Delete(b.OpenApiPath);
         Assert.That((await BeamoServiceDefinition.ReloadFederationsData(b.OpenApiPath)).Federations, Is.Empty);
         File.WriteAllText(b.OpenApiPath, """{"openapi":"3.0.1","paths":{}}""");
         Assert.ThrowsAsync<OpenApiException>(() => build.GenerateClients());

@@ -332,12 +332,14 @@ public class WebClientCodeGenerator
 		clientFile.AddDeclaration(tsDeclare);
 	}
 
+	internal string ClientFileName => _clientFile.FileName + (IsTypeScript ? ".ts" : ".js");
+	internal string RenderClient() => _clientFile.Render();
+
 	public string GenerateClientCode(string clientsOutputDirectory)
 	{
-		var extension = IsTypeScript ? ".ts" : ".js";
 		Directory.CreateDirectory(clientsOutputDirectory);
-		var clientFilePath = Path.Combine(clientsOutputDirectory, $"{_clientFile.FileName}{extension}");
-		WriteIfChanged(clientFilePath, _clientFile.Render());
+		var clientFilePath = Path.Combine(clientsOutputDirectory, ClientFileName);
+		WriteIfChanged(clientFilePath, RenderClient());
 		return clientFilePath;
 	}
 
@@ -347,27 +349,29 @@ public class WebClientCodeGenerator
 	/// </summary>
 	public static string GenerateClientTypes(IEnumerable<WebClientCodeGenerator> generators, string typesOutputDirectory)
 	{
-		var tsClientTypeFile = new TsFile("index");
-
-		// A type reachable from more than one endpoint (e.g. a request/response DTO shared by two
-		// callables) is collected once per referencing endpoint, which would emit duplicate
-		// `export type` declarations that fail to compile. Collapse by type name, keeping the first occurrence.
-		var seenTypeNames = new HashSet<string>();
-		foreach (var clientType in generators.SelectMany(g => g._clientTypes))
-		{
-			if (!seenTypeNames.Add(clientType.Name))
-				continue;
-			tsClientTypeFile.AddDeclaration(clientType);
-		}
-
-		if (seenTypeNames.Count == 0)
-			return string.Empty;
-
+		var content = RenderTypes(generators, out _);
+		if (content == null) return string.Empty;
 		Directory.CreateDirectory(typesOutputDirectory);
-		var clientTypeFilePath = Path.Combine(typesOutputDirectory, $"{tsClientTypeFile.FileName}.ts");
-		WriteIfChanged(clientTypeFilePath, tsClientTypeFile.Render());
+		var path = Path.Combine(typesOutputDirectory, "index.ts");
+		WriteIfChanged(path, content);
+		return path;
+	}
 
-		return clientTypeFilePath;
+	// Standalone web generation retains its first-declaration behavior. A portal extension
+	// also needs to know when two clients disagree about a shared type.
+	internal static string RenderTypes(IEnumerable<WebClientCodeGenerator> generators, out string conflict)
+	{
+		conflict = null;
+		var file = new TsFile("index");
+		var types = new Dictionary<string, TsTypeAlias>();
+		foreach (var type in generators.SelectMany(g => g._clientTypes))
+		{
+			if (types.TryAdd(type.Name, type))
+				file.AddDeclaration(type);
+			else if (types[type.Name].Render() != type.Render())
+				conflict ??= type.Name;
+		}
+		return types.Count == 0 ? null : file.Render();
 	}
 
 	/// <summary>

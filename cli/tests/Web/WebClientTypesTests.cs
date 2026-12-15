@@ -196,6 +196,46 @@ public class WebClientTypesTests
 		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, manifest);
 
 		Assert.That(File.ReadAllText(TypesPath(ext)), Is.EqualTo("export type BResult = { value: string; };"));
+		Assert.That(File.Exists(Path.Combine(ext, "beamable", "clients", "SvcAClient.ts")), Is.False);
+	}
+
+	[Test]
+	public void MissingDependencyOnCleanCheckoutStillGeneratesMatchingTypes()
+	{
+		var ext = Extension("ext", "SvcA", "SvcB");
+		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, Manifest(("SvcA", Doc("SvcA", "AResult")), ("SvcB", null)));
 		StringAssert.Contains("Promise<Types.AResult>", Client(ext, "SvcA"));
+		StringAssert.Contains("export type AResult", File.ReadAllText(TypesPath(ext)));
+	}
+
+	[Test]
+	public void ConflictingDeclarationsDoNotReplaceAnExistingSet()
+	{
+		var ext = Extension("ext", "SvcA", "SvcB");
+		var b = Doc("SvcB", "Shared");
+		var manifest = Manifest(("SvcA", Doc("SvcA", "Shared")), ("SvcB", b));
+		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, manifest);
+		var before = Directory.GetFiles(ext, "*.ts", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
+		var schema = b.Paths["/Get"].Operations[OperationType.Post].Responses["200"].Content["application/json"].Schema;
+		schema.Properties["value"].Type = "integer";
+		b.Info.Title = "Renamed";
+		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, manifest);
+		Assert.That(Directory.GetFiles(ext, "*.ts", SearchOption.AllDirectories), Is.EquivalentTo(before.Keys));
+		foreach (var pair in before) Assert.That(File.ReadAllBytes(pair.Key), Is.EqualTo(pair.Value));
+	}
+
+	[Test]
+	public void UnwritableLastClientLeavesTheWholeSetIntact()
+	{
+		var ext = Extension("ext", "SvcA", "SvcB");
+		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, Manifest(("SvcA", Doc("SvcA", "Old"))));
+		var index = File.ReadAllBytes(TypesPath(ext));
+		var client = Client(ext, "SvcA");
+		Directory.CreateDirectory(Path.Combine(ext, "beamable", "clients", "SvcBClient.ts"));
+		var manifest = Manifest(("SvcA", Doc("SvcA", "New")), ("SvcB", Doc("SvcB", "BResult")));
+		Assert.Throws<IOException>(() => PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, manifest));
+		Assert.That(File.ReadAllBytes(TypesPath(ext)), Is.EqualTo(index));
+		Assert.That(Client(ext, "SvcA"), Is.EqualTo(client));
+		Assert.That(Directory.GetFiles(ext, "*.tmp", SearchOption.AllDirectories), Is.Empty);
 	}
 }
