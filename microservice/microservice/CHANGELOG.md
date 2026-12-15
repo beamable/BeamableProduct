@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
 - Reading a list that holds a `null` through `JsonSerializable` no longer throws.
 - `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
 
 ## [7.4.1]
 

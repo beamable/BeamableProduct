@@ -198,7 +198,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 		void TapeObject(JsonTape tape)
 		{
-			int node = tape.Add((int)JsonTapeKind.Object, _pos, 0);
+			int node = tape.AddObject(_pos);
 			int count = 0;
 
 			// a name that is there twice has to be known, because a search finds the first one

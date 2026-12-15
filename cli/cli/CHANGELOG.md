@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
 - `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
 - `BeamContentId.ToJson`, `BeamContentManifestId.ToJson`, `BeamPid.ToJson` and `BeamStats.ToJson` escape the value.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- `beam unity release-shared-code` refuses an `--extra-source` destination, or a package relative path, that leads outside its target folder.
 
 ### Added
 

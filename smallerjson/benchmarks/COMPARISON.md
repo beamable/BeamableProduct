@@ -49,6 +49,75 @@ What the numbers say:
 - Unity 2021.3 and Unity 6 give the same numbers within a few percent. .NET 10 is faster than .NET 8 for every
   version, and the gaps between the versions stay about the same.
 
+## After the review (2026-12-15)
+
+The tables in this document describe commit `8b0911dc9`. The branch changed after that: fixes before the review, and
+the changes the review of the pull request asked for (one dictionary for each object of a document, `Populate` at
+every depth, a nesting limit, a linear check for repeated keys). This section says what those changes cost and what
+the tables above leave out. It was measured on the same machine in a session of its own, on .NET 10 only; the Unity
+players were not built again.
+
+**What the review changes cost.** `e3df33f23` is the commit that was reviewed. Times are the median, memory is
+allocated per call.
+
+| Scenario | reviewed | now | time | reviewed | now | memory |
+|---|---:|---:|---:|---:|---:|---:|
+| `Parse_Large` | 514.2 μs | 520.3 μs | +1% | 995.1 KB | 995.1 KB | 0% |
+| `Parse_Numbers` | 206.6 μs | 202.6 μs | -2% | 312.7 KB | 312.7 KB | 0% |
+| `FromJson_Small` | 1.23 μs | 1.26 μs | +3% | 1.7 KB | 1.8 KB | +9% |
+| `FromJson_Medium` | 22.9 μs | 23.7 μs | +4% | 35.2 KB | 36.5 KB | +4% |
+| `FromJson_Large` | 601.2 μs | 634.5 μs | +6% | 869.0 KB | 892.8 KB | +3% |
+| `ReadObject_Large` | 722.3 μs | 710.3 μs | -2% | 796.1 KB | 796.2 KB | 0% |
+| `ToJson_Large` | 338.3 μs | 344.7 μs | +2% | 500.3 KB | 500.3 KB | 0% |
+| `WriteObject_Large` | 281.6 μs | 282.6 μs | 0% | 485.6 KB | 485.6 KB | 0% |
+| `WriteTree_Large` | 295.0 μs | 289.3 μs | -2% | 485.6 KB | 485.6 KB | 0% |
+| `ContentEntries250_Read` | 151.3 μs | 139.6 μs | -8% | 311.9 KB | 259.5 KB | -17% |
+| `Svc_Request_Typical` | 65.8 μs | 64.9 μs | -1% | 123.5 KB | 125.7 KB | +2% |
+| `Svc_Request_Heavy` | 675.9 μs | 679.7 μs | +1% | 1.00 MB | 1.02 MB | +2% |
+
+- Parsing and writing are where they were. Differences of one or two percent are what a second run changes.
+- **`FromJson` pays for the one fix that touches its path**: 3% to 6% in time, 3% to 9% in memory. A load stream
+  now keeps the dictionary it hands out for each object, so that a serializer which changes one sees the change
+  through every other reference, as on main. Against main, `FromJson_Large` is at -43% time and -47% memory
+  (1116.6 μs and 1673.9 KB on main).
+- Reading 250 content definitions got faster and lighter. Most likely that is the stream no longer parsing an
+  object a second time when a serializer asks for a value with `GetValue`, as `SerializeEnum` does.
+- A whole request is unchanged in time and allocates 2% more.
+
+**The summary above is too good for two rows, and has been since before the review.** Between `8b0911dc9` and the
+reviewed commit, fixes made the tree and the stream read allocate more. With today's numbers against main, on
+.NET 10:
+
+| | in the summary | now |
+|---|---:|---:|
+| `Parse_Large`, memory | -30% | **-26.4%** (995.1 KB against 1.32 MB) |
+| `FromJson_Large`, memory | -57% | **-47%** (892.8 KB against 1673.9 KB) |
+| `FromJson_Large`, time | -45% | -43% |
+
+So untyped parsing is short of a 30% cut in allocation: -26.4% on .NET, which is also what the reviewer measured
+on an i7-13700HX, with an estimated -25.5% on Mono there. What is left is the tree itself: an `ArrayDict` with its
+two arrays for each object, and a box for each number. Reading into a generated model is past 30%.
+
+**Writing a tree for the first time.** `WriteTree_Large` writes the same tree again and again. The first write of an
+`ArrayDict` checks whether a key is there twice, and keeps the answer, so the rows above measure writes after that
+check. Two scenarios parse a new tree for every write; the parse of the same document is measured next to them and
+taken away:
+
+| First write of a new tree | main | reviewed | now | now against main |
+|---|---:|---:|---:|---:|
+| 500 items (`WriteTree_Fresh_Large` less `Parse_Large`) | 0.67 ms | | 0.39 ms | -43% |
+| One object with 4096 keys (`WriteTree_Fresh_WideObject` less `Parse_WideObject`) | 10.29 ms | 10.00 ms | 0.31 ms | 33 times faster |
+| The same 500 items, written before (`WriteTree_Large`) | 0.60 ms | | 0.27 ms | -55% |
+
+At the reviewed commit the first write of a wide object compared every key with every other key, as main does on
+every write. It now uses a set above 16 keys, and a tree that comes from a `JsonTape` knows the answer already. The
+set costs memory on that first write: 744 KB for parse and write of the 4096 keys, against 429 KB at the reviewed
+commit and 938 KB on main.
+
+**Not measured.** The payload of these benchmarks has not been run on Android with IL2CPP, or in a WebGL player.
+The builds for those platforms pass. Until those runs exist, the Unity columns of this document stand for Mono on a
+desktop only.
+
 ## Unity 7 (CoreCLR, .NET 10)
 
 Unity 7000.0.0a23 is an alpha. Its desktop player has no Mono: it runs scripts on CoreCLR, here .NET 10.0.10. It is

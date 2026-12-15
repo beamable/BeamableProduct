@@ -83,6 +83,9 @@ namespace Beamable.Serialization.SmallerJSON
 		private ArrayDict _handedFirst;
 		private ArrayDict[] _handed;
 		private int _handedCount;
+
+		// how many objects the document has: no more dictionaries than that are handed out.
+		private int _objectCount;
 		private int _handedLastStart;
 		private bool _handedInOrder = true;
 		private object _gate;
@@ -160,6 +163,12 @@ namespace Beamable.Serialization.SmallerJSON
 			{
 				_cachedSlots = slots;
 			}
+		}
+
+		internal int AddObject(int start)
+		{
+			++_objectCount;
+			return Add((int)JsonTapeKind.Object, start, 0);
 		}
 
 		internal int Add(int kindAndFlag, int start, int end)
@@ -287,7 +296,16 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 			else if (_handedCount == _handed.Length)
 			{
-				Array.Resize(ref _handed, _handedCount * 2);
+				// a document that is read through a stream hands out a dictionary for nearly
+				// every object it has. Once there are more than a few, the list goes to that
+				// size at once: growing it by doubling allocates three times as much.
+				int size = _handedCount * 2;
+				if (_objectCount > _handedCount && (_handedCount >= 16 || size > _objectCount))
+				{
+					size = _objectCount;
+				}
+
+				Array.Resize(ref _handed, size);
 			}
 
 			// members are mostly read in the order of the text, which keeps the list sorted.

@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JsonSerializable.ToJson` escapes object keys and control characters.
 - `PresenceService.SetPlayerStatus` and the `ToJson` of `BeamContentId`, `BeamContentManifestId`, `BeamPid` and `BeamStats` escape quotes and backslashes in their text.
 - Reading a `Color` that is missing from the JSON no longer throws, and a `Gradient` written by `JsonSerializable` can be read back.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
 - The Content window no longer reports "Publishing paused" after a publish succeeds.
 
