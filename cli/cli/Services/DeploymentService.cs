@@ -2642,18 +2642,19 @@ public partial class DeployUtil
 			(includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) &&
 			(excludeBeamoIds == null || !excludeBeamoIds.Contains(d.BeamoId))).ToList();
 		var selected = included.Where(d => d.Protocol == BeamoProtocolType.HttpMicroservice).ToList();
+		var token = selected.Count == 0 ? CancellationToken.None : provider.GetService<AppLifecycle>().CancellationToken;
+		var dotnet = selected.Count == 0 ? null : provider.GetService<IAppContext>().DotnetPath;
 		if (!useSequentialBuild && selected.Count > 0)
-			await DeploymentBuild.RestorePortalImports(localManifest, selected, slnArg.AppContext.DotnetPath,
-				slnArg.SolutionFilePath, slnArg.Lifecycle.CancellationToken);
+			await DeploymentBuild.RestorePortalImports(localManifest, selected, dotnet,
+				slnArg.SolutionFilePath, token);
 		var build = new DeploymentBuild(localManifest, selected);
 		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
 		var reports = new Dictionary<string, BuildImageSourceOutput>();
 		var publishSucceeded = false;
-		var token = selected.Count == 0 ? CancellationToken.None : slnArg.Lifecycle.CancellationToken;
 		if (!useSequentialBuild && selected.Count > 0)
 		{
 			await build.PrepareCollectors(localManifest, selected, token);
-			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, token);
+			await build.PrepareReleaseReferences(dotnet, parallelism, token);
 			(reports, publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
 				deferPortalClients: build.DeferPortalClients);
 		}
@@ -2673,7 +2674,7 @@ public partial class DeployUtil
 			var overlap = publishSucceeded && build.CanOverlapImages(localManifest, selected, reports, parallelism);
 			images = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
 				workers => useSequentialBuild || failed ? Task.CompletedTask :
-					build.PrepareHost(slnArg.AppContext.DotnetPath, workers, token),
+					build.PrepareHost(dotnet, workers, token),
 				i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
 					reports.GetValueOrDefault(selected[i].BeamoId)), token, overlap,
 				i => string.IsNullOrEmpty(reports.GetValueOrDefault(selected[i].BeamoId).service));
@@ -2690,7 +2691,7 @@ public partial class DeployUtil
 				{
 					var service = selected[i];
 					services[i] = await CreateServiceReference(service, localManifest.HttpMicroserviceLocalProtocols[service.BeamoId],
-						build, images[i], slnArg.AppContext.DotnetPath, ct);
+						build, images[i], dotnet, ct);
 				});
 			token.ThrowIfCancellationRequested();
 			await build.GenerateClients();
