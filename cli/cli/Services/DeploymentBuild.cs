@@ -73,10 +73,7 @@ internal sealed class DeploymentBuild
         // waiting for EOF long after the restore process has exited.
         var args = new List<string> { "restore", "-nodeReuse:false" };
         if (!string.IsNullOrEmpty(solution)) args.Add(solution);
-        var result = await Cli.Wrap(dotnet).WithArguments(args)
-            .WithStandardOutputPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
-            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Log.Verbose(line)))
-            .WithValidation(CommandResultValidation.None).ExecuteAsync(token);
+        var result = await ExecuteBuild(Cli.Wrap(dotnet).WithArguments(args), timing, token);
         if (result.ExitCode != 0)
         {
             timing?.Finish("failed", "msbuild-owned");
@@ -114,6 +111,35 @@ internal sealed class DeploymentBuild
             service.OpenApiPath = protocol.ExpectedOpenApiDocPath = path;
         }
         timing?.Finish();
+    }
+
+    // Arbitrary MSBuild output may contain credentials. Only retain bounded diagnostic codes.
+    private static async Task<CommandResult> ExecuteBuild(Command command, PublishTiming timing, CancellationToken token)
+    {
+        command = command.WithValidation(CommandResultValidation.None);
+        if (timing == null) return await command.ExecuteAsync(token);
+
+        var codes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void Capture(string line)
+        {
+            if (codes.Count >= 12) return;
+            var match = System.Text.RegularExpressions.Regex.Match(line, @"\b(?:MSB|NU|CS|NETSDK)\d{4,5}\b");
+            if (match.Success) codes.Enqueue(match.Value);
+        }
+        var process = command.WithStandardOutputPipe(PipeTarget.ToDelegate(Capture))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(Capture)).ExecuteAsync(token);
+        timing.Diagnostic($"pid={process.ProcessId} started");
+        try
+        {
+            var result = await process;
+            timing.Diagnostic($"exit={result.ExitCode} elapsed_ms={result.RunTime.TotalMilliseconds:F0} codes=[{string.Join(",", codes)}]");
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            timing.Finish("cancelled");
+            throw;
+        }
     }
 
     internal DeploymentBuild(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected)
@@ -480,8 +506,8 @@ internal sealed class DeploymentBuild
                 env[MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = log;
                 env[MsBuildSolutionLogger.TIMING_ENV_VAR] = "1";
             }
-            var result = await Cli.Wrap(dotnet).WithArguments(args).WithEnvironmentVariables(env)
-                .WithValidation(CommandResultValidation.None).ExecuteAsync(token);
+            timing?.Diagnostic($"configuration={configuration} workers={parallelism} projects=[{string.Join(",", projects.Select(p => p.Id))}]");
+            var result = await ExecuteBuild(Cli.Wrap(dotnet).WithArguments(args).WithEnvironmentVariables(env), timing, token);
             if (log != null) timing?.ReadBuildTargets(log);
             if (result.ExitCode != 0)
             {
@@ -495,7 +521,11 @@ internal sealed class DeploymentBuild
                 var path = project.Spec(configuration);
                 if (IsFresh(path, before[project.Id]))
                     specs.Add(project.Id, path);
-                else PublishTiming.Skip("openapi.reuse", "missing-or-unchanged", project.Id);
+                else
+                {
+                    timing?.Diagnostic($"project={project.Id} expected={Path.GetRelativePath(Path.GetDirectoryName(project.Project), path)} before={before[project.Id]:O} after={File.GetLastWriteTimeUtc(path):O}");
+                    PublishTiming.Skip("openapi.reuse", "missing-or-unchanged", project.Id);
+                }
             }
             timing?.Finish();
         }

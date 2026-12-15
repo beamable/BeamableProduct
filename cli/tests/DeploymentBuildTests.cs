@@ -200,6 +200,7 @@ public class DeploymentBuildTests
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
                     <TargetFramework>net10.0</TargetFramework>
+                    <UseSharedCompilation>false</UseSharedCompilation>
                     <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
                     <NuGetAudit>false</NuGetAudit>
                   </PropertyGroup>
@@ -234,8 +235,10 @@ public class DeploymentBuildTests
         protocol.Metadata = projects[0];
         Extension("Portal", "A");
         var selected = new List<BeamoServiceDefinition> { service };
-        await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", solution, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromMinutes(1));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        using var timing = PublishTiming.Begin("plan", () => Environment.TickCount64, TestContext.Progress.WriteLine);
+        await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", solution, deadline.Token);
+        timing.Finish();
         Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.True);
         Assert.That(projects[1].msbuildProject.GetPropertyValue("BeamClientGenOutputDir"), Is.Not.Empty);
         Assert.That(File.Exists(Path.Combine(_root, "Other", "obj", "Other.csproj.nuget.g.targets")), Is.True);
@@ -298,6 +301,7 @@ public class DeploymentBuildTests
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
                     <TargetFramework>net10.0</TargetFramework>
+                    <UseSharedCompilation>false</UseSharedCompilation>
                     <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
                     <NuGetAudit>false</NuGetAudit>
                   </PropertyGroup>
@@ -322,8 +326,13 @@ public class DeploymentBuildTests
         const string shared = """<ProjectReference Include="../Shared/Shared.csproj" />""";
         var a = ProjectFile("A", shared);
         var b = ProjectFile("B", shared + """<ProjectReference Include="../A/A.csproj" GenerateBeamClient="true" />""");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var lines = new List<string>();
-        using var root = PublishTiming.Begin("plan", () => 0, lines.Add);
+        using var root = PublishTiming.Begin("plan", () => 0, line =>
+        {
+            lines.Add(line);
+            TestContext.Progress.WriteLine(line);
+        });
         BeamoServiceDefinition Local(DeploymentBuild.HostProject host)
         {
             var definition = Service(host.Id);
@@ -339,12 +348,12 @@ public class DeploymentBuildTests
         var selected = new List<BeamoServiceDefinition> { Local(b), service };
         var clients = Extension("Extension", "A", "B");
         var build = new DeploymentBuild(_manifest, selected);
-        await build.PrepareReleaseReferences("dotnet", 2, CancellationToken.None);
+        await build.PrepareReleaseReferences("dotnet", 2, deadline.Token);
         Assert.That(File.Exists(a.Spec("Release")), Is.True);
         Assert.That(File.Exists(b.Spec("Release")), Is.False);
         Assert.That(build.Specifications, Is.Empty);
 
-        await build.PrepareHost("dotnet", 2, CancellationToken.None);
+        await build.PrepareHost("dotnet", 2, deadline.Token);
         root.Finish();
         Assert.That(build.Specifications.Values, Is.EquivalentTo(new[] { a.Spec("Debug"), b.Spec("Debug") }));
         Assert.That(File.ReadAllLines(Path.Combine(_root, "Shared", "builds.txt")), Has.Length.EqualTo(2));
@@ -361,7 +370,7 @@ public class DeploymentBuildTests
         File.WriteAllText(Path.Combine(_root, "A", "current.json"),
             """{"openapi":"3.0.1","info":{"title":"A","version":"2"},"paths":{}}""");
         var next = new DeploymentBuild(_manifest, selected);
-        await next.PrepareHost("dotnet", 2, CancellationToken.None);
+        await next.PrepareHost("dotnet", 2, deadline.Token);
         config = await next.LoadFederations(service, "net10.0", "must-not-run", CancellationToken.None);
         Assert.That(config.Federations, Is.Empty);
         await next.GenerateClients();

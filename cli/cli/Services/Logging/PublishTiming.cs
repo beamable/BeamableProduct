@@ -68,6 +68,8 @@ internal sealed class PublishTiming : IDisposable
         await Measure(phase, async () => { await work(); return true; }, subject);
     }
 
+    internal void Diagnostic(string message) => _run.Write($"publish run={_run.Id} op={_id} {_phase} {message}");
+
     internal void ReadBuildTargets(string path)
     {
         try
