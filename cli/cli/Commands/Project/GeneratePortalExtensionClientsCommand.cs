@@ -61,7 +61,8 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 		// fails the post-build `generate pe-client` target, and stops the entire microservice tier
 		// from starting.
 		var extensionsToUpdate = allExtensions
-			.Where(e => e.PortalExtensionDefinition?.MicroserviceDependencies.Any(services.Contains) == true)
+			.Where(e => e.PortalExtensionDefinition?.Properties != null &&
+			            e.PortalExtensionDefinition.MicroserviceDependencies.Any(services.Contains))
 			.ToList();
 
 		var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = 8 };
@@ -78,8 +79,9 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 
 			foreach (var dependency in extension.PortalExtensionDefinition.MicroserviceDependencies)
 			{
-				if (!micros.TryGetValue(dependency, out var ms))
+				if (string.IsNullOrWhiteSpace(dependency) || !micros.TryGetValue(dependency, out var ms))
 				{
+					skippedDependencies.Add(string.IsNullOrWhiteSpace(dependency) ? "<empty>" : dependency);
 					continue;
 				}
 

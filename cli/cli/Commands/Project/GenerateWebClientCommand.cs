@@ -64,7 +64,7 @@ public class GenerateWebClientCommand :
 			generators.Add(generator);
 		}
 
-		if (!WebClientCodeGenerator.IsTypeScript)
+		if (generators.Count == 0 || !generators[0].IsTypeScript)
 			return Task.FromResult(result);
 
 		var typesOutputDirectory = Path.Combine(args.outputDirectory, "beamable/clients/types");

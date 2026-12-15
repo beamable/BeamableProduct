@@ -94,7 +94,7 @@ public class PortalExtensionAddDependencyCommand : AppCommand<PortalExtensionAdd
 		var isZoneExtension = IsZoneExtension(extensionPath);
 		var clientsOutputDirectory = Path.Combine(extensionPath, "beamable/clients");
 		var generators = new List<WebClientCodeGenerator>();
-		var skippedDependencies = new List<string>();
+		var skippedDependencies = dependencies.Except(manifest.HttpMicroserviceLocalProtocols.Keys).ToList();
 
 		foreach ((string beamId, HttpMicroserviceLocalProtocol localProtocol) in manifest.HttpMicroserviceLocalProtocols)
 		{

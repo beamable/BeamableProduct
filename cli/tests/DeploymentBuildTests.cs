@@ -2,6 +2,8 @@ using Beamable.Common.Dependencies;
 using cli.DeploymentCommands;
 using cli.Deployment.Services;
 using cli.Services;
+using cli.Services.Web;
+using cli.Commands.Project;
 using Beamable.Server;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Locator;
@@ -544,6 +546,34 @@ public class DeploymentBuildTests
         Assert.That(File.Exists(Path.Combine(second, "AClient.ts")), Is.True);
         var types = File.ReadAllText(Path.Combine(first, "types", "index.ts"));
         Assert.That(types, Does.Contain("AResult").And.Contain("BResult"));
+    }
+
+    [TestCase("Undiscovered")]
+    [TestCase(null)]
+    public async Task UndiscoveredDependencyPreservesSharedTypes(string dependency)
+    {
+        var a = Service("A");
+        WriteSpec(a.OpenApiPath, "A");
+        Extension("Malformed");
+        _manifest.ServiceDefinitions.Last().PortalExtensionDefinition.Properties = null!;
+        var clients = Extension("Partial", "A", dependency);
+        var index = Path.Combine(Directory.CreateDirectory(Path.Combine(clients, "types")).FullName, "index.ts");
+        File.WriteAllText(index, "original");
+        await GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A" }, null);
+        Assert.That(File.Exists(Path.Combine(clients, "AClient.ts")), Is.True);
+        Assert.That(File.ReadAllText(index), Is.EqualTo("original"));
+    }
+
+    [Test]
+    public async Task InterleavedWebGenerationDoesNotChangePortalClientLanguage()
+    {
+        var a = Service("A");
+        WriteSpec(a.OpenApiPath, "A");
+        var (_, document) = await BeamoServiceDefinition.TryGetOpenApiDocument(a.OpenApiPath);
+        var portal = new WebClientCodeGenerator(document, "ts");
+        var web = new WebClientCodeGenerator(document, "js");
+        Assert.That(portal.GenerateClientCode(_root), Does.EndWith("AClient.ts"));
+        Assert.That(web.GenerateClientCode(_root), Does.EndWith("AClient.js"));
     }
 
     [Test]
