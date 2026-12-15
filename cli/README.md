@@ -28,6 +28,18 @@ local build as skipped.
 - `openapi.host_build` groups compatible projects. Marked C# project references can
   also require Release specs before the Unix publish. `openapi.run_and_build` covers
   a per-service fallback, including compilation and execution.
+- `workspace.projects` includes MSBuild evaluation. Deployments share parsed SDK imports
+  only within a single scan. `plan.remote_v2` fetches the snapshot for both planning
+  views. Release still checks the remote checksum independently.
+- `collector.prepare` records a missing collector or configuration for compatible
+  projects. The runtime still copies both files. Use `exec_tasks` on
+  `msbuild.ResolveAndCopyCollectorFiles` to distinguish a command launch from a copy.
+- `publish.overlap` covers the Debug host build and Docker builds running together
+  after Unix staging. The CLI splits `--max-parallel-count` between them. The
+  `service.reference` phase follows both and includes federation reads. Sequential
+  builds, incomplete staging, and unrecognized Dockerfiles retain the original order.
+- `release.images` reports `reason=no-images` when no selected service needs an image.
+  Portal assets and the release manifest are still processed.
 - Compare repeated runs with the same project selection, runner and packages.
   Measure cold and warm builds separately and confirm the result with verbose logging off.
 
