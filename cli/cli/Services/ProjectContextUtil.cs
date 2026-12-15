@@ -492,7 +492,7 @@ public static class ProjectContextUtil
 			var fileReader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 			using var streamReader = new StreamReader(fileReader);
 			string line = string.Empty;
-			while (string.IsNullOrEmpty(line))
+			while (line == string.Empty)
 			{
 				// read through the first whitespace of a file until the first actual content...
 				line = streamReader.ReadLine()?.Trim();
@@ -524,7 +524,9 @@ public static class ProjectContextUtil
 			};
 
 			var fullPath = Path.GetFullPath(path);
-			var buildProject = imports?.GetLoadedProjects(fullPath).FirstOrDefault() ?? LoadProjectFresh(fullPath, imports);
+			// MSBuild's loaded-project lookup can match a different file by case on Linux.
+			var loaded = imports?.GetLoadedProjects(fullPath).FirstOrDefault();
+			var buildProject = loaded?.FullPath == fullPath ? loaded : LoadProjectFresh(fullPath, loaded == null ? imports : null);
 
 			// Log.Verbose($"loaded csproj - {sw.ElapsedMilliseconds}");
 

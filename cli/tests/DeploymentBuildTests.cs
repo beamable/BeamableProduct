@@ -186,6 +186,14 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public void DeploymentScanSkipsWhitespaceOnlyProject()
+    {
+        var path = Path.Combine(_root, "Empty.csproj");
+        File.WriteAllText(path, "  \n ");
+        Assert.That(ProjectContextUtil.FindCsharpProjects(_root, new[] { path }, shareProjectImports: true), Is.Empty);
+    }
+
+    [Test]
     public void DeployScanReusesImportsOnlyWithinOneInvocation()
     {
         var props = Path.Combine(_root, "shared.props");
