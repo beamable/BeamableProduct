@@ -1845,6 +1845,12 @@ public class NamedOpenApiSchema
 			differences.Add("formats are different");
 		}
 
+		// enum values must match, in order: they are what goes on the wire.
+		if (!a.Enum.Select(EnumValue).SequenceEqual(b.Enum.Select(EnumValue)))
+		{
+			differences.Add("enum values are different");
+		}
+
 		// required fields must set equal
 		if (!a.Required.SetEquals(b.Required))
 		{
@@ -1943,6 +1949,15 @@ public class NamedOpenApiSchema
 		}
 
 		return differences.Count == 0;
+	}
+
+	private static string EnumValue(IOpenApiAny value)
+	{
+		using var sw = new StringWriter();
+		var writer = new OpenApiJsonWriter(sw);
+		value.Write(writer, OpenApiSpecVersion.OpenApi3_0);
+		writer.Flush();
+		return sw.ToString();
 	}
 
 	private static bool AreExtensionsEqual(
