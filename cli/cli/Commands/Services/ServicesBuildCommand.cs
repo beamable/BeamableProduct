@@ -401,7 +401,8 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		bool pull=false,
 		string[] tags=null,
 		BuildImageSourceOutput report=default,
-		DockerStatusCommandOutput dockerStatus = null)
+		DockerStatusCommandOutput dockerStatus = null,
+		CancellationToken cancellationToken = default)
 	{
 		// a fake number of "steps" that the tarball is allotted. 
 		const int tarBallSteps = 2; // TODO: there is no tarball step anymore, so the loading around it doesn't make sense
@@ -644,7 +645,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 			}));
 		
 		using var dockerBuild = PublishTiming.Start("docker.build", id);
-		var result = await command.ExecuteAsync();
+		var result = await command.ExecuteAsync(cancellationToken);
 		dockerBuild?.Finish(result.ExitCode == 0 ? "ok" : "failed");
 
 		// Resolve the built image's canonical store id via `docker inspect` on the tag we just applied.
@@ -664,7 +665,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 					.WithArguments($"inspect {primaryTag} --format {{{{.Id}}}}")
 					.WithValidation(CommandResultValidation.None)
 					.WithStandardOutputPipe(PipeTarget.ToStringBuilder(inspectBuffer))
-					.ExecuteAsync();
+					.ExecuteAsync(cancellationToken);
 				inspection?.Finish(inspectResult.ExitCode == 0 ? "ok" : "failed");
 				var inspected = inspectBuffer.ToString().Trim();
 				if (inspected.StartsWith("sha256:"))
@@ -673,7 +674,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 					Log.Verbose($"identified image id for service=[{id}] via docker inspect image=[{imageId}]");
 				}
 			}
-			catch (Exception e)
+			catch (Exception e) when (e is not OperationCanceledException)
 			{
 				Log.Verbose($"Could not docker inspect image id for service=[{id}]; falling back to status scrape. {e.Message}");
 			}

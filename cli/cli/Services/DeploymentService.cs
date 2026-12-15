@@ -1687,6 +1687,7 @@ public partial class DeployUtil
 		HashSet<string> includeOnlyBeamoIds = null)
 	where TArgs : CommandArgs, IHasDeployPlanArgs
 	{
+		progressHandler = SerializeProgress(progressHandler);
 		const string FetchManifestProgressName = "fetching latest";
 		const string MergingManifestProgressName = "calculating plan";
 
@@ -2259,6 +2260,7 @@ public partial class DeployUtil
 		var beamoApi = provider.GetService<IBeamBeamoApi>();
 		var beamo = provider.GetService<BeamoLocalSystem>();
 
+		progressHandler = SerializeProgress(progressHandler);
 		using var releaseSetup = PublishTiming.Start("release.prepare");
 		var servicesToUpload = new HashSet<string>(plan.servicesToUpload);
 		var hasImages = plan.manifest.manifest.Any(s => servicesToUpload.Contains(s.serviceName));
@@ -2771,6 +2773,18 @@ public partial class DeployUtil
 
 
 
+	// Workers can create and update progress tasks concurrently. The UI and result stream
+	// are shared within one command, so serialize just the callbacks, never the build work.
+	internal static ProgressHandler SerializeProgress(ProgressHandler handler)
+	{
+		if (handler == null) return null;
+		var gate = new object();
+		return (name, ratio, known, service) =>
+		{
+			lock (gate) handler(name, ratio, known, service);
+		};
+	}
+
 	public const string BUILD_PROGRESS_PREFIX = "build ";
 
 	static async Task<BuildImageOutput> BuildServiceImage(IDependencyProvider provider,
@@ -2806,8 +2820,16 @@ public partial class DeployUtil
 				}
 				report = await ServicesBuildCommand.Build(provider, definition.BeamoId, forceCpu: true,
 					report: existingSourceReport, logMessage: OnLog, dockerStatus: dockerStatus,
+					cancellationToken: provider.GetService<AppLifecycle>().CancellationToken,
 					progressMessage: progress => progressHandler?.Invoke(progressName, progress.Ratio, serviceName: definition.BeamoId));
-				progressHandler?.Invoke(progressName, 1);
+				if (!report.success && (report.sourceReport.report == null || report.sourceReport.Success))
+				{
+					report.sourceReport.report = new ProjectErrorReport
+					{
+						errors = { new ProjectErrorResult { level = "error", formattedMessage = $"Docker image build failed for {definition.BeamoId}." } }
+					};
+				}
+				progressHandler?.Invoke(progressName, report.success ? 1 : -1, serviceName: definition.BeamoId);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{

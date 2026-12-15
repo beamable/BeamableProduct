@@ -490,6 +490,24 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public void ParallelImageProgressIsSerializedPerCommand()
+    {
+        var active = 0;
+        var collisions = 0;
+        var names = new HashSet<string>();
+        var report = DeployUtil.SerializeProgress((name, ratio, known, service) =>
+        {
+            if (Interlocked.Increment(ref active) != 1) Interlocked.Increment(ref collisions);
+            Thread.SpinWait(10000);
+            names.Add(name);
+            Interlocked.Decrement(ref active);
+        });
+        Parallel.For(0, 100, i => report($"build {i}", 0, serviceName: i.ToString()));
+        Assert.That(collisions, Is.Zero);
+        Assert.That(names, Has.Count.EqualTo(100));
+    }
+
+    [Test]
     public async Task OverlapSharesBudgetAndJoinsBothStagesInSelectionOrder()
     {
         var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
