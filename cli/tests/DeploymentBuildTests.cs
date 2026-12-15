@@ -236,13 +236,50 @@ public class DeploymentBuildTests
         Extension("Portal", "A");
         var selected = new List<BeamoServiceDefinition> { service };
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        using var timing = PublishTiming.Begin("plan", () => Environment.TickCount64, TestContext.Progress.WriteLine);
+        var start = Environment.TickCount64;
+        using var timing = PublishTiming.Begin("plan", () => Environment.TickCount64 - start, TestContext.Progress.WriteLine);
         await DeploymentBuild.RestorePortalImports(_manifest, selected, "dotnet", solution, deadline.Token);
         timing.Finish();
         Assert.That(new DeploymentBuild(_manifest, selected).DeferPortalClients, Is.True);
         Assert.That(projects[1].msbuildProject.GetPropertyValue("BeamClientGenOutputDir"), Is.Not.Empty);
         Assert.That(File.Exists(Path.Combine(_root, "Other", "obj", "Other.csproj.nuget.g.targets")), Is.True);
         Assert.That(projects[2].msbuildProject.GetPropertyValue("BeamClientGenOutputDir"), Is.Empty);
+    }
+
+    [Test]
+    public async Task CancellingPortalRestoreStopsTheRunningProcess()
+    {
+        var service = Service("A");
+        Extension("Portal", "A");
+        var project = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
+        project.Xml.RemoveChild(project.Xml.Targets.Single());
+        project.SetProperty("MSBuildProjectExtensionsPath", _root);
+        project.ReevaluateIfNecessary();
+
+        // Block inside a real restore target so cancelling before process startup cannot pass.
+        var slow = Path.Combine(_root, "Slow.proj");
+        var wait = OperatingSystem.IsWindows() ? "ping -n 31 127.0.0.1 &gt;nul" : "sleep 30";
+        File.WriteAllText(slow, $"""
+            <Project>
+              <Target Name="Restore">
+                <WriteLinesToFile File="started" Lines="ready" />
+                <Exec Command="{wait}" />
+              </Target>
+            </Project>
+            """);
+        var lines = new List<string>();
+        using var timing = PublishTiming.Begin("plan", () => 0, lines.Add);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var restore = DeploymentBuild.RestorePortalImports(_manifest, new() { service }, "dotnet", slow, deadline.Token);
+        while (!restore.IsCompleted && !File.Exists(Path.Combine(_root, "started")))
+            await Task.Delay(20, deadline.Token);
+        Assert.That(restore.IsCompleted, Is.False, string.Join(Environment.NewLine, lines));
+        var pid = int.Parse(lines.Single(l => l.Contains("pid=")).Split("pid=")[1].Split(' ')[0]);
+        using var process = System.Diagnostics.Process.GetProcessById(pid);
+        deadline.Cancel();
+        Assert.CatchAsync<OperationCanceledException>(async () => await restore.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.That(process.HasExited, Is.True);
+        Assert.That(lines, Has.Some.Contains("outcome=cancelled"));
     }
 
     [Test]
