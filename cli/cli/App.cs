@@ -1535,7 +1535,12 @@ public class App
 							report.AddDiagnostic(new Diagnostic(cliException.Message));
 						}
 
-						report.Render(AnsiConsole.Console);
+						// A redirected CI console can report zero dimensions. Errata copies them
+						// into a new Spectre profile, which rejects zero and masks the CLI error.
+						var console = AnsiConsole.Console;
+						if (console.Profile.Width <= 0) console.Profile.Width = 80;
+						if (console.Profile.Height <= 0) console.Profile.Height = 25;
+						report.Render(console);
 						Console.Error.WriteLine(string.Empty);
 					}
 					else
