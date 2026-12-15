@@ -40,6 +40,9 @@ object BeamableAnalytics {
     /** CoreEvent constants. */
     private const val CORE_OP = "g.core"
 
+    /** The push rail's federation namespace; the fallback for pushes sent before the rail stamped it. */
+    private const val PUSH_FEDERATION_ID = "push"
+
     /** Short fire-and-forget timeouts (ms) — must stay well within the FCM ~10s budget. */
     private const val CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 4_000
@@ -60,9 +63,8 @@ object BeamableAnalytics {
     /**
      * A funnel stage. [wire] is the CoreEvent name (`e`) the platform watches — every platform-
      * emitted name lives in the reserved `beam_` namespace, and an event under any other spelling is
-     * simply never matched (the request still returns 202). [label] is the human-readable name
-     * reported to [PushListener.onFunnelResult] and stored by older builds; it is never sent, and it
-     * keeps the pre-`beam_` spellings (delivery is still "Received").
+     * simply never matched (the request still returns 202). [label] is the human-readable stage
+     * name reported to listeners; it keeps the pre-`beam_` spellings (delivery is still "Received").
      *
      * No Converted: the platform concludes a conversion when the player meets a journey
      * objective, and ignores any a device reports.
@@ -191,8 +193,9 @@ object BeamableAnalytics {
         var accessToken = auth.token
         val alreadyRefreshed = auth.refreshed
 
-        val body = buildBatch(intent, event.funnelType).toString()
         val scope = "$cid.$pid"
+        // The schema requires cidPid, so send the resolved scope even when the push carried none.
+        val body = buildBatch(intent.copy(cidPid = scope), event.funnelType).toString()
 
         // PRIMARY: the gateway's analytics endpoint, which publishes to the `analytics.events` bus
         // the journey event consumer subscribes to. This is the ONLY device path that can reach a
@@ -420,17 +423,21 @@ object BeamableAnalytics {
         val sorted = sortedMapOf<String, Any>()
         intent.journeyId?.let { sorted["journeyId"] = it }
         intent.nodeId?.let { sorted["nodeId"] = it }
-        intent.gamerTag?.let { sorted["gamerTag"] = it }
+        // The schema types gamerTag as an integer; the push carries it as a string.
+        intent.gamerTag?.toLongOrNull()?.let { sorted["gamerTag"] = it }
         // accountId is auto-set to the user's gamerTag (the SDK-known player id); callers need
         // not send it. Falls back to an explicitly-provided accountId if one is present.
         (intent.accountId ?: intent.gamerTag)?.let { sorted["accountId"] = it }
         intent.cidPid?.let { sorted["cidPid"] = it }
+        sorted["federationId"] = intent.federationId ?: PUSH_FEDERATION_ID
         // The push's attribution stamp, echoed verbatim. outreachId is the one that decides: the
         // platform matches it against the send it parked for this recipient, and the journey and
         // node coordinates come off that row. trackId rides along for BI. Omitted when the funnel
         // wasn't triggered by a journey push; the event is still recorded, just unattributed.
         intent.outreachId?.takeIf { it.isNotEmpty() }?.let { sorted["outreachId"] = it }
-        intent.trackId?.takeIf { it.isNotEmpty() }?.let { sorted["trackId"] = it }
+        // The schema's trackId is the outreach id when the send gave none.
+        (intent.trackId?.takeIf { it.isNotEmpty() } ?: intent.outreachId?.takeIf { it.isNotEmpty() })
+            ?.let { sorted["trackId"] = it }
         // Offers relevant to this event as a SINGLE flat column holding a stringified JSON
         // array of offer objects (`[{customData,itemId,value}, ...]`). Athena has no nested-object
         // column type, so the whole array is carried as one string the reader JSON-parses — this
@@ -475,6 +482,7 @@ object BeamableAnalytics {
          */
         val outreachId: String?,
         val trackId: String?,
+        val federationId: String?,
         /** Stringified JSON array of the offer(s) this event concerns (null when none). */
         val offersJson: String?,
         /** Stringified JSON object of the free-form journey metadata (null when absent). */
@@ -501,6 +509,7 @@ object BeamableAnalytics {
             cidPid = cidPid,
             outreachId = outreachId,
             trackId = trackId,
+            federationId = federationId,
             offersJson = offersJson,
             journeyDataJson = journeyDataJson,
             deeplink = deeplink
@@ -517,6 +526,7 @@ object BeamableAnalytics {
             deeplink?.let { obj.put("deeplink", it) }
             outreachId?.let { obj.put("outreachId", it) }
             trackId?.let { obj.put("trackId", it) }
+            federationId?.let { obj.put("federationId", it) }
             offersJson?.let { obj.put("offersJson", it) }
             journeyDataJson?.let { obj.put("journeyDataJson", it) }
             obj.put("timestamp", timestamp)
@@ -538,6 +548,7 @@ object BeamableAnalytics {
                 deeplink = intent.deeplink,
                 outreachId = intent.outreachId,
                 trackId = intent.trackId,
+                federationId = intent.federationId,
                 // Stage events (offer == null) carry every offer the push held; Clicked
                 // carries just the single concerned offer. Either way the offers are re-serialized
                 // through [toAnalyticsArray] so customData is guaranteed to be a stringified JSON
@@ -581,6 +592,7 @@ object BeamableAnalytics {
                     deeplink = obj.optStringOrNull("deeplink"),
                     outreachId = obj.optStringOrNull("outreachId"),
                     trackId = obj.optStringOrNull("trackId"),
+                    federationId = obj.optStringOrNull("federationId"),
                     offersJson = obj.optStringOrNull("offersJson"),
                     journeyDataJson = obj.optStringOrNull("journeyDataJson"),
                     timestamp = obj.optLong("timestamp")

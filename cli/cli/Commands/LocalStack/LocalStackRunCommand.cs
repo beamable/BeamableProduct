@@ -659,13 +659,28 @@ public class LocalStackRunCommand
 		{
 			Log.Information($"'{runningBoard.stack}' is running in another terminal (pid {runningBoard.runnerPid}); changing it to '{args.stack}'...");
 			var answer = await LocalStackControl.Ask(runStatePath, new LocalStackControlRequest { action = "adjust", stack = args.stack },
-				TimeSpan.FromMinutes(30), args.Lifecycle.CancellationToken);
-			if (answer == null)
-				throw new CliException($"The stack in the other terminal (pid {runningBoard.runnerPid}) didn't answer. Is it still starting? Try again once it's up.");
-			if (!answer.ok)
-				throw new CliException(answer.message);
-			Log.Information(answer.message);
-			return;
+				TimeSpan.FromMinutes(30), args.Lifecycle.CancellationToken,
+				() => LocalStackBoardIO.StillRuns(LocalStackBoardIO.PathFor(runStatePath), runningBoard));
+			// It was already stopping (a stop it acknowledged, then its teardown): now it's gone, so this run starts fresh.
+			if (answer == null && !LocalStackBoardIO.StillRuns(LocalStackBoardIO.PathFor(runStatePath), runningBoard))
+			{
+				Log.Information($"The stack in the other terminal (pid {runningBoard.runnerPid}) has stopped; starting '{args.stack}' here.");
+			}
+			else
+			{
+				if (answer == null)
+				{
+					throw new CliException($"The stack in the other terminal (pid {runningBoard.runnerPid}) didn't answer. Is it still starting? Try again once it's up.");
+				}
+
+				if (!answer.ok)
+				{
+					throw new CliException(answer.message);
+				}
+
+				Log.Information(answer.message);
+				return;
+			}
 		}
 
 		var previousRun = args.dryRun ? null : LocalStackRunStateIO.Load(runStatePath);
@@ -976,6 +991,9 @@ public class LocalStackRunCommand
 				host = config.host, portalUrl = config.portalUrl,
 				logsDir = logsDir, ephemeralLogs = !args.saveLogs,
 				remoteMsHost = _remoteMs?.GatewayHost,
+				remoteMsRoleArn = _remoteMs?.RoleArn,
+				remoteMsRegion = _remoteMs?.Region,
+				remoteMsTarget = _remoteMs != null ? _targetName : null,
 				steps = aliveByName.Values.ToList()
 			};
 			LocalStackRunStateIO.Save(runStatePath, runState);
@@ -986,6 +1004,9 @@ public class LocalStackRunCommand
 		PruneStaleTempLogs(path, logsDir, aliveByName.Values.Select(e => Path.GetDirectoryName(e.stdoutLog)));
 
 		var launched = new List<Launched>();
+		// Attached, Ctrl+C waits for TearDown to delete the stack's Fargate services instead of exiting a quarter
+		// second later.
+		using var exitHold = _remoteMs != null && !args.runDetached ? args.Lifecycle.HoldExit() : null;
 		using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(args.Lifecycle.CancellationToken, args.cancel);
 		var token = cancelled.Token;
 		// A remote target is already logged into; only the local realm is ensured once the backend is up.
@@ -1061,6 +1082,10 @@ public class LocalStackRunCommand
 		// rather than duplicating it). Returned as a local function so readiness can relaunch on early exit.
 		Launched LaunchAndRegister(LocalStackStep step)
 		{
+			LocalStackBuildRecord last = null;
+			if (step.build && _builds != null)
+				lock (_launchedLock) _builds.steps.TryGetValue(step.name, out last);
+			if (last?.interrupted == true) LocalStackBuilds.ClearInterruptedOutput(step, config);
 			var l = StartStep(step, config, beamExe, beamLeading, beamWorkspaceFallback, logsDir, attached, args.saveLogs, job);
 			lock (_launchedLock)
 			{
@@ -3484,6 +3509,17 @@ public class LocalStackRunCommand
 			// Stopped, so it doesn't run on unwatched: the extension repoint once kept reinstalling packages for ten
 			// more minutes after the stack said it was up, while the services that need them had already started.
 			KillLaunched(l);
+			if (step.build && _builds != null)
+			{
+				try
+				{
+					lock (_launchedLock) LocalStackBuilds.RecordInterrupted(step, _builds, _buildsPath);
+				}
+				catch (Exception e)
+				{
+					Log.Debug($"[{step.name}] could not record the interrupted build: {e.Message}");
+				}
+			}
 			Fail(step, $"didn't finish in {seconds}s", $"did not complete within {seconds}s, so it was stopped", baseProgress, l);
 			return;
 		}
@@ -3885,6 +3921,15 @@ public class LocalStackRunCommand
 
 		if (_localWebPackages)
 			WebPackagesService.RemoveOverlay(_workspaceRoot);
+
+		// With the tunnel down, the services deployed from this stack can't reach it.
+		if (_remoteMs != null && snapshot.Any(l => string.Equals(l.Step.name, RemoteMicroservices.TunnelStepName, StringComparison.OrdinalIgnoreCase)))
+		{
+			// A bring-up that failed or was cancelled before the realm login still has the last run's saved login.
+			var cid = _targetLogin?.cid ?? LocalStackTargets.Load(_workspaceRoot, _targetName)?.cid;
+			Log.Information("Ctrl+C again skips deleting this stack's remote microservices; the shared reaper deletes them later.");
+			RemoteMicroservices.DeleteServices(_remoteMs.RoleArn, _remoteMs.Region, cid);
+		}
 	}
 
 	private static void KillPid(int pid)

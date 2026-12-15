@@ -955,6 +955,18 @@ public static class LocalStackBoardIO
 	}
 
 	/// <summary>
+	/// True while the attached run that wrote <paramref name="board"/> is still running: its board is still at
+	/// <paramref name="path"/>, written by the same run, and its process is alive. A run hosted by <c>beam server serve</c>
+	/// ends without its process exiting, so the board going is what says it has finished.
+	/// </summary>
+	public static bool StillRuns(string path, LocalStackBoardSnapshot board)
+	{
+		var current = Load(path);
+		return current != null && current.runnerPid == board.runnerPid && current.startedUtc == board.startedUtc
+		       && !IsStale(current);
+	}
+
+	/// <summary>
 	/// True when the board is left over from a run that no longer exists: an attached run's board dies with its
 	/// process (a crash can leave the file behind). A detached run's board lasts until <c>beam local stop</c>.
 	/// </summary>
