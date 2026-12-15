@@ -1883,22 +1883,6 @@ public class NamedOpenApiSchema
 			{
 				differences.Add("reference ids are different");
 			}
-
-			// the host document must be the same.
-			// var aSchema = a.GetEffective(a.Reference.HostDocument);
-			// var bSchema = b.GetEffective(b.Reference.HostDocument);
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!AreEqual(aSchema, bSchema, out moreReasons))
-				{
-					differences.AddRange(moreReasons.Select(x => $"reference - {x}"));
-				}
-				// differences.Add("reference host document titles are different");
-			}
 		}
 		else if (a.Reference == null && b.Reference != null)
 		{
@@ -2043,17 +2027,6 @@ public class NamedOpenApiSchema
 			if (!string.Equals(a.Reference.Id, b.Reference.Id))
 			{
 				return false;
-			}
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!NamedOpenApiSchema.AreEqual(aSchema, bSchema, out _))
-				{
-					return false;
-				}
 			}
 		}
 		else if (a.Reference == null && b.Reference != null)
