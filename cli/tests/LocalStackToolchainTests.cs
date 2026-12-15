@@ -2164,6 +2164,25 @@ public class LocalStackToolchainTests
 	}
 
 	/// <summary>
+	/// After <c>beam init</c> moves the workspace to another org, the stack's saved dev login is stale and gets replaced;
+	/// another realm of the same org, a target that names its org or realm, or another host is left alone (F-76).
+	/// </summary>
+	[Test]
+	public void A_saved_login_on_another_org_than_the_workspace_is_stale()
+	{
+		var dev = new LocalStackTarget { host = "https://dev.api.beamable.com" };
+		var workspace = new LocalStackTargetLogin { host = "https://dev.api.beamable.com/", cid = "222", pid = "DE_2", refreshToken = "r" };
+		LocalStackTargetLogin Saved(string cid, string pid) => new() { host = dev.host, cid = cid, pid = pid, refreshToken = "s" };
+
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, dev), Is.True);
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("222", "DE_9"), workspace, dev), Is.False, "another realm of the same org");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, new LocalStackTarget { host = dev.host, cid = "111" }), Is.False, "the target names its org");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, new LocalStackTarget { host = "https://api.beamable.com" }), Is.False, "another host");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), new LocalStackTargetLogin { host = dev.host, cid = "my-alias", pid = "DE_2", refreshToken = "r" }, dev), Is.False, "an alias can't be compared");
+		Assert.That(LocalStackTargets.IsStaleOrg(null, workspace, dev), Is.False);
+	}
+
+	/// <summary>
 	/// The org's realms come from its customer listing, which has all three: the games listing has only each game's
 	/// root, so the stack's login used to land on prod, and only prod got its zone.
 	/// </summary>
