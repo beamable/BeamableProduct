@@ -108,9 +108,6 @@ namespace Beamable.Serialization.SmallerJSON
 			return (T)Deserialize(json, typeof(T));
 		}
 
-		// The tree path is kept for compatibility tests.
-		internal static bool ReadTypedFromTape = true;
-
 		/// <summary>
 		/// Deserialize JSON into a concrete type (runtime type overload).
 		/// </summary>
@@ -119,23 +116,12 @@ namespace Beamable.Serialization.SmallerJSON
 			if (json == null) return null;
 			if (targetType == null) throw new ArgumentNullException(nameof(targetType));
 
-			if (ReadTypedFromTape)
+			// the type is filled from a tape: the tree of dictionaries and lists is not made.
+			// ConvertToType(Deserialize(json), targetType) gives the same result by way of the tree.
+			using (var tape = JsonTape.Parse(json))
 			{
-				using (var tape = JsonTape.Parse(json))
-				{
-					return ObjectMapper.ConvertFromTape(tape, JsonTape.Root, targetType);
-				}
+				return ObjectMapper.ConvertFromTape(tape, JsonTape.Root, targetType);
 			}
-
-			// First parse into SmallerJSON's object model (ArrayDict/List/primitives).
-			object root;
-			using (var parser = new StringBasedParser(json))
-			{
-				root = parser.ParseValue();
-			}
-
-			// Then materialize into the requested type.
-			return ObjectMapper.ConvertToType(root, targetType);
 		}
 
 		/// <summary>

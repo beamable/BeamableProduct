@@ -167,11 +167,12 @@ public class TypedTapeReadTests
 
 	private static string Outcome(string json, Type target, bool fromTape)
 	{
-		bool before = Json.ReadTypedFromTape;
-		Json.ReadTypedFromTape = fromTape;
 		try
 		{
-			object result = Json.Deserialize(json, target);
+			// the old way is by the tree: the two halves of Deserialize, one after the other.
+			object result = fromTape || json == null
+				? Json.Deserialize(json, target)
+				: Json.ConvertToType(Json.Deserialize(json), target);
 			string text = result == null ? "<null>" : result.GetType().Name + " " + Json.Serialize(result, new StringBuilder());
 			if (result is WithCallback callback)
 			{
@@ -187,10 +188,6 @@ public class TypedTapeReadTests
 		catch (Exception exception)
 		{
 			return "throws " + exception.GetType().Name;
-		}
-		finally
-		{
-			Json.ReadTypedFromTape = before;
 		}
 	}
 

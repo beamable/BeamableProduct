@@ -46,6 +46,10 @@ public class TapeReadTests
 		Assert.That(result.dictionary, Is.TypeOf<ArrayDict>());
 		Assert.That(result.child.count, Is.EqualTo(12));
 		Assert.That(result.child.dictionary["count"], Is.EqualTo(12L));
+
+		// the object has one dictionary, whoever asks for it: the stream that read the child
+		// from it, and the dictionary of the document that was changed before the child's was read.
+		Assert.That(result.dictionary["child"], Is.SameAs(result.child.dictionary));
 	}
 
 	[Test]
@@ -82,7 +86,9 @@ public class TapeReadTests
 	{
 		const string json = "{\"properties\":{\"duplicate\":{\"name\":\"first\",\"count\":42},"
 		                  + "\"partial\":{\"partial\":true},\"duplicate\":{\"count\":21}}}";
-		AssertSame(json, input => JsonSerializable.FromJson<GeneratedDictionaryReader>(input));
+		AssertSame(json, (input, tape) => tape
+			? JsonSerializable.FromJson<GeneratedDictionaryReader>(input)
+			: JsonSerializable.FromJsonViaTree<GeneratedDictionaryReader>(input));
 
 		var result = JsonSerializable.FromJson<GeneratedDictionaryReader>(json);
 		Assert.That(result.properties.Keys, Is.EquivalentTo(new[] { "duplicate" }));
@@ -332,14 +338,12 @@ public class TapeReadTests
 		"{\"name\":\"n\"}", "{\"a\":1}", "1e400", "99999999999999999999", "-9223372036854775808", "0.5e-3"
 	};
 
-	private static string Outcome(string json, bool fromTape, Func<string, object> read)
+	private static string Outcome(string json, bool fromTape, Func<string, bool, object> read)
 	{
-		bool before = JsonSerializable.ReadFromTape;
-		JsonSerializable.ReadFromTape = fromTape;
 		using var log = new LogCapture();
 		try
 		{
-			object result = read(json);
+			object result = read(json, fromTape);
 			string text = Describe(result);
 			if (result is Everything everything)
 			{
@@ -352,21 +356,18 @@ public class TapeReadTests
 		{
 			return "throws " + exception.GetType().Name + log.Suffix();
 		}
-		finally
-		{
-			JsonSerializable.ReadFromTape = before;
-		}
 	}
 
-	private static readonly Func<string, object>[] Readers =
+	// each one reads from the tape, or the old way by the tree.
+	private static readonly Func<string, bool, object>[] Readers =
 	{
-		json => JsonSerializable.FromJson<Everything>(json),
-		json => JsonSerializable.FromJsonArray<Child>(json),
-		json => JsonSerializable.FromJsonArray<int>(json),
-		json => JsonSerializable.FromJsonArray<string>(json),
+		(json, tape) => tape ? JsonSerializable.FromJson<Everything>(json) : JsonSerializable.FromJsonViaTree<Everything>(json),
+		(json, tape) => tape ? JsonSerializable.FromJsonArray<Child>(json) : JsonSerializable.FromJsonArrayViaTree<Child>(json),
+		(json, tape) => tape ? JsonSerializable.FromJsonArray<int>(json) : JsonSerializable.FromJsonArrayViaTree<int>(json),
+		(json, tape) => tape ? JsonSerializable.FromJsonArray<string>(json) : JsonSerializable.FromJsonArrayViaTree<string>(json),
 	};
 
-	private static void AssertSame(string json, Func<string, object> read)
+	private static void AssertSame(string json, Func<string, bool, object> read)
 	{
 		string expected = Outcome(json, false, read);
 		string actual = Outcome(json, true, read);

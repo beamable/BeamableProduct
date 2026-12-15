@@ -73,6 +73,10 @@ namespace Beamable.Serialization.SmallerJSON
 		// back a second time, when another parser may have it.
 		JsonParseScratch _scratch;
 
+		// the tape whose dictionary is being read, or null. An object inside it that has a
+		// dictionary already is not read a second time. See JsonTape.GetDeferredObject.
+		readonly JsonTape _handedOut;
+
 		internal StringBasedParser(string jsonChars)
 		{
 			_chars = jsonChars;
@@ -80,6 +84,21 @@ namespace Beamable.Serialization.SmallerJSON
 			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+			_handedOut = null;
+		}
+
+		/// <summary>
+		/// A parser for the object at <paramref name="position"/>, for the dictionary that
+		/// <paramref name="handedOut"/> gave for it.
+		/// </summary>
+		internal StringBasedParser(string jsonChars, int position, JsonTape handedOut)
+		{
+			_chars = jsonChars;
+			_pos = position;
+			_depth = 0;
+			_length = _chars.Length;
+			_scratch = JsonParseScratch.Rent();
+			_handedOut = handedOut;
 		}
 
 		/// <summary>
@@ -92,6 +111,7 @@ namespace Beamable.Serialization.SmallerJSON
 			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+			_handedOut = null;
 		}
 
 		/// <summary>
@@ -341,6 +361,130 @@ namespace Beamable.Serialization.SmallerJSON
 			return false;
 		}
 
+		/// <summary>
+		/// Read the object the parser stands at, for the dictionary that was handed out for it.
+		/// The object itself is read; the objects inside it that have a dictionary are not.
+		/// </summary>
+		internal IDictionary<string, object> ParseHandedOutObject()
+		{
+			Enter();
+			var parsedObject = ParseObject();
+			--_depth;
+			return parsedObject;
+		}
+
+		/// <summary>
+		/// Read an object inside the one a dictionary was handed out for. An object that has
+		/// a dictionary already is not read: that dictionary takes its place. An object that has
+		/// none gets the one that is made here.
+		/// </summary>
+		object ParseObjectOfHandedOut()
+		{
+			int start = _pos;
+			var known = _handedOut.FindHandedOut(start);
+			if (known != null)
+			{
+				SkipByToken(TOKEN.CURLY_OPEN);
+				return known;
+			}
+
+			Enter();
+			var parsedObject = ParseObject() as ArrayDict;
+			--_depth;
+			if (parsedObject != null)
+			{
+				_handedOut.RememberParsed(parsedObject, start);
+			}
+
+			return parsedObject;
+		}
+
+		/// <summary>
+		/// Go past the value the parser stands at, with the same steps as <see cref="ParseByToken"/>.
+		/// </summary>
+		void SkipByToken(TOKEN token)
+		{
+			switch (token)
+			{
+				case TOKEN.STRING:
+					SkipString();
+					break;
+				case TOKEN.NUMBER:
+					bool floatingPoint = false;
+					if (PeekChar() == '-')
+					{
+						++_pos;
+					}
+
+					_pos = JsonScan.ScanNumber(_chars, _pos, _length, ref floatingPoint);
+					break;
+				case TOKEN.CURLY_OPEN:
+					Enter();
+					SkipObject();
+					--_depth;
+					break;
+				case TOKEN.SQUARED_OPEN:
+					Enter();
+					SkipArray();
+					--_depth;
+					break;
+			}
+		}
+
+		void SkipObject()
+		{
+			// ditch opening brace
+			_pos++;
+
+			while (true)
+			{
+				switch (NextToken())
+				{
+					case TOKEN.NONE:
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.CURLY_CLOSE:
+						return;
+					default:
+						SkipString();
+						if (NextToken() != TOKEN.COLON)
+						{
+							return;
+						}
+
+						// ditch the colon
+						_pos++;
+						SkipByToken(NextToken());
+						break;
+				}
+			}
+		}
+
+		void SkipArray()
+		{
+			// ditch opening bracket
+			_pos++;
+
+			while (true)
+			{
+				TOKEN nextToken = NextToken();
+				switch (nextToken)
+				{
+					case TOKEN.NONE:
+					case TOKEN.COLON:
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.SQUARED_CLOSE:
+						return;
+					default:
+						SkipByToken(nextToken);
+						break;
+				}
+			}
+		}
+
 		IDictionary<string, object> ParseObject()
 		{
 			// the members are collected on the stack, and the object is made when it closes.
@@ -433,6 +577,11 @@ namespace Beamable.Serialization.SmallerJSON
 					return ParseNumber();
 				case TOKEN.CURLY_OPEN:
 				{
+					if (_handedOut != null)
+					{
+						return ParseObjectOfHandedOut();
+					}
+
 					Enter();
 					var parsedObject = ParseObject();
 					--_depth;

@@ -52,6 +52,8 @@ namespace Beamable.Serialization.SmallerJSON
 		internal const int Fraction = 8;
 		// an object that has, or may have, the same name twice.
 		internal const int RepeatedNames = 8;
+		// an object that a dictionary was handed out for. See GetDeferredObject.
+		private const int HandedOut = 16;
 
 		// for each node: kind and flag, where it starts in the text, where it ends (for an object
 		// or an array: how many members or elements it has), and the node after it.
@@ -70,6 +72,27 @@ namespace Beamable.Serialization.SmallerJSON
 		private string _json;
 		private int[] _slots;
 		private int _count;
+
+		// The dictionaries that were handed out for objects of this document, and the text they
+		// read themselves from. Unlike the fields above these stay when the tape is given back:
+		// a dictionary can be kept and read later. See GetDeferredObject.
+		private string _handedJson;
+		private ArrayDict _handedFirst;
+		private ArrayDict[] _handed;
+		private int _handedCount;
+		private int _handedLastStart;
+		private bool _handedInOrder = true;
+		private object _gate;
+
+		// set once a dictionary has read itself from the text. The objects inside it have their
+		// dictionaries from then on, which were not asked for by node: every object is looked up.
+		private bool _handedByReading;
+
+		// the dictionaries that the one that is reading itself has made so far. They join the
+		// others when it is done: nothing looks for them before that, and the list of the others
+		// stays sorted while it is searched.
+		private ArrayDict[] _parsed;
+		private int _parsedCount;
 
 		private JsonTape() { }
 
@@ -203,24 +226,214 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
-		/// Get a dictionary that reads this object from its source text on first use.
-		/// The dictionary keeps working after the tape is disposed.
+		/// Get the dictionary of the object at <paramref name="node"/>. It reads the object from
+		/// the text of the document when it is first used, and it keeps working after the tape
+		/// is given back.
+		///
+		/// An object has one dictionary. Asking twice gives the same one. When the dictionary
+		/// of an object around it reads itself from the text, it holds this dictionary in the place
+		/// of this object and does not make a second one; and the dictionaries it does make, for
+		/// the objects nobody asked for yet, are the ones that are given here afterwards. So it
+		/// does not matter in which order the dictionaries of a document are asked for and
+		/// read: a change made through one of them is seen through every other.
+		///
+		/// The dictionaries may be read from any thread once the tape is no longer written to.
 		/// </summary>
+		/// <returns>The dictionary, or null when the node is not an object.</returns>
 		public ArrayDict GetDeferredObject(int node)
 		{
-			return KindOf(node) == JsonTapeKind.Object
-				? new ArrayDict(_json, _slots[node * Slots + 1])
-				: null;
+			int at = node * Slots;
+			int kind = _slots[at];
+			if ((kind & KindMask) != (int)JsonTapeKind.Object)
+			{
+				return null;
+			}
+
+			int start = _slots[at + 1];
+			if ((kind & HandedOut) != 0 || _handedByReading)
+			{
+				lock (Gate)
+				{
+					var known = FindHandedOut(start);
+					if (known != null)
+					{
+						return known;
+					}
+				}
+			}
+
+			_slots[at] = kind | HandedOut;
+			var made = new ArrayDict(this, start);
+			if (_handedFirst == null)
+			{
+				// most documents are read through the dictionary of the root alone.
+				_handedJson = _json;
+				_handedFirst = made;
+				return made;
+			}
+
+			Remember(made, start);
+			return made;
+		}
+
+		private void Remember(ArrayDict dictionary, int start)
+		{
+			if (_handed == null)
+			{
+				_handed = new ArrayDict[4];
+			}
+			else if (_handedCount == _handed.Length)
+			{
+				Array.Resize(ref _handed, _handedCount * 2);
+			}
+
+			// members are mostly read in the order of the text, which keeps the list sorted.
+			if (_handedCount > 0 && start < _handedLastStart)
+			{
+				_handedInOrder = false;
+			}
+
+			_handedLastStart = start;
+			_handed[_handedCount++] = dictionary;
 		}
 
 		/// <summary>
-		/// Whether the dictionary still represents this object directly from the source text.
+		/// A dictionary that reads itself from the text made <paramref name="dictionary"/> for
+		/// an object inside it, the one that starts at <paramref name="start"/>. From here on
+		/// that is the dictionary of that object. The caller holds the <see cref="Gate"/>.
+		/// </summary>
+		internal void RememberParsed(ArrayDict dictionary, int start)
+		{
+			dictionary.DeferredStart = start;
+			if (_parsed == null)
+			{
+				_parsed = new ArrayDict[8];
+			}
+			else if (_parsedCount == _parsed.Length)
+			{
+				Array.Resize(ref _parsed, _parsedCount * 2);
+			}
+
+			_parsed[_parsedCount++] = dictionary;
+		}
+
+		private object Gate
+		{
+			get
+			{
+				return _gate ?? System.Threading.Interlocked.CompareExchange(ref _gate, new object(), null) ?? _gate;
+			}
+		}
+
+		/// <summary>
+		/// The dictionary that was handed out for the object that starts at <paramref name="start"/>
+		/// in the text, or null. The caller holds the <see cref="Gate"/>.
+		/// </summary>
+		internal ArrayDict FindHandedOut(int start)
+		{
+			var first = _handedFirst;
+			if (first == null)
+			{
+				return null;
+			}
+
+			if (first.DeferredStart == start)
+			{
+				return first;
+			}
+
+			int count = _handedCount;
+			if (count == 0)
+			{
+				return null;
+			}
+
+			if (!_handedInOrder)
+			{
+				Array.Sort(_handed, 0, count, HandedOutOrder.Instance);
+				_handedLastStart = _handed[count - 1].DeferredStart;
+				_handedInOrder = true;
+			}
+
+			int low = 0;
+			int high = count - 1;
+			while (low <= high)
+			{
+				int middle = low + ((high - low) >> 1);
+				var candidate = _handed[middle];
+				int candidateStart = candidate.DeferredStart;
+				if (candidateStart == start)
+				{
+					return candidate;
+				}
+
+				if (candidateStart < start)
+				{
+					low = middle + 1;
+				}
+				else
+				{
+					high = middle - 1;
+				}
+			}
+
+			return null;
+		}
+
+		private sealed class HandedOutOrder : System.Collections.Generic.IComparer<ArrayDict>
+		{
+			public static readonly HandedOutOrder Instance = new HandedOutOrder();
+
+			public int Compare(ArrayDict x, ArrayDict y)
+			{
+				return x.DeferredStart.CompareTo(y.DeferredStart);
+			}
+		}
+
+		/// <summary>
+		/// Let <paramref name="dictionary"/>, which was handed out by this tape, read its object
+		/// from the text. One dictionary of a document is read at a time, so two threads that
+		/// use the same dictionary for the first time both find it complete.
+		/// </summary>
+		internal void Materialize(ArrayDict dictionary)
+		{
+			lock (Gate)
+			{
+				if (!dictionary.IsDeferred)
+				{
+					return;
+				}
+
+				try
+				{
+					using (var parser = new StringBasedParser(_handedJson, dictionary.DeferredStart, this))
+					{
+						dictionary.Fill(parser.ParseHandedOutObject() as ArrayDict);
+					}
+
+					for (int i = 0; i < _parsedCount; i++)
+					{
+						Remember(_parsed[i], _parsed[i].DeferredStart);
+						_handedByReading = true;
+					}
+				}
+				finally
+				{
+					// the dictionaries of a reading that failed are not kept: nobody has them.
+					_parsed = null;
+					_parsedCount = 0;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Whether <paramref name="dictionary"/> is the dictionary of the object at
+		/// <paramref name="node"/> and has not read itself from the text yet. Until then the
+		/// object on the tape and the dictionary hold the same members.
 		/// </summary>
 		public bool UsesSourceObject(int node, System.Collections.Generic.IDictionary<string, object> dictionary)
 		{
-			// a tape of no text has no object that a dictionary could stand for. Without this
-			// check, every dictionary that is not deferred would look like the object at offset 0.
-			return _json != null && dictionary is ArrayDict arrayDict && arrayDict.IsDeferredObject(_json, _slots[node * Slots + 1]);
+			return dictionary is ArrayDict arrayDict && arrayDict.IsDeferredObject(this, _slots[node * Slots + 1]);
 		}
 
 		/// <summary>

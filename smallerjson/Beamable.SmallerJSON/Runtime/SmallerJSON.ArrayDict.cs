@@ -31,37 +31,67 @@ namespace Beamable.Serialization.SmallerJSON
 		TKey[] _keys;
 		TValue[] _values;
 		int _size;
-		string _deferredJson;
+		// The tape that handed this dictionary out, while the members are still to be read from
+		// the text of its document. See JsonTape.GetDeferredObject. It is written last, and read
+		// first, so that a thread that finds it null finds the members too.
+		volatile JsonTape _deferred;
+
+		// where the object starts in the text. It stays after the members were read: the tape
+		// finds the dictionary by it.
 		int _deferredStart;
 
-		// Keep the source and offset rather than the pooled tape. A serializer can retain
-		// LoadStream.curDict after the call or pass it to other code.
-		internal ArrayDict(string json, int start)
+		internal ArrayDict(JsonTape source, int start)
 		{
-			_deferredJson = json;
+			_deferred = source;
 			_deferredStart = start;
 		}
 
-		internal bool IsDeferredObject(string json, int start)
+		internal int DeferredStart
 		{
-			return ReferenceEquals(_deferredJson, json) && _deferredStart == start;
+			get { return _deferredStart; }
+			set { _deferredStart = value; }
+		}
+
+		internal bool IsDeferred
+		{
+			get { return _deferred != null; }
+		}
+
+		internal bool IsDeferredObject(JsonTape source, int start)
+		{
+			return ReferenceEquals(_deferred, source) && _deferredStart == start;
 		}
 
 		void EnsureMaterialized()
 		{
-			if (_deferredJson == null)
+			var source = _deferred;
+			if (source != null)
 			{
-				return;
+				source.Materialize(this);
 			}
+		}
 
-			using (var parser = new StringBasedParser(_deferredJson, _deferredStart))
+		/// <summary>
+		/// Take the members of <paramref name="parsed"/>, which was read from the text for this
+		/// dictionary. The tape calls this, one dictionary at a time.
+		/// </summary>
+		internal void Fill(ArrayDict parsed)
+		{
+			if (parsed == null)
 			{
-				var parsed = (ArrayDict)parser.ParseValue();
+				_keys = new TKey[DefaultCapacity];
+				_values = new TValue[DefaultCapacity];
+				_size = 0;
+			}
+			else
+			{
 				_keys = parsed._keys;
 				_values = parsed._values;
 				_size = parsed._size;
-				_deferredJson = null;
+				_keyState = parsed._keyState;
 			}
+
+			_deferred = null;
 		}
 
 		// what is known about the keys: see HasRepeatedKeys.
