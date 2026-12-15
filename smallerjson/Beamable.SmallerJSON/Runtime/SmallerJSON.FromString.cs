@@ -64,14 +64,20 @@ namespace Beamable.Serialization.SmallerJSON
 		readonly int _length;
 		int _pos;
 
+		// how many arrays and objects are open. See JsonDepth.
+		int _depth;
+
 		// the stack the open containers collect their content on, the table of keys and the
 		// builder for strings with escapes. See JsonParseScratch.
-		readonly JsonParseScratch _scratch;
+		// null once the parser was disposed, so that disposing it twice does not give the scratch
+		// back a second time, when another parser may have it.
+		JsonParseScratch _scratch;
 
 		internal StringBasedParser(string jsonChars)
 		{
 			_chars = jsonChars;
 			_pos = 0;
+			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
 		}
@@ -83,13 +89,26 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			_chars = jsonChars;
 			_pos = position;
+			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+		}
+
+		/// <summary>
+		/// An array or an object opens.
+		/// </summary>
+		void Enter()
+		{
+			if (++_depth > JsonDepth.Max)
+			{
+				JsonDepth.ThrowTooDeepToRead();
+			}
 		}
 
 		public void Dispose()
 		{
 			JsonParseScratch.Return(_scratch);
+			_scratch = null;
 		}
 
 		/// <summary>
@@ -130,10 +149,14 @@ namespace Beamable.Serialization.SmallerJSON
 					tape.Add((int)JsonTapeKind.Number | (floatingPoint ? JsonTape.Fraction : 0), start, _pos);
 					break;
 				case TOKEN.CURLY_OPEN:
+					Enter();
 					TapeObject(tape);
+					--_depth;
 					break;
 				case TOKEN.SQUARED_OPEN:
+					Enter();
 					TapeArray(tape);
+					--_depth;
 					break;
 				case TOKEN.TRUE:
 					tape.Add((int)JsonTapeKind.True, start, _pos);
@@ -409,9 +432,19 @@ namespace Beamable.Serialization.SmallerJSON
 				case TOKEN.NUMBER:
 					return ParseNumber();
 				case TOKEN.CURLY_OPEN:
-					return ParseObject();
+				{
+					Enter();
+					var parsedObject = ParseObject();
+					--_depth;
+					return parsedObject;
+				}
 				case TOKEN.SQUARED_OPEN:
-					return ParseArray();
+				{
+					Enter();
+					var parsedArray = ParseArray();
+					--_depth;
+					return parsedArray;
+				}
 				case TOKEN.TRUE:
 					return JsonNumber.True;
 				case TOKEN.FALSE:

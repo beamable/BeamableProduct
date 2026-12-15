@@ -75,11 +75,17 @@ namespace Beamable.Serialization.SmallerJSON
 				throw new System.ArgumentNullException(nameof(visitor));
 			}
 
-			WalkValue(tree, visitor);
+			WalkValue(tree, visitor, 0);
 		}
 
-		private static void WalkValue(object node, IJsonTreeVisitor visitor)
+		// depth is how many objects and arrays this node is inside. See JsonDepth.
+		private static void WalkValue(object node, IJsonTreeVisitor visitor, int depth)
 		{
+			if (depth >= JsonDepth.Max && (node is IDictionary<string, object> || (node is IList && !(node is string))))
+			{
+				JsonDepth.ThrowTooDeepToConvert();
+			}
+
 			if (node is ArrayDict arrayDict)
 			{
 				// the common case, without an allocation for the enumerator.
@@ -88,7 +94,7 @@ namespace Beamable.Serialization.SmallerJSON
 				for (int index = 0; index < count; index++)
 				{
 					visitor.Key(arrayDict.KeyAt(index), index);
-					WalkValue(arrayDict.ValueAt(index), visitor);
+					WalkValue(arrayDict.ValueAt(index), visitor, depth + 1);
 				}
 
 				visitor.EndObject(count);
@@ -103,7 +109,7 @@ namespace Beamable.Serialization.SmallerJSON
 				foreach (var entry in dictionary)
 				{
 					visitor.Key(entry.Key, index++);
-					WalkValue(entry.Value, visitor);
+					WalkValue(entry.Value, visitor, depth + 1);
 				}
 
 				visitor.EndObject(count);
@@ -117,7 +123,7 @@ namespace Beamable.Serialization.SmallerJSON
 				for (var i = 0; i < count; i++)
 				{
 					visitor.Element(i);
-					WalkValue(list[i], visitor);
+					WalkValue(list[i], visitor, depth + 1);
 				}
 
 				visitor.EndArray(count);

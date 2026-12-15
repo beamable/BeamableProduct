@@ -31,7 +31,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// place.
 	///
 	/// A tape is taken with <see cref="Parse"/> and given back with <see cref="Dispose"/>, after
-	/// which it must not be used. Its memory is used again by the next tape on the same thread.
+	/// which it must not be used: every method then throws. The memory that holds the nodes is
+	/// used again by the next tape on the same thread, but the tape object is not, so a tape that
+	/// was given back can never be mistaken for a later one.
 	/// It is not safe to use from more than one thread at a time.
 	/// </summary>
 	public sealed class JsonTape : IDisposable
@@ -59,11 +61,14 @@ namespace Beamable.Serialization.SmallerJSON
 		// a tape that grew larger than this gives its memory back to the garbage collector.
 		private const int MaxRetainedSlots = 256 * 1024;
 
+		// the array of the last tape that was given back on this thread. Only the array is kept:
+		// a tape that is given back twice, or used after it was given back, would otherwise be
+		// the same object as the tape of the next document.
 		[ThreadStatic]
-		private static JsonTape _cached;
+		private static int[] _cachedSlots;
 
 		private string _json;
-		private int[] _slots = new int[InitialNodes * Slots];
+		private int[] _slots;
 		private int _count;
 
 		private JsonTape() { }
@@ -74,53 +79,60 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public static JsonTape Parse(string json)
 		{
-			var tape = _cached;
-			if (tape == null)
+			var tape = new JsonTape();
+			var slots = _cachedSlots;
+			if (slots == null)
 			{
-				tape = new JsonTape();
+				slots = new int[InitialNodes * Slots];
 			}
 			else
 			{
-				_cached = null;
+				_cachedSlots = null;
 			}
 
+			tape._slots = slots;
 			tape._json = json;
-			tape._count = 0;
 			if (json == null)
 			{
 				tape.Add((int)JsonTapeKind.Null, 0, 0);
+				return tape;
 			}
-			else
+
+			try
 			{
 				using (var parser = new StringBasedParser(json))
 				{
 					parser.WriteTape(tape);
 				}
 			}
+			catch
+			{
+				// the text is nested too deep. The array still goes back for the next tape.
+				tape.Dispose();
+				throw;
+			}
 
 			return tape;
 		}
 
 		/// <summary>
-		/// Give the tape back. It must not be used after this.
+		/// Give the tape back. It must not be used after this: every method then throws a
+		/// <see cref="NullReferenceException"/>. Giving it back a second time does nothing.
 		/// </summary>
 		public void Dispose()
 		{
-			if (_json == null && _count == 0)
+			var slots = _slots;
+			if (slots == null)
 			{
 				return;
 			}
 
+			_slots = null;
 			_json = null;
 			_count = 0;
-			if (_slots.Length > MaxRetainedSlots)
+			if (slots.Length <= MaxRetainedSlots && _cachedSlots == null)
 			{
-				_slots = new int[InitialNodes * Slots];
-			}
-
-			if (_cached == null)
-			{
-				_cached = this;
+				_cachedSlots = slots;
 			}
 		}
 
@@ -206,7 +218,9 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public bool UsesSourceObject(int node, System.Collections.Generic.IDictionary<string, object> dictionary)
 		{
-			return dictionary is ArrayDict arrayDict && arrayDict.IsDeferredObject(_json, _slots[node * Slots + 1]);
+			// a tape of no text has no object that a dictionary could stand for. Without this
+			// check, every dictionary that is not deferred would look like the object at offset 0.
+			return _json != null && dictionary is ArrayDict arrayDict && arrayDict.IsDeferredObject(_json, _slots[node * Slots + 1]);
 		}
 
 		/// <summary>
@@ -257,6 +271,8 @@ namespace Beamable.Serialization.SmallerJSON
 		/// Where to start looking. Give a variable that is zero before the first search in an
 		/// object and is used for that object only: it is set to the member after the one that was
 		/// found, so asking for the members in the order of the text finds each one at once.
+		/// A hint that comes from another object makes the search miss members or find a member
+		/// of an object inside this one; it does not make the search run forever.
 		/// </param>
 		/// <returns>The node of the value, or -1 when there is no such member.</returns>
 		public int FindMember(int objectNode, string name, ref int hint)
@@ -279,6 +295,11 @@ namespace Beamable.Serialization.SmallerJSON
 			// with a name that is there twice the search has to start at the top to find the first.
 			int from = (kind & RepeatedNames) == 0 && hint > first && hint < end ? hint : first;
 			int nameNode = from;
+
+			// the search goes around once, so it looks at each member once. Counting the members
+			// ends it also when the hint is not the name of a member of this object: from such a
+			// place the steps may never come back to where they started.
+			int remaining = _slots[at + 2];
 			do
 			{
 				int value = nameNode + 1;
@@ -290,7 +311,7 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 
 				nameNode = next >= end ? first : next;
-			} while (nameNode != from);
+			} while (--remaining > 0 && nameNode != from);
 
 			return -1;
 		}

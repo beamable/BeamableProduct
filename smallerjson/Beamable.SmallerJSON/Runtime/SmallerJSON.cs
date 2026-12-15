@@ -530,6 +530,9 @@ namespace Beamable.Serialization.SmallerJSON
 			byte[] _bytes;
 			int _pos;
 
+			// how many arrays and objects are open. See JsonDepth.
+			int _depth;
+
 			// the stack the open containers collect their content on, and the table of keys.
 			// See JsonParseScratch.
 			JsonParseScratch _scratch;
@@ -648,9 +651,27 @@ namespace Beamable.Serialization.SmallerJSON
 					case TOKEN.NUMBER:
 						return ParseNumber();
 					case TOKEN.CURLY_OPEN:
-						return ParseObject();
+					{
+						if (++_depth > JsonDepth.Max)
+						{
+							JsonDepth.ThrowTooDeepToRead();
+						}
+
+						var parsedObject = ParseObject();
+						--_depth;
+						return parsedObject;
+					}
 					case TOKEN.SQUARED_OPEN:
-						return ParseArray();
+					{
+						if (++_depth > JsonDepth.Max)
+						{
+							JsonDepth.ThrowTooDeepToRead();
+						}
+
+						var parsedArray = ParseArray();
+						--_depth;
+						return parsedArray;
+					}
 					case TOKEN.TRUE:
 						return JsonNumber.True;
 					case TOKEN.FALSE:
@@ -1001,16 +1022,16 @@ namespace Beamable.Serialization.SmallerJSON
 					builder = new StringBuilder(512);
 				else
 					builder.Length = 0;
-				SerializeValue(obj, builder);
+				SerializeValue(obj, builder, 0);
 				return builder.ToString();
 			}
 
 			public static void AppendValue(object value, StringBuilder builder)
 			{
-				SerializeValue(value, builder);
+				SerializeValue(value, builder, 0);
 			}
 
-			private static void SerializeValue(object value, StringBuilder builder, bool skipConverters = false)
+			private static void SerializeValue(object value, StringBuilder builder, int depth, bool skipConverters = false)
 			{
 				IList asList;
 				IDictionary asDict;
@@ -1026,8 +1047,15 @@ namespace Beamable.Serialization.SmallerJSON
 					// the converter gives a value of the tree, which is written in place of the instance.
 					// When it gives back a value of the type it was asked about, that value is written
 					// the usual way; asking the converter again would never end.
+					// a converter that gives a value for which another converter gives a value of the first
+					// type would go on forever. Each step counts as a level, so that it ends.
+					if (depth >= JsonDepth.Max)
+					{
+						JsonDepth.ThrowTooDeepToWrite();
+					}
+
 					var node = converter.ToJson(value);
-					SerializeValue(node, builder, node != null && node.GetType() == value.GetType());
+					SerializeValue(node, builder, depth + 1, node != null && node.GetType() == value.GetType());
 				}
 				else if ((asStr = value as string) != null)
 				{
@@ -1048,7 +1076,7 @@ namespace Beamable.Serialization.SmallerJSON
 						receiver.OnBeforeSerialize();
 					}
 
-					SerializeArray(asList, builder);
+					SerializeArray(asList, builder, depth);
 				}
 
 				else if ((asDict = value as IDictionary) != null)
@@ -1058,7 +1086,7 @@ namespace Beamable.Serialization.SmallerJSON
 						receiver.OnBeforeSerialize();
 					}
 
-					SerializeObject(asDict, builder);
+					SerializeObject(asDict, builder, depth);
 				}
 				else if (value is char)
 				{
@@ -1079,7 +1107,7 @@ namespace Beamable.Serialization.SmallerJSON
 						receiver.OnBeforeSerialize();
 					}
 
-					SerializeEnumerable(asEnumerable, builder);
+					SerializeEnumerable(asEnumerable, builder, depth);
 				}
 				else
 				{
@@ -1088,7 +1116,7 @@ namespace Beamable.Serialization.SmallerJSON
 						receiver.OnBeforeSerialize();
 					}
 
-					SerializeOther(value, builder);
+					SerializeOther(value, builder, depth);
 				}
 			}
 
@@ -1192,8 +1220,13 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 			}
 
-			private static void SerializeObject(IDictionary obj, StringBuilder builder)
+			private static void SerializeObject(IDictionary obj, StringBuilder builder, int depth)
 			{
+				if (depth >= JsonDepth.Max)
+				{
+					JsonDepth.ThrowTooDeepToWrite();
+				}
+
 				bool first = true;
 
 				builder.Append('{');
@@ -1213,7 +1246,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 						SerializeString(arrayDict.KeyAt(i), builder);
 						builder.Append(':');
-						SerializeValue(arrayDict.ValueAt(i), builder);
+						SerializeValue(arrayDict.ValueAt(i), builder, depth + 1);
 					}
 
 					builder.Append('}');
@@ -1231,7 +1264,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 						SerializeString(entry.Key, builder);
 						builder.Append(':');
-						SerializeValue(entry.Value, builder);
+						SerializeValue(entry.Value, builder, depth + 1);
 						first = false;
 					}
 
@@ -1250,7 +1283,7 @@ namespace Beamable.Serialization.SmallerJSON
 
 						SerializeString(entry.Key, builder);
 						builder.Append(':');
-						SerializeValue(entry.Value, builder);
+						SerializeValue(entry.Value, builder, depth + 1);
 						first = false;
 					}
 
@@ -1268,7 +1301,7 @@ namespace Beamable.Serialization.SmallerJSON
 					SerializeString(e.ToString(), builder);
 					builder.Append(':');
 
-					SerializeValue(obj[e], builder);
+					SerializeValue(obj[e], builder, depth + 1);
 
 					first = false;
 				}
@@ -1276,8 +1309,13 @@ namespace Beamable.Serialization.SmallerJSON
 				builder.Append('}');
 			}
 
-			private static void SerializeEnumerable(IEnumerable enumerable, StringBuilder builder)
+			private static void SerializeEnumerable(IEnumerable enumerable, StringBuilder builder, int depth)
 			{
+				if (depth >= JsonDepth.Max)
+				{
+					JsonDepth.ThrowTooDeepToWrite();
+				}
+
 				builder.Append('[');
 
 				bool first = true;
@@ -1290,7 +1328,7 @@ namespace Beamable.Serialization.SmallerJSON
 						builder.Append(',');
 					}
 
-					SerializeValue(obj, builder);
+					SerializeValue(obj, builder, depth + 1);
 
 					first = false;
 				}
@@ -1298,8 +1336,13 @@ namespace Beamable.Serialization.SmallerJSON
 				builder.Append(']');
 			}
 
-			private static void SerializeArray(IList anArray, StringBuilder builder)
+			private static void SerializeArray(IList anArray, StringBuilder builder, int depth)
 			{
+				if (depth >= JsonDepth.Max)
+				{
+					JsonDepth.ThrowTooDeepToWrite();
+				}
+
 				builder.Append('[');
 
 				bool first = true;
@@ -1312,7 +1355,7 @@ namespace Beamable.Serialization.SmallerJSON
 						builder.Append(',');
 					}
 
-					SerializeValue(obj, builder);
+					SerializeValue(obj, builder, depth + 1);
 
 					first = false;
 				}
@@ -1352,8 +1395,13 @@ namespace Beamable.Serialization.SmallerJSON
 				builder.Append('\"');
 			}
 
-			private static void SerializeClass(object obj, StringBuilder builder)
+			private static void SerializeClass(object obj, StringBuilder builder, int depth)
 			{
+				if (depth >= JsonDepth.Max)
+				{
+					JsonDepth.ThrowTooDeepToWrite();
+				}
+
 				// which fields are written, and in which order, is decided once for each type.
 				// See UnityFieldConvention for the rules.
 				SerializedFieldModel[] fields = TypeModels.Get(obj.GetType()).FieldArray;
@@ -1377,13 +1425,13 @@ namespace Beamable.Serialization.SmallerJSON
 						continue;
 					}
 
-					SerializeValue(field.GetValue(obj), builder);
+					SerializeValue(field.GetValue(obj), builder, depth + 1);
 				}
 
 				builder.Append('}');
 			}
 
-			private static void SerializeOther(object value, StringBuilder builder)
+			private static void SerializeOther(object value, StringBuilder builder, int depth)
 			{
 				// NOTE: decimals lose precision during serialization.
 				// They always have, I'm just letting you know.
@@ -1429,7 +1477,7 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 				else if (value is { } obj)
 				{
-					SerializeClass(obj, builder);
+					SerializeClass(obj, builder, depth);
 				}
 				else
 				{
@@ -1519,10 +1567,18 @@ namespace Beamable.Serialization.SmallerJSON
 					}
 				}
 
-				return ConvertToType(tape.ToObject(node), targetType);
+				return ConvertToType(tape.ToObject(node), targetType, 0);
 			}
 
 			public static object ConvertToType(object node, Type targetType)
+			{
+				return ConvertToType(node, targetType, 0);
+			}
+
+			// depth is how many dictionaries and lists of the tree this node is inside. The tree
+			// of a parser is never deeper than JsonDepth.Max, but a tree that was put together by
+			// hand can be, and one that contains itself never ends.
+			private static object ConvertToType(object node, Type targetType, int depth)
 			{
 				if (targetType == null) throw new ArgumentNullException(nameof(targetType));
 
@@ -1576,11 +1632,12 @@ namespace Beamable.Serialization.SmallerJSON
 					var genArgs = GetGenericArguments(targetType);
 					if (genArgs.Length == 2 && genArgs[0] == typeof(string) && node is ArrayDict dictNode)
 					{
+						CheckDepth(depth);
 						var valueType = genArgs[1];
 						var dict = (IDictionary)Activator.CreateInstance(targetType);
 						foreach (var kvp in dictNode)
 						{
-							dict[kvp.Key] = ConvertToType(kvp.Value, valueType);
+							dict[kvp.Key] = ConvertToType(kvp.Value, valueType, depth + 1);
 						}
 						return dict;
 					}
@@ -1589,11 +1646,12 @@ namespace Beamable.Serialization.SmallerJSON
 				// Arrays
 				if (targetType.IsArray && node is IList listNodeForArray)
 				{
+					CheckDepth(depth);
 					var elemType = targetType.GetElementType();
 					var arr = Array.CreateInstance(elemType!, listNodeForArray.Count);
 					for (int i = 0; i < listNodeForArray.Count; i++)
 					{
-						arr.SetValue(ConvertToType(listNodeForArray[i], elemType!), i);
+						arr.SetValue(ConvertToType(listNodeForArray[i], elemType!, depth + 1), i);
 					}
 					return arr;
 				}
@@ -1601,11 +1659,12 @@ namespace Beamable.Serialization.SmallerJSON
 				// Lists
 				if (typeof(IList).IsAssignableFrom(targetType) && node is IList listNode)
 				{
+					CheckDepth(depth);
 					var elemType = targetType.IsGenericType ? GetGenericArguments(targetType)[0] : typeof(object);
 					var list = (IList)Activator.CreateInstance(targetType);
 					foreach (var elem in listNode)
 					{
-						list.Add(ConvertToType(elem, elemType));
+						list.Add(ConvertToType(elem, elemType, depth + 1));
 					}
 					return list;
 				}
@@ -1613,6 +1672,8 @@ namespace Beamable.Serialization.SmallerJSON
 				// POCO object
 				if (node is ArrayDict objNode)
 				{
+					CheckDepth(depth);
+
 					// The same fields the Serializer writes. See UnityFieldConvention for the rules.
 					var model = TypeModels.Get(targetType);
 					var instance = CreateInstance(model);
@@ -1629,7 +1690,7 @@ namespace Beamable.Serialization.SmallerJSON
 							continue;
 						}
 
-						var converted = ConvertToType(rawValue, field.FieldType);
+						var converted = ConvertToType(rawValue, field.FieldType, depth + 1);
 						field.SetValue(instance, converted);
 					}
 
@@ -1646,9 +1707,24 @@ namespace Beamable.Serialization.SmallerJSON
 					$"SmallerJSON cannot convert node type [{node.GetType().FullName}] to [{targetType.FullName}].");
 			}
 
+			private static void CheckDepth(int depth)
+			{
+				if (depth >= JsonDepth.Max)
+				{
+					JsonDepth.ThrowTooDeepToConvert();
+				}
+			}
+
 			// Guards against StackOverflow on self-referential [Serializable] graphs. Unity's own
 			// serializer stops nesting custom classes at a similar depth.
 			private const int MaxDefaultDepth = 10;
+
+			// A type with several fields of its own type, such as a tree node with three children,
+			// gets an instance for each of them at each of the levels above: tens of thousands of
+			// objects for one missing field, and a million with four such fields. This is the most
+			// instances that are made for one missing field. Every chain of objects and every tree
+			// of two children fits; past it, the fields that are left get null.
+			private const int MaxDefaultInstances = 4096;
 
 			/// <summary>
 			/// Produces the same non-null default Unity's JsonUtility.FromJson would materialize for a
@@ -1658,6 +1734,12 @@ namespace Beamable.Serialization.SmallerJSON
 			/// value types => their zero value. Anything without a usable parameterless ctor => null.
 			/// </summary>
 			internal static object CreateJsonUtilityDefault(Type type, int depth)
+			{
+				int budget = MaxDefaultInstances;
+				return CreateJsonUtilityDefault(type, depth, ref budget);
+			}
+
+			private static object CreateJsonUtilityDefault(Type type, int depth, ref int budget)
 			{
 				if (type == null) return null;
 				type = Nullable.GetUnderlyingType(type) ?? type;
@@ -1674,16 +1756,17 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 
 				// Nested serializable class: instantiate and recursively default its serializable fields.
-				if (type.IsClass && !type.IsAbstract && depth < MaxDefaultDepth &&
+				if (type.IsClass && !type.IsAbstract && depth < MaxDefaultDepth && budget > 0 &&
 				    HasDefaultConstructor(type))
 				{
+					--budget;
 					var model = TypeModels.Get(type);
 					var instance = CreateInstance(model);
 					var fields = model.FieldArray;
 					for (int i = 0; i < fields.Length; i++)
 					{
 						var field = fields[i];
-						field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, depth + 1));
+						field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, depth + 1, ref budget));
 					}
 					return instance;
 				}
@@ -1711,6 +1794,7 @@ namespace Beamable.Serialization.SmallerJSON
 			/// </summary>
 			public static void Populate(IDictionary<string, object> node, object target, int depth)
 			{
+				CheckDepth(depth);
 				var model = TypeModels.Get(target.GetType());
 				var fields = model.FieldArray;
 				for (int i = 0; i < fields.Length; i++)
@@ -1733,7 +1817,7 @@ namespace Beamable.Serialization.SmallerJSON
 						}
 					}
 
-					field.SetValue(target, ConvertToType(rawValue, field.FieldType));
+					field.SetValue(target, ConvertToType(rawValue, field.FieldType, depth + 1));
 				}
 
 				if (target is ISerializationCallbackReceiver receiver)

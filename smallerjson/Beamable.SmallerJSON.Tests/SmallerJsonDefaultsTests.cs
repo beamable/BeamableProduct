@@ -143,4 +143,45 @@ public class SmallerJsonDefaultsTests
 		Assert.That(result, Is.Not.Null);
 		Assert.That(result.value, Is.EqualTo("root"));
 	}
+
+	[Test]
+	public void SelfReferentialType_GetsAChainOfTenDefaults()
+	{
+		// what the chain looked like before a limit on the number of instances was added.
+		var result = Json.Deserialize<SelfReferential>("{\"value\":\"root\"}");
+
+		int links = 0;
+		for (var link = result.next; link != null; link = link.next)
+		{
+			Assert.That(link.value, Is.EqualTo(""));
+			links++;
+		}
+
+		Assert.That(links, Is.EqualTo(10));
+	}
+
+	public class Branching
+	{
+		public Branching a;
+		public Branching b;
+		public Branching c;
+		public Branching d;
+	}
+
+	private static int CountNodes(Branching node)
+	{
+		return node == null ? 0 : 1 + CountNodes(node.a) + CountNodes(node.b) + CountNodes(node.c) + CountNodes(node.d);
+	}
+
+	[Test]
+	public void TypeWithSeveralFieldsOfItsOwnType_GetsALimitedNumberOfDefaults()
+	{
+		// without a limit, each missing field would get (4^10 - 1) / 3 instances: 349,525 of them,
+		// four times over.
+		var result = Json.Deserialize<Branching>("{}");
+
+		Assert.That(result.a, Is.Not.Null);
+		Assert.That(result.d, Is.Not.Null);
+		Assert.That(CountNodes(result), Is.LessThanOrEqualTo(1 + 4 * 4096));
+	}
 }
