@@ -4,6 +4,7 @@ using cli.Services;
 using cli.Utils;
 using CliWrap;
 using System.Xml.Linq;
+using Microsoft.Build.Evaluation;
 
 namespace cli.Deployment.Services;
 
@@ -201,27 +202,65 @@ internal sealed class DeploymentBuild
         if (parallelism < 2 || !DeferPortalClients || _projects.Count != selected.Count ||
             !selected.Any(s => s.ShouldBeEnabledOnRemote)) return false;
 
+        var contexts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var checkedProjects = new HashSet<Project>();
         foreach (var service in selected)
         {
             if (!reports.TryGetValue(service.BeamoId, out var report) || !report.Success ||
                 report.service != service.BeamoId || !Directory.Exists(report.outputDirApp) ||
                 !Directory.Exists(report.outputDirSupport)) return false;
             var http = manifest.HttpMicroserviceLocalProtocols[service.BeamoId];
-            var staging = Path.Combine(service.AbsoluteProjectDirectory, "bin", "beamApp");
-            if (report.outputDirApp != Path.Combine(staging, "app") ||
+            var context = service.AbsoluteProjectDirectory;
+            var staging = Path.Combine(context, "bin", "beamApp");
+            if (!contexts.Add(context) || Path.GetDirectoryName(http.Metadata.absolutePath) != context ||
+                report.outputDirApp != Path.Combine(staging, "app") ||
                 report.outputDirSupport != Path.Combine(staging, "support") ||
-                !UsesStagedInputs(http.AbsoluteDockerfilePath)) return false;
+                !File.Exists(Path.Combine(report.outputDirApp, service.BeamoId + ".dll")) ||
+                !HasIsolatedOutputs(http.Metadata.msbuildProject, checkedProjects) ||
+                !UsesStagedInputs(context, http.AbsoluteDockerfilePath)) return false;
+        }
+        return true;
+    }
+
+    // A reference can redirect its outputs into a service's staging tree. Check each project
+    // once using the already evaluated deployment graph. Unknown references use the serial path.
+    private static bool HasIsolatedOutputs(Project project, HashSet<Project> visited)
+    {
+        if (!visited.Add(project)) return true;
+        bool Under(string property, string directory)
+        {
+            var value = project.GetPropertyValue(property).LocalizeSlashes();
+            if (string.IsNullOrEmpty(value)) return false;
+            var root = Path.Combine(project.DirectoryPath, directory) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(value, project.DirectoryPath).StartsWith(root, StringComparison.Ordinal);
+        }
+        if (!Under("OutDir", Path.Combine("bin", "Debug")) || !Under("OutputPath", Path.Combine("bin", "Debug")) ||
+            !Under("IntermediateOutputPath", "obj") || !Under("MSBuildProjectExtensionsPath", "obj")) return false;
+
+        foreach (var reference in project.GetItems("ProjectReference"))
+        {
+            var path = reference.GetMetadataValue("FullPath");
+            if (string.IsNullOrEmpty(path) || !string.IsNullOrEmpty(reference.GetMetadataValue("AdditionalProperties"))) return false;
+            var dependency = project.ProjectCollection.GetLoadedProjects(path).FirstOrDefault(p => p.FullPath == path);
+            if (dependency == null || !HasIsolatedOutputs(dependency, visited)) return false;
         }
         return true;
     }
 
     // Only the two staged COPY instructions may read the context. Custom instructions (including
     // bind mounts, alternate frontends and continuations) retain the original serialized order.
-    internal static bool UsesStagedInputs(string dockerfile)
+    private static bool UsesStagedInputs(string context, string dockerfile)
     {
-        if (!File.Exists(dockerfile)) return false;
+        if (!File.Exists(dockerfile) || File.Exists(dockerfile + ".dockerignore")) return false;
         try
         {
+            // Context enumeration can race restore/build even when COPY only names staged files.
+            var rules = File.ReadLines(Path.Combine(context, ".dockerignore")).Select(line => line.Trim()).ToArray();
+            if (!rules.Contains("**/bin") || !rules.Contains("**/obj") ||
+                !rules.Contains("!**/beamApp") || rules.Any(r => r.StartsWith('!') && r != "!**/beamApp")) return false;
+
+            var supportArg = false;
+            var appArg = false;
             var support = false;
             var app = false;
             foreach (var raw in File.ReadLines(dockerfile))
@@ -235,15 +274,24 @@ internal sealed class DeploymentBuild
                 }
                 switch (line)
                 {
+                    case "ARG BEAM_SUPPORT_SRC_PATH":
+                        supportArg = true;
+                        break;
+                    case "ARG BEAM_APP_SRC_PATH":
+                        appArg = true;
+                        break;
                     case "COPY $BEAM_SUPPORT_SRC_PATH ." or "COPY $BEAM_SUPPORT_SRC_PATH /beamApp/":
+                        if (!supportArg) return false;
                         support = true;
                         break;
                     case "COPY $BEAM_APP_SRC_PATH ." or "COPY $BEAM_APP_SRC_PATH /beamApp/":
+                        if (!appArg) return false;
                         app = true;
                         break;
-                    case "FROM scratch" or "FROM mcr.microsoft.com/dotnet/runtime:${BEAM_DOTNET_VERSION}" or
-                         "ARG BEAM_DOTNET_VERSION=\"8.0-alpine\"" or "ARG BEAM_SUPPORT_SRC_PATH" or
-                         "ARG BEAM_APP_SRC_PATH" or "ARG BEAM_APP_DEST" or "WORKDIR /beamApp" or
+                    case "FROM scratch" or "FROM mcr.microsoft.com/dotnet/runtime:${BEAM_DOTNET_VERSION}":
+                        supportArg = appArg = false;
+                        break;
+                    case "ARG BEAM_DOTNET_VERSION=\"8.0-alpine\"" or "ARG BEAM_APP_DEST" or "WORKDIR /beamApp" or
                          "EXPOSE 6565" or "RUN chmod +x $BEAM_APP_DEST" or "ENV BEAM_APP=$BEAM_APP_DEST" or
                          "ENTRYPOINT \"dotnet\" $BEAM_APP":
                         break;

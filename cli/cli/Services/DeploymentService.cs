@@ -2656,12 +2656,12 @@ public partial class DeployUtil
 		{
 			await build.PrepareCollectors(localManifest, selected, slnArg.Lifecycle.CancellationToken);
 			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, slnArg.Lifecycle.CancellationToken);
-			beamoIdToReport = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
+			(beamoIdToReport, var publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
 				deferPortalClients: build.DeferPortalClients);
 			var token = slnArg.Lifecycle.CancellationToken;
 			if (beamoIdToReport.Values.Any(report => !report.Success))
 				PublishTiming.Skip("openapi.host_build", "publish-failed");
-			else if (build.CanOverlapImages(localManifest, selected, beamoIdToReport, parallelism))
+			else if (publishSucceeded && build.CanOverlapImages(localManifest, selected, beamoIdToReport, parallelism))
 			{
 				stagedImages = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
 					workers => build.PrepareHost(slnArg.AppContext.DotnetPath, workers, token),

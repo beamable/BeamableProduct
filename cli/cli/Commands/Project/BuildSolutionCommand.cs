@@ -60,11 +60,11 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
     }
 
-    public static Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+    public static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
         bool forDeployment=true, bool forceCpu=true) where TArgs : CommandArgs, IHasSolutionFileArg =>
-        Build(args, forDeployment, forceCpu, deferPortalClients: false);
+        (await Build(args, forDeployment, forceCpu, deferPortalClients: false)).Reports;
 
-    internal static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+    internal static async Task<(Dictionary<string, BuildImageSourceOutput> Reports, bool Succeeded)> Build<TArgs>(TArgs args,
         bool forDeployment, bool forceCpu, bool deferPortalClients)
         where TArgs : CommandArgs, IHasSolutionFileArg
     {
@@ -93,7 +93,8 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         
         var dotnetPath = args.AppContext.DotnetPath;
         var slnPath = args.SolutionFilePath;
-        var buildLogFile = Path.Combine(errorPathDir, "publish.json");
+        // An early MSBuild failure may never start the logger. Never stage a prior invocation's reports.
+        var buildLogFile = Path.Combine(errorPathDir, $"publish-{Guid.NewGuid():N}.json");
 
 
         var customLoggerDllPath = Assembly.GetExecutingAssembly().Location;
@@ -164,6 +165,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
             if (File.Exists(buildLogFile))
             {
                 json = File.ReadAllText(buildLogFile);
+                File.Move(buildLogFile, Path.Combine(errorPathDir, "publish.json"), overwrite: true);
             }
             var results = JsonSerializer.Deserialize<SolutionLogs>(json, new JsonSerializerOptions
             {
@@ -241,6 +243,6 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
 
 
         staging?.Finish();
-        return resultMap;
+        return (resultMap, exit.ExitCode == 0);
     }
 }

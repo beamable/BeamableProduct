@@ -428,6 +428,21 @@ public class DeploymentBuildTests
     public void OverlapRequiresCompleteStagingAndKnownDockerInputs()
     {
         var service = Service("A");
+        var library = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "Shared")).FullName, "Shared.csproj");
+        File.WriteAllText(library, """
+            <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(service.AbsoluteProjectPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
+                <ItemGroup><ProjectReference Include="Shared/Shared.csproj" /></ItemGroup>
+            </Project>
+            """);
+        var projects = ProjectContextUtil.FindCsharpProjects(_root, new[] { service.AbsoluteProjectPath, library }, shareProjectImports: true);
+        _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject.ProjectCollection.UnloadAllProjects();
+        _manifest.HttpMicroserviceLocalProtocols["A"].Metadata = projects[0];
         service.ShouldBeEnabledOnRemote = true;
         service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net9.0", "beam_openApi.json");
         var selected = new List<BeamoServiceDefinition> { service };
@@ -450,7 +465,25 @@ public class DeploymentBuildTests
         Assert.That(Eligible(), Is.False);
         Directory.CreateDirectory(app);
         Directory.CreateDirectory(support);
+        Assert.That(Eligible(), Is.False);
+        File.WriteAllText(Path.Combine(app, "A.dll"), "staged");
+        Assert.That(Eligible(), Is.False, "Missing ignore rules");
+        var ignore = Path.Combine(_root, ".dockerignore");
+        File.Copy(Path.Combine(Path.GetDirectoryName(template)!, ".dockerignore"), ignore);
         Assert.That(Eligible(1), Is.False);
+        Assert.That(Eligible(), Is.True, "Template with a shared library");
+        File.WriteAllText(dockerfile + ".dockerignore", "");
+        Assert.That(Eligible(), Is.False, "Dockerfile-specific override");
+        File.Delete(dockerfile + ".dockerignore");
+        var originalRules = File.ReadAllText(ignore);
+        File.AppendAllText(ignore, "\n!**/obj/**\n");
+        Assert.That(Eligible(), Is.False, "Restore outputs exposed to Docker");
+        File.WriteAllText(ignore, originalRules);
+        var shared = projects[1].msbuildProject;
+        var originalOutput = shared.GetPropertyValue("OutDir");
+        shared.SetProperty("OutDir", support);
+        Assert.That(Eligible(), Is.False, "A shared project writes to Docker inputs");
+        shared.SetProperty("OutDir", originalOutput);
         Assert.That(Eligible(), Is.True);
         File.AppendAllText(dockerfile, "\nCOPY . /custom/\n");
         Assert.That(Eligible(), Is.False);

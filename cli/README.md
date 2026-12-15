@@ -37,7 +37,9 @@ local build as skipped.
 - `publish.overlap` covers the Debug host build and Docker builds running together
   after Unix staging. The CLI splits `--max-parallel-count` between them. The
   `service.reference` phase follows both and includes federation reads. Sequential
-  builds, incomplete staging, and unrecognized Dockerfiles retain the original order.
+  builds, incomplete staging, custom Dockerfile instructions, and missing or
+  overridden Docker ignore rules retain the original order. Shared libraries can
+  overlap when the CLI can verify their standard Debug and intermediate output paths.
 - `release.images` reports `reason=no-images` when no selected service needs an image.
   Portal assets and the release manifest are still processed.
 - Compare repeated runs with the same project selection, runner and packages.
