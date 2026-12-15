@@ -19,10 +19,37 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 		/// once the field has been used a number of times. Elsewhere (an ahead-of-time compiled
 		/// app), reflection.
 		/// </summary>
-		public static IFieldAccessorFactory Factory =>
-			RuntimeFeature.IsDynamicCodeCompiled
-				? (IFieldAccessorFactory)TieredFieldAccessorFactory.Instance
-				: ReflectionFieldAccessorFactory.Instance;
+		/// <summary>
+		/// The name of the <see cref="AppContext"/> switch that turns the compiled field
+		/// accessors off, so that every field is read and written through reflection, as on the
+		/// runtimes that cannot make code. Set it before the first use of <see cref="Json"/>:
+		/// in the project file with a <c>RuntimeHostConfigurationOption</c>, or in code with
+		/// <c>AppContext.SetSwitch("Beamable.SmallerJSON.DisableCompiledAccessors", true)</c>.
+		/// The define <c>BEAMABLE_JSON_NO_COMPILED_ACCESSORS</c> does the same for a build.
+		/// </summary>
+		public const string DisableCompiledAccessorsSwitch = "Beamable.SmallerJSON.DisableCompiledAccessors";
+
+		public static IFieldAccessorFactory Factory
+		{
+			get
+			{
+#if BEAMABLE_JSON_NO_COMPILED_ACCESSORS
+				return ReflectionFieldAccessorFactory.Instance;
+#else
+				if (!RuntimeFeature.IsDynamicCodeCompiled)
+				{
+					return ReflectionFieldAccessorFactory.Instance;
+				}
+
+				if (AppContext.TryGetSwitch(DisableCompiledAccessorsSwitch, out bool disabled) && disabled)
+				{
+					return ReflectionFieldAccessorFactory.Instance;
+				}
+
+				return TieredFieldAccessorFactory.Instance;
+#endif
+			}
+		}
 	}
 
 	/// <summary>

@@ -149,13 +149,23 @@ namespace Beamable.Serialization.SmallerJSON
 
 		/// <summary>
 		/// Read a JSON object into an instance that exists already. A field that the JSON has is
-		/// set; a field that the JSON does not have keeps its value. A field that holds a plain
-		/// object is filled in the same way when it is not null, and replaced when it is.
-		/// Lists, arrays and dictionaries are replaced as a whole.
+		/// set; a field that the JSON does not have keeps its value.
+		///
+		/// A field that holds an object or a struct is filled in the same way, at every depth,
+		/// so what the JSON does not mention survives there too. What counts is the object the
+		/// field holds, not the type the field is declared with. A field that holds null gets
+		/// a new instance. Lists, arrays and dictionaries are replaced as a whole.
+		///
+		/// A null in the JSON sets the field to the value <see cref="Deserialize{T}"/> gives for
+		/// a null: an empty string, an empty list, a new instance of a class, zero for a number.
+		/// It does not set the field to null.
 		/// </summary>
 		/// <param name="json">a JSON document that is an object</param>
-		/// <param name="target">the instance to fill. It must be a class instance.</param>
-		/// <exception cref="ArgumentException">when the JSON is not an object</exception>
+		/// <param name="target">
+		/// the instance to fill: an instance of a class that is read field by field. Not a
+		/// struct, a list, a dictionary, a string, or a type that a converter reads.
+		/// </param>
+		/// <exception cref="ArgumentException">when the JSON is not an object, or the target cannot be filled</exception>
 		public static void Populate(string json, object target)
 		{
 			if (json == null)
@@ -181,8 +191,8 @@ namespace Beamable.Serialization.SmallerJSON
 		/// Read a JSON object that is parsed already into an instance that exists already.
 		/// See <see cref="Populate(string, object)"/>.
 		/// </summary>
-		/// <param name="tree">the JSON object, as the parser returns it</param>
-		/// <param name="target">the instance to fill. It must be a class instance.</param>
+		/// <param name="tree">the JSON object: what the parser returns, or any other dictionary of such values</param>
+		/// <param name="target">the instance to fill. See <see cref="Populate(string, object)"/>.</param>
 		public static void Populate(IDictionary<string, object> tree, object target)
 		{
 			if (tree == null)
@@ -198,6 +208,13 @@ namespace Beamable.Serialization.SmallerJSON
 			if (target.GetType().IsValueType)
 			{
 				throw new ArgumentException("A struct cannot be filled in place, because the caller would keep its own copy. Use ConvertToType.", nameof(target));
+			}
+
+			if (!ObjectMapper.IsPlainClass(target.GetType()))
+			{
+				throw new ArgumentException(
+					$"An instance of [{target.GetType().FullName}] cannot be filled in place: only a class that is read field by field can. Use ConvertToType.",
+					nameof(target));
 			}
 
 			ObjectMapper.Populate(tree, target, 0);
@@ -1498,9 +1515,13 @@ namespace Beamable.Serialization.SmallerJSON
 								foreach (var field in model.FieldArray)
 								{
 									int member = field.FindOnTape(tape, node, ref hint);
-									field.SetValue(instance, member < 0
-										? CreateJsonUtilityDefault(field.FieldType, 0)
-										: ConvertFromTape(tape, member, field.FieldType));
+									if (member < 0)
+									{
+										field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, 0));
+										continue;
+									}
+
+									field.SetValue(instance, ConvertFromTape(tape, member, field.FieldType));
 								}
 
 								if (instance is ISerializationCallbackReceiver receiver)
@@ -1600,7 +1621,9 @@ namespace Beamable.Serialization.SmallerJSON
 				if (targetType.IsEnum)
 				{
 					if (node is string s) return Enum.Parse(targetType, s, ignoreCase: true);
-					if (node is long l) return Enum.ToObject(targetType, (int)l);
+					// the number is taken as the type under the enum has it, so an enum of longs keeps a large value.
+					if (node is long l) return Enum.ToObject(targetType, l);
+					if (node is ulong ul) return Enum.ToObject(targetType, ul);
 				}
 
 				// Common scalars
@@ -1612,85 +1635,128 @@ namespace Beamable.Serialization.SmallerJSON
 				if (targetType == typeof(float)) return Convert.ToSingle(node);
 				if (targetType == typeof(decimal)) return Convert.ToDecimal(node);
 
-				// Dictionaries (only generic Dictionary<string, TValue> supported here)
-				if (typeof(IDictionary).IsAssignableFrom(targetType) && targetType.IsGenericType)
+				// the other numbers that the writer writes, and a char, which it writes as a string.
+				if (targetType.IsPrimitive)
 				{
-					var genArgs = GetGenericArguments(targetType);
-					if (genArgs.Length == 2 && genArgs[0] == typeof(string) && node is ArrayDict dictNode)
+					switch (Type.GetTypeCode(targetType))
 					{
-						CheckDepth(depth);
-						var valueType = genArgs[1];
-						var dict = (IDictionary)Activator.CreateInstance(targetType);
-						foreach (var kvp in dictNode)
+						case TypeCode.Int16: return Convert.ToInt16(node);
+						case TypeCode.UInt16: return Convert.ToUInt16(node);
+						case TypeCode.Byte: return Convert.ToByte(node);
+						case TypeCode.SByte: return Convert.ToSByte(node);
+						case TypeCode.UInt32: return Convert.ToUInt32(node);
+						case TypeCode.UInt64: return Convert.ToUInt64(node);
+						case TypeCode.Char: return Convert.ToChar(node);
+					}
+				}
+
+				// The containers are read by methods of their own. This method calls itself through
+				// them once for each level of the tree, and what it needs of the stack for a level
+				// is what decides how deep a tree can be read on a small stack.
+				if (node is IDictionary<string, object> objectNode)
+				{
+					// Dictionaries. The names of a JSON object are strings; a key that is a number
+					// or an enum is read from its name.
+					if (typeof(IDictionary).IsAssignableFrom(targetType))
+					{
+						var keyAndValue = GetDictionaryTypes(targetType);
+						if (keyAndValue != null && IsDictionaryKey(keyAndValue[0]))
 						{
-							dict[kvp.Key] = ConvertToType(kvp.Value, valueType, depth + 1);
+							return ConvertToDictionary(objectNode, targetType, keyAndValue[0], keyAndValue[1], depth);
 						}
-						return dict;
 					}
 				}
-
-				// Arrays
-				if (targetType.IsArray && node is IList listNodeForArray)
+				else if (node is IList listNode)
 				{
-					CheckDepth(depth);
-					var elemType = targetType.GetElementType();
-					var arr = Array.CreateInstance(elemType!, listNodeForArray.Count);
-					for (int i = 0; i < listNodeForArray.Count; i++)
+					if (targetType.IsArray)
 					{
-						arr.SetValue(ConvertToType(listNodeForArray[i], elemType!, depth + 1), i);
+						return ConvertToArray(listNode, targetType.GetElementType(), depth);
 					}
-					return arr;
-				}
 
-				// Lists
-				if (typeof(IList).IsAssignableFrom(targetType) && node is IList listNode)
-				{
-					CheckDepth(depth);
-					var elemType = targetType.IsGenericType ? GetGenericArguments(targetType)[0] : typeof(object);
-					var list = (IList)Activator.CreateInstance(targetType);
-					foreach (var elem in listNode)
+					if (typeof(IList).IsAssignableFrom(targetType))
 					{
-						list.Add(ConvertToType(elem, elemType, depth + 1));
+						return ConvertToList(listNode, targetType, depth);
 					}
-					return list;
 				}
 
 				// POCO object
-				if (node is ArrayDict objNode)
+				if (node is IDictionary<string, object> objNode)
 				{
-					CheckDepth(depth);
-
-					// The same fields the Serializer writes. See UnityFieldConvention for the rules.
-					var model = TypeModels.Get(targetType);
-					var instance = CreateInstance(model);
-					var fields = model.FieldArray;
-					for (int i = 0; i < fields.Length; i++)
-					{
-						var field = fields[i];
-
-						if (!field.TryRead(objNode, out var rawValue))
-						{
-							// Field omitted from JSON: default to a JsonUtility-parity non-null value
-							// so downstream code keeps its historical non-nullable guarantees.
-							field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, 0));
-							continue;
-						}
-
-						var converted = ConvertToType(rawValue, field.FieldType, depth + 1);
-						field.SetValue(instance, converted);
-					}
-
-					// If the target uses Unity callbacks, respect them (parity with existing Serializer behavior)
-					if (instance is ISerializationCallbackReceiver receiver)
-					{
-						receiver.OnAfterDeserialize();
-					}
-
-					return instance;
+					return ConvertToObject(objNode, targetType, depth);
 				}
 
 				throw new InvalidOperationException(
 					$"SmallerJSON cannot convert node type [{node.GetType().FullName}] to [{targetType.FullName}].");
+			}
+
+			private static object ConvertToDictionary(IDictionary<string, object> node, Type targetType, Type keyType, Type valueType, int depth)
+			{
+				CheckDepth(depth);
+				var dict = (IDictionary)Activator.CreateInstance(targetType);
+				foreach (var kvp in node)
+				{
+					object key = keyType == typeof(string) ? kvp.Key : ConvertToType(kvp.Key, keyType, depth + 1);
+					dict[key] = ConvertToType(kvp.Value, valueType, depth + 1);
+				}
+
+				return dict;
+			}
+
+			private static object ConvertToArray(IList node, Type elemType, int depth)
+			{
+				CheckDepth(depth);
+				var arr = Array.CreateInstance(elemType, node.Count);
+				for (int i = 0; i < node.Count; i++)
+				{
+					arr.SetValue(ConvertToType(node[i], elemType, depth + 1), i);
+				}
+
+				return arr;
+			}
+
+			private static object ConvertToList(IList node, Type targetType, int depth)
+			{
+				CheckDepth(depth);
+				var elemType = GetListElementType(targetType);
+				var list = (IList)Activator.CreateInstance(targetType);
+				for (int i = 0; i < node.Count; i++)
+				{
+					list.Add(ConvertToType(node[i], elemType, depth + 1));
+				}
+
+				return list;
+			}
+
+			private static object ConvertToObject(IDictionary<string, object> node, Type targetType, int depth)
+			{
+				CheckDepth(depth);
+
+				// The same fields the Serializer writes. See UnityFieldConvention for the rules.
+				var model = TypeModels.Get(targetType);
+				var instance = CreateInstance(model);
+				var fields = model.FieldArray;
+				for (int i = 0; i < fields.Length; i++)
+				{
+					var field = fields[i];
+
+					if (!field.TryRead(node, out var rawValue))
+					{
+						// Field omitted from JSON: default to a JsonUtility-parity non-null value
+						// so downstream code keeps its historical non-nullable guarantees.
+						field.SetValue(instance, CreateJsonUtilityDefault(field.FieldType, 0));
+						continue;
+					}
+
+					field.SetValue(instance, ConvertToType(rawValue, field.FieldType, depth + 1));
+				}
+
+				// If the target uses Unity callbacks, respect them (parity with existing Serializer behavior)
+				if (instance is ISerializationCallbackReceiver receiver)
+				{
+					receiver.OnAfterDeserialize();
+				}
+
+				return instance;
 			}
 
 			private static void CheckDepth(int depth)
@@ -1791,19 +1857,10 @@ namespace Beamable.Serialization.SmallerJSON
 						continue;
 					}
 
-					// an object that is there already is filled, not replaced, so that what the
-					// JSON does not mention survives at every level.
-					if (depth < MaxDefaultDepth && rawValue is IDictionary<string, object> childNode && IsPlainClass(field.FieldType))
-					{
-						var current = field.GetValue(target);
-						if (current != null)
-						{
-							Populate(childNode, current, depth + 1);
-							continue;
-						}
-					}
-
-					field.SetValue(target, ConvertToType(rawValue, field.FieldType, depth + 1));
+					// No try and catch here, or in any method that calls itself for each level of
+					// the tree: an exception that is thrown on at every level takes more of the
+					// stack than the levels themselves, and a deep tree then ends the process.
+					PopulateField(field, target, rawValue, depth);
 				}
 
 				if (target is ISerializationCallbackReceiver receiver)
@@ -1812,11 +1869,36 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 			}
 
+			private static void PopulateField(SerializedFieldModel field, object target, object rawValue, int depth)
+			{
+				// an object that is there already is filled, not replaced, so that what the
+				// JSON does not mention survives at every level. What the field holds
+				// decides, not what it is declared as: a field of a base type holds an
+				// instance of some other type.
+				if (rawValue is IDictionary<string, object> childNode)
+				{
+					var current = field.GetValue(target);
+					if (current != null && IsFilledInPlace(current.GetType(), field.FieldType))
+					{
+						Populate(childNode, current, depth + 1);
+						if (current.GetType().IsValueType)
+						{
+							// a struct was filled in its box, which is a copy of the field.
+							field.SetValue(target, current);
+						}
+
+						return;
+					}
+				}
+
+				field.SetValue(target, ConvertToType(rawValue, field.FieldType, depth + 1));
+			}
+
 			/// <summary>
 			/// Check if a type is read field by field: a class that is not a string, a collection,
 			/// a semantic type, or a type with a converter.
 			/// </summary>
-			private static bool IsPlainClass(Type type)
+			internal static bool IsPlainClass(Type type)
 			{
 				if (!type.IsClass || type == typeof(string) || type == typeof(object))
 				{
@@ -1834,6 +1916,37 @@ namespace Beamable.Serialization.SmallerJSON
 				}
 
 				return !TryGetSemanticPrimitiveType(type, out _);
+			}
+
+			/// <summary>
+			/// Check if <see cref="Populate"/> fills the value a field holds, and does not make
+			/// a new one: an instance of a plain class, or a struct that is read field by field.
+			/// </summary>
+			private static bool IsFilledInPlace(Type valueType, Type fieldType)
+			{
+				// a converter for the type of the field reads the field its own way.
+				var declared = Nullable.GetUnderlyingType(fieldType) ?? fieldType;
+				if (declared != valueType && Converters.ConverterCount > 0 && Converters.TryGetConverter(declared, out _))
+				{
+					return false;
+				}
+
+				if (!valueType.IsValueType)
+				{
+					return IsPlainClass(valueType);
+				}
+
+				if (valueType.IsPrimitive || valueType.IsEnum || valueType == typeof(decimal) || typeof(IEnumerable).IsAssignableFrom(valueType))
+				{
+					return false;
+				}
+
+				if (Converters.ConverterCount > 0 && Converters.TryGetConverter(valueType, out _))
+				{
+					return false;
+				}
+
+				return !TryGetSemanticPrimitiveType(valueType, out _);
 			}
 
 			/// <summary>
@@ -1902,12 +2015,8 @@ namespace Beamable.Serialization.SmallerJSON
 				    || type.IsInterface
 				    || type.IsPointer
 				    || type.IsGenericTypeDefinition
+				    || type.IsPrimitive
 				    || type == typeof(string)
-				    || type == typeof(bool)
-				    || type == typeof(long)
-				    || type == typeof(int)
-				    || type == typeof(double)
-				    || type == typeof(float)
 				    || type == typeof(decimal))
 				{
 					return shape;
@@ -1920,8 +2029,8 @@ namespace Beamable.Serialization.SmallerJSON
 				{
 					if (isDictionary)
 					{
-						var arguments = type.IsGenericType ? GetGenericArguments(type) : null;
-						if (!isList && !type.IsArray && arguments != null && arguments.Length == 2 && arguments[0] == typeof(string))
+						var arguments = GetDictionaryTypes(type);
+						if (!isList && !type.IsArray && arguments != null && arguments[0] == typeof(string))
 						{
 							shape.ForObject = ReadShape.StringDictionary;
 							shape.ValueType = arguments[1];
@@ -1946,7 +2055,7 @@ namespace Beamable.Serialization.SmallerJSON
 					else if (isList)
 					{
 						shape.ForArray = ReadShape.List;
-						shape.ElementType = type.IsGenericType ? GetGenericArguments(type)[0] : typeof(object);
+						shape.ElementType = GetListElementType(type);
 					}
 				}
 
@@ -1956,20 +2065,97 @@ namespace Beamable.Serialization.SmallerJSON
 			// what reflection said about a type the last time it was asked. These used to be
 			// asked again for every list, every dictionary, every missing field and every
 			// semantic value that was read.
-			private static readonly ConcurrentDictionary<Type, Type[]> GenericArgumentsOfTypes = new ConcurrentDictionary<Type, Type[]>();
 			private static readonly ConcurrentDictionary<Type, bool> TypesWithDefaultConstructor = new ConcurrentDictionary<Type, bool>();
 			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticStringConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
 			private static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> SemanticLongConstructors = new ConcurrentDictionary<Type, System.Reflection.ConstructorInfo>();
 
-			private static Type[] GetGenericArguments(Type type)
+			private static readonly ConcurrentDictionary<Type, Type> ListElementTypes = new ConcurrentDictionary<Type, Type>();
+			private static readonly ConcurrentDictionary<Type, Type[]> DictionaryTypes = new ConcurrentDictionary<Type, Type[]>();
+			private static readonly Type[] NotADictionary = new Type[0];
+
+			/// <summary>
+			/// The type of the elements of a list type. A class that is derived from a list has
+			/// no type arguments of its own, or has other ones: the list it implements says it.
+			/// </summary>
+			private static Type GetListElementType(Type listType)
 			{
-				if (!GenericArgumentsOfTypes.TryGetValue(type, out var arguments))
+				if (!ListElementTypes.TryGetValue(listType, out var elementType))
 				{
-					arguments = type.GetGenericArguments();
-					GenericArgumentsOfTypes[type] = arguments;
+					var arguments = FindInterfaceArguments(listType, typeof(IList<>));
+					elementType = arguments != null
+						? arguments[0]
+						: listType.IsGenericType ? listType.GetGenericArguments()[0] : typeof(object);
+					ListElementTypes[listType] = elementType;
 				}
 
-				return arguments;
+				return elementType;
+			}
+
+			/// <summary>
+			/// The types of the keys and the values of a dictionary type, or null for a
+			/// dictionary that does not say them.
+			/// </summary>
+			private static Type[] GetDictionaryTypes(Type dictionaryType)
+			{
+				if (!DictionaryTypes.TryGetValue(dictionaryType, out var types))
+				{
+					types = FindInterfaceArguments(dictionaryType, typeof(IDictionary<,>));
+					if (types == null && dictionaryType.IsGenericType)
+					{
+						var arguments = dictionaryType.GetGenericArguments();
+						types = arguments.Length == 2 ? arguments : null;
+					}
+
+					DictionaryTypes[dictionaryType] = types ?? NotADictionary;
+				}
+
+				return types != null && types.Length == 2 ? types : null;
+			}
+
+			private static Type[] FindInterfaceArguments(Type type, Type genericInterface)
+			{
+				if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == genericInterface)
+				{
+					return type.GetGenericArguments();
+				}
+
+				var interfaces = type.GetInterfaces();
+				for (int i = 0; i < interfaces.Length; i++)
+				{
+					if (interfaces[i].IsGenericType && interfaces[i].GetGenericTypeDefinition() == genericInterface)
+					{
+						return interfaces[i].GetGenericArguments();
+					}
+				}
+
+				return null;
+			}
+
+			/// <summary>
+			/// Check if a key of this type can be read from the name of a member: a string, an
+			/// enum or a whole number. A dictionary with other keys is not filled, as before.
+			/// </summary>
+			private static bool IsDictionaryKey(Type keyType)
+			{
+				if (keyType == typeof(string) || keyType.IsEnum)
+				{
+					return true;
+				}
+
+				switch (Type.GetTypeCode(keyType))
+				{
+					case TypeCode.SByte:
+					case TypeCode.Byte:
+					case TypeCode.Int16:
+					case TypeCode.UInt16:
+					case TypeCode.Int32:
+					case TypeCode.UInt32:
+					case TypeCode.Int64:
+					case TypeCode.UInt64:
+						return true;
+					default:
+						return false;
+				}
 			}
 
 			private static bool HasDefaultConstructor(Type type)

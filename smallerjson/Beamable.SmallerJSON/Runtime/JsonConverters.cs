@@ -69,25 +69,56 @@ namespace Beamable.Serialization.SmallerJSON
 		private static readonly IJsonTypeConverter[] NoConverters = new IJsonTypeConverter[0];
 		private static readonly IJsonInstanceFactory[] NoFactories = new IJsonInstanceFactory[0];
 
+		/// <summary>
+		/// What is registered, and what was worked out for each type from exactly that. The
+		/// lists are never changed: adding or removing makes a new state. A reader takes the
+		/// state once and uses its lists and its answers together, so an answer that was worked
+		/// out from the old lists is never kept beside the new ones.
+		/// </summary>
+		private sealed class State
+		{
+			public readonly IJsonTypeConverter[] Converters;
+			public readonly IJsonInstanceFactory[] Factories;
+
+			// a type that no converter handles is kept too, with a null value.
+			public readonly ConcurrentDictionary<Type, IJsonTypeConverter> ConverterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+			public readonly ConcurrentDictionary<Type, IJsonInstanceFactory> FactoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+
+			public State(IJsonTypeConverter[] converters, IJsonInstanceFactory[] factories)
+			{
+				Converters = converters;
+				Factories = factories;
+			}
+		}
+
 		private readonly object _lock = new object();
-
-		// the arrays are replaced, never changed, so a reader needs no lock.
-		private volatile IJsonTypeConverter[] _converters = NoConverters;
-		private volatile IJsonInstanceFactory[] _factories = NoFactories;
-
-		// a type that no converter handles is kept too, with a null value.
-		private volatile ConcurrentDictionary<Type, IJsonTypeConverter> _converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
-		private volatile ConcurrentDictionary<Type, IJsonInstanceFactory> _factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+		private volatile State _state = new State(NoConverters, NoFactories);
 
 		/// <summary>
 		/// How many converters are registered.
 		/// </summary>
-		public int ConverterCount => _converters.Length;
+		public int ConverterCount => _state.Converters.Length;
 
 		/// <summary>
 		/// How many instance factories are registered.
 		/// </summary>
-		public int InstanceFactoryCount => _factories.Length;
+		public int InstanceFactoryCount => _state.Factories.Length;
+
+		private static T[] With<T>(T[] items, T item)
+		{
+			var next = new T[items.Length + 1];
+			Array.Copy(items, next, items.Length);
+			next[items.Length] = item;
+			return next;
+		}
+
+		private static T[] Without<T>(T[] items, int index)
+		{
+			var next = new T[items.Length - 1];
+			Array.Copy(items, 0, next, 0, index);
+			Array.Copy(items, index + 1, next, index, next.Length - index);
+			return next;
+		}
 
 		/// <summary>
 		/// Register a converter. It is asked before the converters that were added earlier.
@@ -102,16 +133,13 @@ namespace Beamable.Serialization.SmallerJSON
 
 			lock (_lock)
 			{
-				if (Array.IndexOf(_converters, converter) >= 0)
+				var state = _state;
+				if (Array.IndexOf(state.Converters, converter) >= 0)
 				{
 					return;
 				}
 
-				var next = new IJsonTypeConverter[_converters.Length + 1];
-				Array.Copy(_converters, next, _converters.Length);
-				next[_converters.Length] = converter;
-				_converters = next;
-				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+				_state = new State(With(state.Converters, converter), state.Factories);
 			}
 		}
 
@@ -123,17 +151,14 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			lock (_lock)
 			{
-				var index = Array.IndexOf(_converters, converter);
+				var state = _state;
+				var index = Array.IndexOf(state.Converters, converter);
 				if (index < 0)
 				{
 					return false;
 				}
 
-				var next = new IJsonTypeConverter[_converters.Length - 1];
-				Array.Copy(_converters, 0, next, 0, index);
-				Array.Copy(_converters, index + 1, next, index, next.Length - index);
-				_converters = next;
-				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
+				_state = new State(Without(state.Converters, index), state.Factories);
 				return true;
 			}
 		}
@@ -151,16 +176,13 @@ namespace Beamable.Serialization.SmallerJSON
 
 			lock (_lock)
 			{
-				if (Array.IndexOf(_factories, factory) >= 0)
+				var state = _state;
+				if (Array.IndexOf(state.Factories, factory) >= 0)
 				{
 					return;
 				}
 
-				var next = new IJsonInstanceFactory[_factories.Length + 1];
-				Array.Copy(_factories, next, _factories.Length);
-				next[_factories.Length] = factory;
-				_factories = next;
-				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+				_state = new State(state.Converters, With(state.Factories, factory));
 			}
 		}
 
@@ -172,17 +194,14 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			lock (_lock)
 			{
-				var index = Array.IndexOf(_factories, factory);
+				var state = _state;
+				var index = Array.IndexOf(state.Factories, factory);
 				if (index < 0)
 				{
 					return false;
 				}
 
-				var next = new IJsonInstanceFactory[_factories.Length - 1];
-				Array.Copy(_factories, 0, next, 0, index);
-				Array.Copy(_factories, index + 1, next, index, next.Length - index);
-				_factories = next;
-				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+				_state = new State(state.Converters, Without(state.Factories, index));
 				return true;
 			}
 		}
@@ -194,10 +213,7 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			lock (_lock)
 			{
-				_converters = NoConverters;
-				_factories = NoFactories;
-				_converterByType = new ConcurrentDictionary<Type, IJsonTypeConverter>();
-				_factoryByType = new ConcurrentDictionary<Type, IJsonInstanceFactory>();
+				_state = new State(NoConverters, NoFactories);
 			}
 		}
 
@@ -207,14 +223,15 @@ namespace Beamable.Serialization.SmallerJSON
 		/// <returns>true when a registered converter handles <paramref name="type"/></returns>
 		public bool TryGetConverter(Type type, out IJsonTypeConverter converter)
 		{
-			var converters = _converters;
+			var state = _state;
+			var converters = state.Converters;
 			if (converters.Length == 0 || type == null)
 			{
 				converter = null;
 				return false;
 			}
 
-			var byType = _converterByType;
+			var byType = state.ConverterByType;
 			if (!byType.TryGetValue(type, out converter))
 			{
 				converter = null;
@@ -239,14 +256,15 @@ namespace Beamable.Serialization.SmallerJSON
 		/// <returns>true when a registered factory made the instance</returns>
 		public bool TryCreateInstance(Type type, out object instance)
 		{
-			var factories = _factories;
+			var state = _state;
+			var factories = state.Factories;
 			if (factories.Length == 0 || type == null)
 			{
 				instance = null;
 				return false;
 			}
 
-			var byType = _factoryByType;
+			var byType = state.FactoryByType;
 			if (!byType.TryGetValue(type, out var factory))
 			{
 				factory = null;

@@ -41,15 +41,15 @@ Boolean(True)
 ### string from object
 "Beamable.Serialization.SmallerJSON.ArrayDict"
 ### char from string
-THROWS InvalidOperationException
+Char("x")
 ### short
-THROWS InvalidOperationException
+Int16(5)
 ### byte
-THROWS InvalidOperationException
+Byte(5)
 ### uint
-THROWS InvalidOperationException
+UInt32(5)
 ### ulong
-THROWS InvalidOperationException
+UInt64(5)
 ### nullable int
 Int32(5)
 ### nullable int from null
@@ -123,7 +123,7 @@ Dictionary<String,Int32>{}
 ### dictionary from list
 THROWS InvalidOperationException
 ### dictionary with int keys
-Dictionary<Int32,String>{}
+Dictionary<Int32,String>{Int32(1):"a"}
 ### hash set
 THROWS InvalidOperationException
 ### interface list
@@ -133,7 +133,7 @@ THROWS MissingMethodException
 ### scalars all present
 Scalars{text="t",number=Int32(1),big=Int64(9223372036854775807),single=Single(1.5),precise=Double(0.1),money=Decimal(2.5),flag=Boolean(True),flavor=Flavor(Chocolate),letter=Char("\u0000")}
 ### scalars char
-THROWS InvalidOperationException
+Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("q")}
 ### scalars empty object
 Scalars{text="",number=Int32(0),big=Int64(0),single=Single(0),precise=Double(0),money=Decimal(0),flag=Boolean(False),flavor=Flavor(Vanilla),letter=Char("\u0000")}
 ### scalars explicit nulls
@@ -153,7 +153,7 @@ Scalars{text="5",number=Int32(6),big=Int64(0),single=Single(7),precise=Double(8.
 ### scalars wrong type for int
 THROWS InvalidCastException
 ### scalars char from long string
-THROWS InvalidOperationException
+THROWS FormatException
 ### field rules empty object
 FieldRules{publicField="",privatePlain="",privateMarked="",publicNonSerialized="publicNonSerialized",privateNonSerialized="privateNonSerialized",markedAndNonSerialized="",protectedField="",internalField="",readonlyField="",<AutoProperty>k__BackingField="auto",<MarkedAutoProperty>k__BackingField="",SomeEvent=null,callback=null}
 ### field rules every name
@@ -215,7 +215,7 @@ THROWS InvalidOperationException
 ### int key dictionary field missing
 HoldsIntKeyDictionary{map=Dictionary<Int32,String>{}}
 ### int key dictionary field present
-HoldsIntKeyDictionary{map=Dictionary<Int32,String>{}}
+HoldsIntKeyDictionary{map=Dictionary<Int32,String>{Int32(1):"a"}}
 ### unity types
 HoldsUnityTypes{v2=Vector2{x=Single(1.5),y=Single(-2)},v3=Vector3{x=Single(1),y=Single(2),z=Single(3)},color=Color{r=Single(0.1),g=Single(0.2),b=Single(0.3),a=Single(1)}}
 ### unity types missing
