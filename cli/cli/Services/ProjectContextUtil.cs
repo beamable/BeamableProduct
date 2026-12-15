@@ -162,7 +162,8 @@ public static class ProjectContextUtil
 			
 			var protocol = ProjectContextUtil.ConvertProjectToLocalHttpProtocol(serviceProject, nameToProject);
 			// Discovery already parsed this spec. Deployment reloads the generated file after building.
-			definition.FederationsConfig = BeamoServiceDefinition.ExtractFederations(protocol.OpenApiDoc);
+			if (definition.IsLocal)
+				definition.FederationsConfig = BeamoServiceDefinition.ExtractFederations(protocol.OpenApiDoc);
 			manifest.ServiceDefinitions.Add(definition);
 			try
 			{
@@ -337,14 +338,8 @@ public static class ProjectContextUtil
 
 	private static object _cacheLock = new object();
 
-	/// <summary>
-	/// Loads a csproj into its own <see cref="ProjectCollection"/>. The collection (and the
-	/// <see cref="Project"/> it owns) stays alive via the reference returned in
-	/// <see cref="CsharpProjectMetadata.msbuildProject"/>; downstream readers call
-	/// <c>GetPropertyValue</c> on that <see cref="Project"/> for properties not captured eagerly.
-	/// A shared collection was tried and broken cached <see cref="Project"/> references after
-	/// re-parses (UnloadProject detaches the live instance another caller still holds).
-	/// </summary>
+	// Process-cached Project instances own their collections. Deployment scans may share SDK
+	// imports within one collection because they never cache or unload those live instances.
 	// A concurrent build (e.g. every service's own `dotnet beam ... generate pe-client` during a
 	// `beam project run --with-group`) can be (re)writing a project's obj/*.g.props / *.g.targets while
 	// we evaluate it here. With the default load settings MSBuild THROWS InvalidProjectFileException on a
