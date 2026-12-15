@@ -56,7 +56,7 @@ namespace Beamable.Serialization.SmallerJSON
 		/// Call <see cref="TypeModelCache.Prewarm(Type)"/> to pay for that reflection up front, or
 		/// <see cref="TypeModelCache.Register"/> to give a type a model of your own.
 		/// </summary>
-		public static TypeModelCache TypeModels { get; internal set; } = new TypeModelCache(UnityFieldConvention.Instance);
+		public static TypeModelCache TypeModels { get; } = new TypeModelCache(UnityFieldConvention.Instance);
 
 		/// <summary>
 		/// The converters and instance factories that <see cref="Serialize"/>, <see cref="Deserialize{T}"/>,
@@ -88,7 +88,6 @@ namespace Beamable.Serialization.SmallerJSON
 
 		public static object Deserialize(string json)
 		{
-			// save the string for debug information
 			if (json == null)
 			{
 				return null;
@@ -512,11 +511,6 @@ namespace Beamable.Serialization.SmallerJSON
 
 		sealed class Parser : IDisposable
 		{
-			public static bool IsWhiteSpace(byte c)
-			{
-				return JsonScan.IsWhiteSpace(c);
-			}
-
 			enum TOKEN
 			{
 				NONE,
@@ -920,11 +914,6 @@ namespace Beamable.Serialization.SmallerJSON
 				return _bytes[_pos];
 			}
 
-			byte NextByte()
-			{
-				return _bytes[_pos++];
-			}
-
 			bool ReadFalse()
 			{
 				if (_bytes.Length - _pos < 5)
@@ -1037,11 +1026,16 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
-		/// Converts a IDictionary / IList object or a simple type (string, int, etc.) into a JSON string
+		/// Converts a value into a JSON string: a dictionary, a list, a string, a number, a bool,
+		/// null, or an object, which is written field by field.
 		/// </summary>
-		/// <param name="obj">A Dictionary&lt;string, object&gt; / List&lt;object&gt;</param>
-		/// <param name="builder">Object to be used for building json string</param>
-		/// <returns>A JSON encoded string, or null if object 'json' is not serializable</returns>
+		/// <param name="obj">the value to write</param>
+		/// <param name="builder">the builder the text is made in. What it holds is removed first.</param>
+		/// <returns>the JSON</returns>
+		/// <exception cref="CannotSerializeException">
+		/// for a NaN or an infinite number, and for a value that is nested deeper than 256
+		/// levels, which a value that contains itself is
+		/// </exception>
 		public static string Serialize(object obj, StringBuilder builder)
 		{
 			return Serializer.Serialize(obj, builder);
@@ -1465,38 +1459,12 @@ namespace Beamable.Serialization.SmallerJSON
 
 			private static void SerializeOther(object value, StringBuilder builder, int depth)
 			{
+				// the numbers, but for decimal, were written by TrySerializeNumber.
 				// NOTE: decimals lose precision during serialization.
 				// They always have, I'm just letting you know.
-				// Previously floats and doubles lost precision too.
-				if (value is float)
+				if (value is decimal)
 				{
-					builder.Append(((float)value).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-				}
-				else if (value is int
-						 || value is uint
-						 || value is long
-						 || value is sbyte
-						 || value is byte
-						 || value is short
-						 || value is ushort
-						 || value is ulong)
-				{
-					builder.Append(value);
-				}
-				else if (value is double
-						 || value is decimal)
-				{
-#if BEAMABLE_JSON_ALLOW_NAN
-					builder.Append(Convert.ToDouble(value)
-					                      .ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-#else
-					var dbl = Convert.ToDouble(value);
-					if (double.IsNaN(dbl) || double.IsInfinity(dbl))
-					{
-						throw new CannotSerializeException("Beamable cannot serialize values that are NaN.");
-					}
-					builder.Append(dbl.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-#endif
+					builder.Append(Convert.ToDouble(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
 				}
 				else if (value is IRawJsonProvider provider)
 				{
@@ -1507,13 +1475,9 @@ namespace Beamable.Serialization.SmallerJSON
 					// an enum is written as an int. A value that does not fit one throws, as it always has.
 					JsonNumberFormat.Append(builder, (long)((IConvertible)value).ToInt32(System.Globalization.CultureInfo.CurrentCulture));
 				}
-				else if (value is { } obj)
-				{
-					SerializeClass(obj, builder, depth);
-				}
 				else
 				{
-					SerializeString(value.ToString(), builder);
+					SerializeClass(value, builder, depth);
 				}
 			}
 		}

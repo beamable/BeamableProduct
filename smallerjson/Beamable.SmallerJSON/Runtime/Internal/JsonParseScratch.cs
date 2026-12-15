@@ -252,9 +252,22 @@ namespace Beamable.Serialization.SmallerJSON
 
 			_count = 0;
 			_highWater = 0;
-			if (_builder != null && _builder.Capacity > MaxRetainedBuilderCapacity)
+			if (_builder != null)
 			{
-				_builder = null;
+				int used = _builder.Length;
+				if (_builder.Capacity > MaxRetainedBuilderCapacity)
+				{
+					_builder = null;
+				}
+				else if (used > 0)
+				{
+					// the builder still holds the last string with an escape that was read, which
+					// may be a password or a token. It is written over, so that it does not stay
+					// in memory for as long as the thread lives.
+					_builder.Length = 0;
+					_builder.Append('\0', used);
+					_builder.Length = 0;
+				}
 			}
 		}
 	}

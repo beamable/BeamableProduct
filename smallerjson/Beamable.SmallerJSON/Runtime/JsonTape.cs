@@ -61,6 +61,9 @@ namespace Beamable.Serialization.SmallerJSON
 		private const int InitialNodes = 64;
 
 		// a tape that grew larger than this gives its memory back to the garbage collector.
+		// This is 1 MB for each thread that has read a document, at most. A response of 240 KB
+		// with 500 items needs about 640 KB, and is read again and again: a lower limit would
+		// make each of those reads allocate the tape anew.
 		private const int MaxRetainedSlots = 256 * 1024;
 
 		// the array of the last tape that was given back on this thread. Only the array is kept:
@@ -547,6 +550,13 @@ namespace Beamable.Serialization.SmallerJSON
 		/// </summary>
 		public string GetString(int node)
 		{
+			return GetString(node, null);
+		}
+
+		// with the scratch of the caller when it has one: renting a second one while the first
+		// is out makes a new one, which is thrown away when the first goes back.
+		private string GetString(int node, JsonParseScratch scratch)
+		{
 			int at = node * Slots;
 			int kind = _slots[at];
 			if ((kind & KindMask) != (int)JsonTapeKind.String)
@@ -559,6 +569,11 @@ namespace Beamable.Serialization.SmallerJSON
 				int start = _slots[at + 1] + 1;
 				int length = _slots[at + 2] - start - 1;
 				return length <= 0 ? string.Empty : _json.Substring(start, length);
+			}
+
+			if (scratch != null)
+			{
+				return new StringBasedParser(_json, _slots[at + 1], scratch).ReadString();
 			}
 
 			using (var parser = new StringBasedParser(_json, _slots[at + 1]))
@@ -653,7 +668,7 @@ namespace Beamable.Serialization.SmallerJSON
 				case JsonTapeKind.False:
 					return JsonNumber.False;
 				case JsonTapeKind.String:
-					return GetString(node);
+					return GetString(node, scratch);
 				case JsonTapeKind.Number:
 					TryGetNumber(node, out bool isWhole, out long whole, out double real);
 					return isWhole ? JsonNumber.Box(whole) : (object)real;
@@ -683,7 +698,7 @@ namespace Beamable.Serialization.SmallerJSON
 						}
 						else
 						{
-							keys[i] = GetString(name);
+							keys[i] = GetString(name, scratch);
 						}
 
 						int value = name + 1;

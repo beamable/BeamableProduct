@@ -4,10 +4,7 @@
 // inside this condition. The shared code leaves out its portable version of each method under the
 // opposite condition.
 #if NET8_0_OR_GREATER
-// This folder is compiled only for net8.0 and later. It is not copied to Unity, and it is not
-// part of the source that ships inside Beamable.Common.
-//
-// It is the place for code that needs APIs Unity does not have, such as
+// This folder is the place for code that needs APIs an older Unity does not have, such as
 // System.Runtime.Intrinsics and System.Buffers.SearchValues. See Runtime/Internal/JsonScan.cs
 // for how to move a method over.
 

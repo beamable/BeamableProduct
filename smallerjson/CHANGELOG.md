@@ -107,6 +107,9 @@ These change output, but only where the output was wrong before.
 - Reading a dictionary that holds a `null` with the load stream gives null, or zero, for that entry, and reading an
   array with an element of the wrong kind leaves that element empty and logs an error. Before, both threw
   `NullReferenceException`.
+- `ClassPool<T>.Recycle` on an instance that is in the pool already logs an error and does nothing. Before, it threw
+  `InvalidOperationException`, after `OnRecycle` had run a second time. `OnRecycle` no longer runs inside the lock of
+  the pool.
 - The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
   `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
 

@@ -23,11 +23,6 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-// Controls whether to use alternate dictionary which trades off
-// lower memory usage for a linear search for keys. May be not
-// be compatible with users that expect an actual Dictionary.
-#define USE_ARRAY_DICT
-
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -38,11 +33,6 @@ namespace Beamable.Serialization.SmallerJSON
 
 	struct StringBasedParser : IDisposable
 	{
-
-		public static bool IsWhiteSpace(char c)
-		{
-			return JsonScan.IsWhiteSpace(c);
-		}
 
 		enum TOKEN
 		{
@@ -113,6 +103,20 @@ namespace Beamable.Serialization.SmallerJSON
 			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+			_handedOut = null;
+		}
+
+		/// <summary>
+		/// A parser that starts in the middle of the text and works with a scratch that its
+		/// caller rented. It must not be disposed: the scratch stays with the caller.
+		/// </summary>
+		internal StringBasedParser(string jsonChars, int position, JsonParseScratch borrowed)
+		{
+			_chars = jsonChars;
+			_pos = position;
+			_depth = 0;
+			_length = _chars.Length;
+			_scratch = borrowed;
 			_handedOut = null;
 		}
 
@@ -777,11 +781,6 @@ namespace Beamable.Serialization.SmallerJSON
 		char PeekChar()
 		{
 			return _chars[_pos];
-		}
-
-		char NextByte()
-		{
-			return _chars[_pos++];
 		}
 
 		bool ReadFalse()
