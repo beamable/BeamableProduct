@@ -87,6 +87,10 @@ internal sealed class DeploymentBuild
         _releaseReferences.AddRange(_projects.Where(p => clientReferences.Contains(p.Project)));
     }
 
+    internal Task PrepareCollectors(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected, CancellationToken token) =>
+        DeploymentCollector.Prepare(selected.Select(s => manifest.HttpMicroserviceLocalProtocols[s.BeamoId].Metadata.msbuildProject),
+            DeferPortalClients && _projects.Count > 1, token);
+
     internal async Task PrepareReleaseReferences(string dotnet, int parallelism, CancellationToken token)
     {
         if (_releaseReferences.Count == 0 || !DeferPortalClients) return;

@@ -2651,6 +2651,7 @@ public partial class DeployUtil
 		var beamoIdToReport = new Dictionary<string, BuildImageSourceOutput>();
 		if (!useSequentialBuild && selected.Count > 0)
 		{
+			await build.PrepareCollectors(localManifest, selected, slnArg.Lifecycle.CancellationToken);
 			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, slnArg.Lifecycle.CancellationToken);
 			beamoIdToReport = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
 				deferPortalClients: build.DeferPortalClients);

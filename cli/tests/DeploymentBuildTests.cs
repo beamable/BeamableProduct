@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -313,6 +314,93 @@ public class DeploymentBuildTests
         Assert.That(client, Does.Contain("BeamZoneSdk").And.Contain("player-inventory"));
         Assert.That(File.ReadAllText(Path.Combine(clients, "types", "index.ts")),
             Does.Contain("ZoneResult").And.Not.Contain("Stale"));
+    }
+
+    [Test]
+    public void CollectorPreparationRequiresMatchingVersionPathsAndTool()
+    {
+        Service("A");
+        var p = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
+        p.Xml.AddTarget("ResolveAndCopyCollectorFiles");
+        p.SetProperty("BeamProjectType", "service");
+        p.SetProperty("BeamCollectorVersion", CollectorManager.Version);
+        p.SetProperty("BeamableDotnetPath", "dotnet");
+        p.SetProperty("BeamableTool", "beam");
+        p.SetProperty("BeamCollectorBinaryFilepath", Path.Combine(_root, "host"));
+        p.SetProperty("BeamCollectorConfigFilepath", Path.Combine(_root, CollectorManager.configFileName));
+        p.ReevaluateIfNecessary();
+        bool Eligible() => DeploymentCollector.UsesDefaultCollector(p, _root, "host");
+        Assert.That(Eligible(), Is.True);
+        Assert.That(DeploymentCollector.UsesDefaultCollector(p, _root, "custom"), Is.False);
+        foreach (var (key, value) in new[] { ("BeamDisableCollectorResolution", "True"),
+                     ("BeamCollectorVersion", "other"), ("BeamableTool", "custom"), ("BeamCollectorConfigFilepath", "custom") })
+        {
+            var original = p.GetPropertyValue(key);
+            p.SetProperty(key, value);
+            Assert.That(Eligible(), Is.False);
+            p.SetProperty(key, original);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CollectorPreparationReusesWarmFilesAndRepairsPartialPair(bool partial)
+    {
+        var config = Path.Combine(_root, CollectorManager.configFileName);
+        if (partial) File.WriteAllText(config, "original");
+        int calls = 0;
+        Task<CollectorInfo> Resolve(string folder, bool download, OSPlatform os, Architecture arch)
+        {
+            calls++;
+            Assert.That(download, Is.True);
+            var binary = Path.Combine(folder, CollectorManager.GetCollectorName(os, arch));
+            File.WriteAllText(binary, "binary");
+            var yaml = Path.Combine(folder, CollectorManager.configFileName);
+            if (!File.Exists(yaml)) File.WriteAllText(yaml, "fresh");
+            return Task.FromResult(new CollectorInfo { filePath = binary, configFilePath = yaml });
+        }
+        for (int i = 0; i < 2; i++)
+            await DeploymentCollector.PrepareFiles(_root, OSPlatform.Linux, Architecture.X64, Resolve, CancellationToken.None);
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(File.ReadAllText(config), Is.EqualTo(partial ? "original" : "fresh"));
+        Assert.That(File.ReadAllText(Path.Combine(_root, "collector-linux-amd64")), Is.EqualTo("binary"));
+        Assert.That(Directory.GetDirectories(_root), Is.Empty);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FailedCollectorResolutionLeavesNoPartialBinary(bool fail)
+    {
+        Task<CollectorInfo> Resolve(string folder, bool download, OSPlatform os, Architecture arch)
+        {
+            File.WriteAllText(Path.Combine(folder, "collector-linux-amd64"), "partial");
+            if (fail) throw new IOException("interrupted");
+            return Task.FromResult(new CollectorInfo());
+        }
+
+        await DeploymentCollector.PrepareFiles(_root, OSPlatform.Linux, Architecture.X64, Resolve, CancellationToken.None);
+        Assert.That(Directory.GetFileSystemEntries(_root), Is.Empty);
+    }
+
+    [Test]
+    public async Task ConcurrentCollectorPreparationNeverReplacesAnotherPlansFiles()
+    {
+        var config = Path.Combine(_root, CollectorManager.configFileName);
+        var binary = Path.Combine(_root, "collector-linux-amd64");
+        Task<CollectorInfo> Resolve(string folder, bool download, OSPlatform os, Architecture arch)
+        {
+            foreach (var path in new[] { config, binary })
+            {
+                File.WriteAllText(Path.Combine(folder, Path.GetFileName(path)), "staged");
+                File.WriteAllText(path, "already published");
+            }
+            return Task.FromResult(new CollectorInfo());
+        }
+
+        await DeploymentCollector.PrepareFiles(_root, OSPlatform.Linux, Architecture.X64, Resolve, CancellationToken.None);
+        Assert.That(File.ReadAllText(config), Is.EqualTo("already published"));
+        Assert.That(File.ReadAllText(binary), Is.EqualTo("already published"));
+        Assert.That(Directory.GetDirectories(_root), Is.Empty);
     }
 
     [Test]
