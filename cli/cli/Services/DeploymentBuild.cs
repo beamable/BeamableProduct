@@ -45,6 +45,30 @@ internal sealed class DeploymentBuild
     private static bool PortalDisabled(Project project) =>
         string.Equals(project.GetPropertyValue(PortalProperty), "true", StringComparison.OrdinalIgnoreCase);
 
+    private static bool MissingImports(Project project)
+    {
+        var directory = project.GetPropertyValue("MSBuildProjectExtensionsPath").LocalizeSlashes();
+        return !string.IsNullOrEmpty(directory) && !File.Exists(Path.Combine(
+            Path.GetFullPath(directory, project.DirectoryPath), Path.GetFileName(project.FullPath) + ".nuget.g.targets"));
+    }
+
+    // The target name alone is insufficient. Older runtimes (including 7.2.3) always
+    // invoke pe-client. Never add a second owner to a graph with an unknown hook.
+    private static bool CanSuppressPortalTargets(Project project, HashSet<Project> visited)
+    {
+        if (!visited.Add(project)) return true;
+        if (project.Targets.TryGetValue(PortalTarget, out var target) &&
+            !string.Equals(target.Condition?.Trim(), $"'$({PortalProperty})' != 'true'", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (MissingImports(project) && project.GetItems("PackageReference").Count > 0) return false;
+        foreach (var reference in project.GetItems("ProjectReference"))
+        {
+            var dependency = LoadedReference(project, reference);
+            if (dependency == null || !CanSuppressPortalTargets(dependency, visited)) return false;
+        }
+        return true;
+    }
+
     // Discovery runs before publish's implicit restore. On a fresh checkout the runtime target
     // may only become visible once NuGet writes the project's generated imports.
     internal static async Task RestorePortalImports(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected,
@@ -53,21 +77,22 @@ internal sealed class DeploymentBuild
         var dependencies = PortalDependencies(manifest, selected);
         if (dependencies == null || dependencies.Count == 0) return;
 
-        static bool MissingImports(Project project)
-        {
-            var directory = project.GetPropertyValue("MSBuildProjectExtensionsPath").LocalizeSlashes();
-            return !string.IsNullOrEmpty(directory) && !File.Exists(Path.Combine(
-                Path.GetFullPath(directory, project.DirectoryPath), Path.GetFileName(project.FullPath) + ".nuget.g.targets"));
-        }
-
         var projects = selected.Select(s => manifest.HttpMicroserviceLocalProtocols[s.BeamoId].Metadata.msbuildProject);
         var clients = dependencies.Select(id => manifest.HttpMicroserviceLocalProtocols[id].Metadata.msbuildProject);
-        if (!clients.Any(p => !PortalDisabled(p) && !p.Targets.ContainsKey(PortalTarget) && MissingImports(p))) return;
+        if (!clients.Any(p => !PortalDisabled(p))) return;
 
         // Include references in the same scan. Their restored properties also inform Docker output isolation.
         token.ThrowIfCancellationRequested();
-        var refresh = projects.Select(p => p.ProjectCollection).Distinct()
-            .SelectMany(c => c.LoadedProjects).Where(MissingImports).ToHashSet();
+        var graph = new HashSet<Project>();
+        void Collect(Project project)
+        {
+            if (!graph.Add(project)) return;
+            foreach (var reference in project.GetItems("ProjectReference"))
+                if (LoadedReference(project, reference) is { } dependency) Collect(dependency);
+        }
+        foreach (var project in projects) Collect(project);
+        var refresh = graph.Where(MissingImports).ToHashSet();
+        if (refresh.Count == 0) return;
         using var timing = PublishTiming.Start("portal.restore");
         // Reusable MSBuild workers can inherit the redirected streams and keep CliWrap
         // waiting for EOF long after the restore process has exited.
@@ -188,6 +213,12 @@ internal sealed class DeploymentBuild
             else PublishTiming.Skip("openapi.host_project", "custom-output", service.BeamoId);
         }
 
+        if (!unknown && _clientSources.Count > 0)
+        {
+            var visited = new HashSet<Project>();
+            unknown = selected.Any(s => !CanSuppressPortalTargets(
+                manifest.HttpMicroserviceLocalProtocols[s.BeamoId].Metadata.msbuildProject, visited));
+        }
         DeferPortalClients = !unknown;
 
         // The Unix publish consumes non-RID Release specs for marked C# references. Prepare

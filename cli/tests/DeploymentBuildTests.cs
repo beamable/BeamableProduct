@@ -57,7 +57,7 @@ public class DeploymentBuildTests
                 <TargetFramework>net9.0</TargetFramework>
                 <BeamPreventPortalExtensionClients>{optOut}</BeamPreventPortalExtensionClients>
               </PropertyGroup>
-              <Target Name="GeneratePortalExtensionClients" />
+              <Target Name="GeneratePortalExtensionClients" Condition="'$(BeamPreventPortalExtensionClients)' != 'true'" />
             </Project>
             """);
         var project = new Project(path, null, null, new ProjectCollection());
@@ -214,7 +214,7 @@ public class DeploymentBuildTests
         File.WriteAllText(Path.Combine(_root, "AfterRestore.targets"), """
             <Project>
               <PropertyGroup><BeamClientGenOutputDir>../A/bin/beamApp/support/</BeamClientGenOutputDir></PropertyGroup>
-              <Target Name="GeneratePortalExtensionClients" />
+              <Target Name="GeneratePortalExtensionClients" Condition="'$(BeamPreventPortalExtensionClients)' != 'true'" />
             </Project>
             """);
         var solution = Path.Combine(_root, "All services.slnx");
@@ -322,7 +322,7 @@ public class DeploymentBuildTests
             return new(name, path, "net10.0");
         }
 
-        ProjectFile("Shared", "");
+        var sharedProject = ProjectFile("Shared", "");
         const string shared = """<ProjectReference Include="../Shared/Shared.csproj" />""";
         var a = ProjectFile("A", shared);
         var b = ProjectFile("B", shared + """<ProjectReference Include="../A/A.csproj" GenerateBeamClient="true" />""");
@@ -341,7 +341,11 @@ public class DeploymentBuildTests
             var metadata = _manifest.HttpMicroserviceLocalProtocols[host.Id].Metadata.msbuildProject;
             metadata.SetProperty("TargetFramework", host.Framework);
             if (host == b)
+            {
+                metadata.ProjectCollection.LoadProject(sharedProject.Project);
+                metadata.ProjectCollection.LoadProject(a.Project);
                 metadata.AddItem("ProjectReference", a.Project).Single().SetMetadataValue("GenerateBeamClient", "true");
+            }
             return definition;
         }
         var service = Local(a);
@@ -845,6 +849,41 @@ public class DeploymentBuildTests
         var path = Extension("Extension", "A");
         await new DeploymentBuild(_manifest, new() { service }).GenerateClients();
         Assert.That(Directory.Exists(path), Is.False);
+    }
+
+    [TestCase("", false)]
+    [TestCase("'$(OtherProperty)' != 'true'", false)]
+    [TestCase("'$(BeamPreventPortalExtensionClients)' != 'true' Or '1' == '1'", false)]
+    [TestCase("'$(BeamPreventPortalExtensionClients)' != 'true'", true)]
+    public async Task PortalOwnershipIncludesSharedTargets(string condition, bool supported)
+    {
+        var a = Service("A");
+        var project = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
+        var path = Path.Combine(_root, "Shared.csproj");
+        File.WriteAllText(path, $"""
+            <Project>
+              <Target Name="GeneratePortalExtensionClients" Condition="{condition}" AfterTargets="AfterBuild" />
+            </Project>
+            """);
+        project.ProjectCollection.LoadProject(path);
+        project.AddItem("ProjectReference", path);
+        var clients = Extension("Extension", "A");
+        WriteSpec(a.OpenApiPath, "A");
+        var build = new DeploymentBuild(_manifest, new() { a });
+        Assert.That(build.DeferPortalClients, Is.EqualTo(supported));
+        await build.GenerateClients();
+        Assert.That(File.Exists(Path.Combine(clients, "AClient.ts")), Is.EqualTo(supported));
+    }
+
+    [Test]
+    public void MixedRuntimePlanDoesNotBatchAlongsideAnUnconditionalTarget()
+    {
+        var services = new List<BeamoServiceDefinition> { Service("A"), Service("B") };
+        Extension("Extension", "A", "B");
+        var legacy = _manifest.HttpMicroserviceLocalProtocols["B"].Metadata.msbuildProject;
+        legacy.Xml.Targets.Single().Condition = "";
+        legacy.ReevaluateIfNecessary();
+        Assert.That(new DeploymentBuild(_manifest, services).DeferPortalClients, Is.False);
     }
 
     [Test]
