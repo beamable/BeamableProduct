@@ -2269,11 +2269,14 @@ public partial class DeployUtil
 			: null;
 
 		var beamoV2Manifest = await CreateReleaseManifestFromRealmV2(beamoApi);
-		var remote = await (remoteManifestTask ?? CreateReleaseManifestViewFromRealmV2(beamoApi));
+		// The early check may predate a long build or the user's confirmation. Also verify the
+		// snapshot used to preserve log providers before uploading any images or portal assets.
+		var currentChecksum = beamoV2Manifest.checksum.GetOrElse(string.Empty);
 		var gamePid = hasImages ? (await gamePidPromise).FindRoot().Pid : null;
 		var (dockerRegistryUrl, repositoryNames) = hasImages ? await uploadTargetsPromise : default;
 
-		if (remote.checksum != plan.builtFromRemoteChecksum)
+		if (currentChecksum != plan.builtFromRemoteChecksum ||
+		    (remoteManifestTask != null && (await remoteManifestTask).checksum != plan.builtFromRemoteChecksum))
 		{
 			throw new CliException(
 				"The given deployment plan was created with a different configuration of remote services than exists now. Please create a new plan and try again.");

@@ -109,6 +109,27 @@ public class PublishTimingTests
     }
 
     [Test]
+    public void PortalOnlyReleaseRejectsChangeAfterInitialChecksumValidation()
+    {
+        var deps = new Mock<IDependencyProvider>(MockBehavior.Strict);
+        var api = new Mock<IBeamBeamoApi>(MockBehavior.Strict);
+        api.Setup(x => x.GetManifestsCurrent(null, true))
+            .Returns(() => Promise<BeamoV2Manifest>.Successful(new BeamoV2Manifest { checksum = "changed" }));
+        deps.Setup(x => x.GetService<IBeamBeamoApi>()).Returns(api.Object);
+        deps.Setup(x => x.GetService<BeamoLocalSystem>()).Returns((BeamoLocalSystem)null!);
+        var plan = new DeployablePlan
+        {
+            builtFromRemoteChecksum = "original",
+            manifest = new ManifestView { manifest = Array.Empty<BeamoBasicServiceReference>() },
+            portalExtensionReferences = { new() { name = "Portal" } }
+        };
+        var early = Task.FromResult(new ManifestView { checksum = "original" });
+        var error = Assert.ThrowsAsync<CliException>(() => DeployUtil.Deploy(plan, deps.Object, null, null, early));
+        Assert.That(error.Message, Does.Contain("different configuration"));
+        api.Verify(x => x.PostManifests(It.IsAny<BeamoV2PostManifestRequest>(), true), Times.Never);
+    }
+
+    [Test]
     public void ImageReleaseStillResolvesRegistryAndValidatesChecksumBeforeUpload()
     {
         var deps = new Mock<IDependencyProvider>(MockBehavior.Strict);
