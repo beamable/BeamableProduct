@@ -316,6 +316,80 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public void OverlapRequiresCompleteStagingAndKnownDockerInputs()
+    {
+        var service = Service("A");
+        service.ShouldBeEnabledOnRemote = true;
+        service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net9.0", "beam_openApi.json");
+        var selected = new List<BeamoServiceDefinition> { service };
+        var build = new DeploymentBuild(_manifest, selected);
+        var dockerfile = Path.Combine(_root, "Dockerfile");
+        _manifest.HttpMicroserviceLocalProtocols["A"].AbsoluteDockerfilePath = dockerfile;
+        var reports = new Dictionary<string, BuildImageSourceOutput>();
+        var app = Path.Combine(_root, "bin", "beamApp", "app");
+        var support = Path.Combine(_root, "bin", "beamApp", "support");
+        var template = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,
+            "../../../../beamable.templates/templates/BeamService/Dockerfile"));
+        File.Copy(template, dockerfile);
+        bool Eligible(int workers = 4) => build.CanOverlapImages(_manifest, selected, reports, workers);
+        Assert.That(Eligible(), Is.False);
+        reports["A"] = new BuildImageSourceOutput
+        {
+            service = "A", outputDirApp = app, outputDirSupport = support,
+            report = new ProjectErrorReport { isSuccess = true }
+        };
+        Assert.That(Eligible(), Is.False);
+        Directory.CreateDirectory(app);
+        Directory.CreateDirectory(support);
+        Assert.That(Eligible(1), Is.False);
+        Assert.That(Eligible(), Is.True);
+        File.AppendAllText(dockerfile, "\nCOPY . /custom/\n");
+        Assert.That(Eligible(), Is.False);
+    }
+
+    [Test]
+    public async Task OverlapSharesBudgetAndJoinsBothStagesInSelectionOrder()
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstImage = new TaskCompletionSource<BuildImageOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int hostWorkers = 0;
+        var images = new List<int>();
+        var work = DeploymentBuild.BuildStagedImages(3, 5, n => { hostWorkers = n; return gate.Task; },
+            i =>
+            {
+                images.Add(i);
+                return i == 0 ? firstImage.Task : Task.FromResult(new BuildImageOutput { success = true, service = i.ToString() });
+            }, CancellationToken.None);
+        Assert.That(hostWorkers, Is.EqualTo(3));
+        Assert.That(images, Is.EqualTo(new[] { 0, 1, 2 }));
+        Assert.That(work.IsCompleted, Is.False);
+        gate.SetResult(true);
+        Assert.That(work.IsCompleted, Is.False);
+        firstImage.SetResult(new BuildImageOutput { success = true, service = "0" });
+        Assert.That((await work).Select(r => r.service), Is.EqualTo(new[] { "0", "1", "2" }));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OverlapStopsSchedulingOnCancellationOrFailedImageAndDrainsHost(bool cancel)
+    {
+        using var cts = new CancellationTokenSource();
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int started = 0;
+        var work = DeploymentBuild.BuildStagedImages(10, 4, _ => gate.Task, i =>
+        {
+            started++;
+            if (cancel) cts.Cancel();
+            return Task.FromResult(new BuildImageOutput { service = "failed", success = false });
+        }, cts.Token);
+        Assert.That(work.IsCompleted, Is.False);
+        gate.SetResult(true);
+        if (cancel) Assert.CatchAsync<OperationCanceledException>(async () => await work);
+        else Assert.That((await work).Single().service, Is.EqualTo("failed"));
+        Assert.That(started, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task FallbackWritersWaitForEachOtherAndReleaseAfterFailure()
     {
         var build = new DeploymentBuild(_manifest, new());

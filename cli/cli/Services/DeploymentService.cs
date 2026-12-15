@@ -2647,15 +2647,27 @@ public partial class DeployUtil
 		var selected = included.Where(d => d.Protocol == BeamoProtocolType.HttpMicroservice).ToList();
 		var build = new DeploymentBuild(localManifest, selected);
 		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
+		BuildImageOutput[] stagedImages = null;
 		var beamoIdToReport = new Dictionary<string, BuildImageSourceOutput>();
 		if (!useSequentialBuild && selected.Count > 0)
 		{
 			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, slnArg.Lifecycle.CancellationToken);
 			beamoIdToReport = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
 				deferPortalClients: build.DeferPortalClients);
-			if (beamoIdToReport.Values.All(report => report.Success))
-				await build.PrepareHost(slnArg.AppContext.DotnetPath, parallelism, slnArg.Lifecycle.CancellationToken);
-			else PublishTiming.Skip("openapi.host_build", "publish-failed");
+			var token = slnArg.Lifecycle.CancellationToken;
+			if (beamoIdToReport.Values.Any(report => !report.Success))
+				PublishTiming.Skip("openapi.host_build", "publish-failed");
+			else if (build.CanOverlapImages(localManifest, selected, beamoIdToReport, parallelism))
+			{
+				stagedImages = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
+					workers => build.PrepareHost(slnArg.AppContext.DotnetPath, workers, token),
+					i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
+						beamoIdToReport[selected[i].BeamoId]), token);
+				if (stagedImages.Any(r => !r.success))
+					return (null, stagedImages.ToList());
+			}
+			else
+				await build.PrepareHost(slnArg.AppContext.DotnetPath, parallelism, token);
 		}
 		else
 		{
@@ -2671,7 +2683,6 @@ public partial class DeployUtil
 				case BeamoProtocolType.HttpMicroservice:
 
 					var index = serviceIndex++;
-					progressHandler?.Invoke(BUILD_PROGRESS_PREFIX + definition.BeamoId, 0, serviceName: definition.BeamoId);
 					beamoIdToReport.TryGetValue(definition.BeamoId, out var existingBuildReport);
 					var buildTask = CreateServiceReference(
 						provider, 
@@ -2681,7 +2692,7 @@ public partial class DeployUtil
 						index,
 						build,
 						dockerStatus,
-						existingSourceReport: existingBuildReport
+						existingBuildReport, stagedImages?[index]
 					);
 					
 					pendingTasks.Add(buildTask);
@@ -2758,20 +2769,12 @@ public partial class DeployUtil
 
 	public const string BUILD_PROGRESS_PREFIX = "build ";
 
-	static async Task<(ServiceReference, BuildImageOutput, int)> CreateServiceReference(
-		IDependencyProvider provider,
-		BeamoServiceDefinition definition,
-		HttpMicroserviceLocalProtocol http,
-		ProgressHandler progressHandler, 
-		int serviceIndex,
-		DeploymentBuild build,
-		DockerStatusCommandOutput dockerStatus,
-		BuildImageSourceOutput existingSourceReport=default
-		)
+	static async Task<BuildImageOutput> BuildServiceImage(IDependencyProvider provider,
+		BeamoServiceDefinition definition, ProgressHandler progressHandler, DeploymentBuild build,
+		DockerStatusCommandOutput dockerStatus, BuildImageSourceOutput existingSourceReport)
 	{
-		string imageId = null;
-		BuildImageOutput report = default;
-		using var serviceTime = PublishTiming.Start("service", definition.BeamoId);
+		progressHandler?.Invoke(BUILD_PROGRESS_PREFIX + definition.BeamoId, 0, serviceName: definition.BeamoId);
+		BuildImageOutput report;
 		if (definition.ShouldBeEnabledOnRemote)
 		{
 			var progressName = BUILD_PROGRESS_PREFIX + definition.BeamoId;
@@ -2801,13 +2804,16 @@ public partial class DeployUtil
 					report: existingSourceReport, logMessage: OnLog, dockerStatus: dockerStatus,
 					progressMessage: progress => progressHandler?.Invoke(progressName, progress.Ratio, serviceName: definition.BeamoId));
 				progressHandler?.Invoke(progressName, 1);
-				imageId = report.ShortImageId;
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
 				progressHandler?.Invoke(progressName, -1, serviceName: definition.BeamoId);
 				Log.Error($"Could not build service=[{definition.BeamoId}] message=[{ex.Message}] stack=[{ex.StackTrace}]");
-				imageId = null;
+				existingSourceReport.report = new ProjectErrorReport
+				{
+					errors = { new ProjectErrorResult { level = "error", formattedMessage = ex.Message } }
+				};
+				report = new BuildImageOutput { service = definition.BeamoId, sourceReport = existingSourceReport };
 			}
 		}  else
 		{
@@ -2815,6 +2821,22 @@ public partial class DeployUtil
 			progressHandler?.Invoke("skip  " + definition.BeamoId, 1, serviceName: definition.BeamoId);
 		}
 
+		return report;
+	}
+
+	static async Task<(ServiceReference, BuildImageOutput, int)> CreateServiceReference(
+		IDependencyProvider provider,
+		BeamoServiceDefinition definition,
+		HttpMicroserviceLocalProtocol http,
+		ProgressHandler progressHandler,
+		int serviceIndex,
+		DeploymentBuild build,
+		DockerStatusCommandOutput dockerStatus,
+		BuildImageSourceOutput existingSourceReport, BuildImageOutput? stagedImage
+		)
+	{
+		using var serviceTime = PublishTiming.Start(stagedImage.HasValue ? "service.reference" : "service", definition.BeamoId);
+		var report = stagedImage ?? await BuildServiceImage(provider, definition, progressHandler, build, dockerStatus, existingSourceReport);
 		definition.FederationsConfig = await build.LoadFederations(definition, http.Metadata.msbuildProject.GetPropertyValue("TargetFramework"),
 			provider.GetService<IAppContext>().DotnetPath, provider.GetService<AppLifecycle>().CancellationToken);
 		
@@ -2833,7 +2855,7 @@ public partial class DeployUtil
 			enabled = definition.ShouldBeEnabledOnRemote,
 			templateId = "small",
 			archived = false,
-			imageId = imageId,
+			imageId = report.ShortImageId,
 			components = new OptionalArrayOfServiceComponent(components),
 			dependencies = new OptionalArrayOfServiceDependencyReference(http.StorageDependencyBeamIds.Select(x => new ServiceDependencyReference
 			{

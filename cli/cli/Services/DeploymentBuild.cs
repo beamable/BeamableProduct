@@ -191,6 +191,105 @@ internal sealed class DeploymentBuild
         return Task.CompletedTask;
     }
 
+    internal bool CanOverlapImages(BeamoLocalManifest manifest, IReadOnlyList<BeamoServiceDefinition> selected,
+        IReadOnlyDictionary<string, BuildImageSourceOutput> reports, int parallelism)
+    {
+        if (parallelism < 2 || !DeferPortalClients || _projects.Count != selected.Count ||
+            !selected.Any(s => s.ShouldBeEnabledOnRemote)) return false;
+
+        foreach (var service in selected)
+        {
+            if (!reports.TryGetValue(service.BeamoId, out var report) || !report.Success ||
+                report.service != service.BeamoId || !Directory.Exists(report.outputDirApp) ||
+                !Directory.Exists(report.outputDirSupport)) return false;
+            var http = manifest.HttpMicroserviceLocalProtocols[service.BeamoId];
+            var staging = Path.Combine(service.AbsoluteProjectDirectory, "bin", "beamApp");
+            if (report.outputDirApp != Path.Combine(staging, "app") ||
+                report.outputDirSupport != Path.Combine(staging, "support") ||
+                !UsesStagedInputs(http.AbsoluteDockerfilePath)) return false;
+        }
+        return true;
+    }
+
+    // Only the two staged COPY instructions may read the context. Custom instructions (including
+    // bind mounts, alternate frontends and continuations) retain the original serialized order.
+    internal static bool UsesStagedInputs(string dockerfile)
+    {
+        if (!File.Exists(dockerfile)) return false;
+        try
+        {
+            var support = false;
+            var app = false;
+            foreach (var raw in File.ReadLines(dockerfile))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith('#'))
+                {
+                    if (line.Contains('=')) return false;
+                    continue;
+                }
+                switch (line)
+                {
+                    case "COPY $BEAM_SUPPORT_SRC_PATH ." or "COPY $BEAM_SUPPORT_SRC_PATH /beamApp/":
+                        support = true;
+                        break;
+                    case "COPY $BEAM_APP_SRC_PATH ." or "COPY $BEAM_APP_SRC_PATH /beamApp/":
+                        app = true;
+                        break;
+                    case "FROM scratch" or "FROM mcr.microsoft.com/dotnet/runtime:${BEAM_DOTNET_VERSION}" or
+                         "ARG BEAM_DOTNET_VERSION=\"8.0-alpine\"" or "ARG BEAM_SUPPORT_SRC_PATH" or
+                         "ARG BEAM_APP_SRC_PATH" or "ARG BEAM_APP_DEST" or "WORKDIR /beamApp" or
+                         "EXPOSE 6565" or "RUN chmod +x $BEAM_APP_DEST" or "ENV BEAM_APP=$BEAM_APP_DEST" or
+                         "ENTRYPOINT \"dotnet\" $BEAM_APP":
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            return support && app;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // Host MSBuild and Docker share the requested worker budget. No fallback writer or federation
+    // reader starts until both finish. Preserve selection order even when image completion differs.
+    internal static async Task<BuildImageOutput[]> BuildStagedImages(int count, int parallelism,
+        Func<int, Task> host, Func<int, Task<BuildImageOutput>> image, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var phase = PublishTiming.Start("publish.overlap");
+        var results = new BuildImageOutput[count];
+        var dockerWorkers = Math.Min(count, parallelism / 2);
+        var hostTask = host(parallelism - dockerWorkers);
+        var next = -1;
+        var stopped = 0;
+        async Task Worker()
+        {
+            try
+            {
+                while (Volatile.Read(ref stopped) == 0 && !hostTask.IsFaulted && !hostTask.IsCanceled)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var index = Interlocked.Increment(ref next);
+                    if (index >= count) return;
+                    results[index] = await image(index);
+                    if (!results[index].success) Interlocked.Exchange(ref stopped, 1);
+                }
+            }
+            catch
+            {
+                Interlocked.Exchange(ref stopped, 1);
+                throw;
+            }
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, dockerWorkers).Select(_ => Worker()).Append(hostTask));
+        token.ThrowIfCancellationRequested();
+        phase?.Finish(stopped == 0 ? "ok" : "failed");
+        return results.Take(Math.Min(count, next + 1)).ToArray();
+    }
+
     internal async Task PrepareHost(string dotnet, int parallelism, CancellationToken token)
     {
         if (!DeferPortalClients || _projects.Count == 0)
