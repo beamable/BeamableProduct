@@ -2714,6 +2714,31 @@ public class LocalStackToolchainTests
 		Assert.That((shown.Count, pageSize), Is.EqualTo((20, 12)));
 	}
 
+	/// <summary>Recreating names the generated steps whose hand-edited arguments or environment it replaced.</summary>
+	[Test]
+	public void Recreating_names_the_steps_whose_edits_it_replaced()
+	{
+		LocalStackStep Step(string name, string args, bool custom = false) =>
+			new LocalStackStep { name = name, arguments = args, custom = custom ? true : null };
+		var previous = new LocalStackConfig { steps = new List<LocalStackStep>
+		{
+			Step("scala: gateway", "-Xmx1g -DserviceClient.http.maxConnections=16"),
+			Step("scala: mail", "-Xmx2g"),
+			Step("c# gateway", ""),
+			Step("my step", "--x", custom: true),
+		} };
+		previous.steps[2].environment["A"] = "1";
+		var recreated = new LocalStackConfig { steps = new List<LocalStackStep>
+		{
+			Step("scala: gateway", "-Xmx1g"),
+			Step("scala: mail", "-Xmx2g"),
+			Step("c# gateway", ""),
+			Step("scala: new", "-Xmx1g"),
+		} };
+
+		Assert.That(LocalStackCustomSteps.Replaced(previous, recreated), Is.EqualTo(new[] { "scala: gateway", "c# gateway" }));
+	}
+
 	/// <summary>A program typed with its arguments is split into the program and the arguments, the typed ones first.</summary>
 	[Test]
 	public void A_program_typed_with_its_arguments_is_split()

@@ -28,6 +28,17 @@ public class LocalStackRunState
 	/// it. Kept while any of the steps it changes runs, so a later run can't mix modes or names with them.</summary>
 	public string remoteMsHost;
 
+	/// <summary>With <c>:remote-ms</c>, what <c>stop</c> needs to delete the services this stack deployed
+	/// (<see cref="RemoteMicroservices.DeleteServices"/>): the tunnel role, the region, and the target whose saved login
+	/// names the CID.</summary>
+	public string remoteMsRoleArn;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsRegion;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsTarget;
+
 	/// <summary>The steps that run on another port than their settings say (theirs was taken), by name: a later run
 	/// that carries them over points what it launches at them again (see <c>LocalStackPorts</c>).</summary>
 	public Dictionary<string, int> ports;
@@ -118,7 +129,8 @@ public static class LocalStackLiveness
 	{
 		"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
 		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
-		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime"
+		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime",
+		"BeamableDatasetRuntime"
 	};
 
 	/// <summary>Tolerance when comparing a live process's start time to the recorded one (clock/rounding slack).</summary>
@@ -420,6 +432,9 @@ public class LocalStackBuildRecord
 {
 	public string fingerprint;
 	public DateTime builtUtc;
+
+	/// <summary>The last build was stopped mid-way (it ran past its timeout), so its output can't be trusted.</summary>
+	public bool interrupted;
 }
 
 /// <summary>The last successful build of each build step, kept across runs (<c>beam local stop</c> leaves it).</summary>
@@ -475,6 +490,7 @@ public static class LocalStackBuilds
 	public static string WhyBuild(LocalStackStep step, LocalStackConfig config, LocalStackBuildState state,
 		Dictionary<string, string> cache = null)
 	{
+		if (state.steps.TryGetValue(step.name, out var last) && last.interrupted) return "stopped mid-way last time";
 		var fingerprint = Fingerprint(step, config, out var repo, cache);
 		if (fingerprint == null) return null;
 		if (!state.steps.TryGetValue(step.name, out var record) || string.IsNullOrEmpty(record.fingerprint))
@@ -496,6 +512,32 @@ public static class LocalStackBuilds
 		if (fingerprint == null) return;
 		state.steps[step.name] = new LocalStackBuildRecord { fingerprint = fingerprint, builtUtc = DateTime.UtcNow };
 		Save(path, state);
+	}
+
+	/// <summary>Forgets the step's last build after it was stopped mid-way, so the next run builds it again from clean.</summary>
+	public static void RecordInterrupted(LocalStackStep step, LocalStackBuildState state, string path)
+	{
+		state.steps[step.name] = new LocalStackBuildRecord { interrupted = true };
+		Save(path, state);
+	}
+
+	/// <summary>
+	/// Deletes the output folder an interrupted build left half-written, before it builds again. A killed
+	/// <c>npm install</c> leaves packages with their folder but not all their files, and the next <c>npm install</c>
+	/// takes them as installed; starting from no node_modules is what <c>npm ci</c> does.
+	/// </summary>
+	public static void ClearInterruptedOutput(LocalStackStep step, LocalStackConfig config)
+	{
+		var output = LocalStackConfigIO.ResolveRequiredOutput(step, config);
+		if (output == null || !Directory.Exists(output)) return;
+		try
+		{
+			Directory.Delete(output, true);
+		}
+		catch (Exception e)
+		{
+			throw new CliException($"[{step.name}] could not delete {output}, left half-written by a build that was stopped mid-way ({e.Message}). Delete it and run again.");
+		}
 	}
 
 	/// <summary>The step's inputs as one hash, or null without inputs or outside git. <paramref name="repo"/> is the
@@ -644,9 +686,11 @@ public static class LocalStackControl
 	public static string DirFor(string runStatePath) =>
 		Path.Combine(Path.GetDirectoryName(runStatePath) ?? ".", DirName);
 
-	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time.</summary>
+	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time, or when
+	/// <paramref name="answererAlive"/> says the run that would answer has exited (it can be tearing down after
+	/// acknowledging a stop, and then never answers).</summary>
 	public static async Task<LocalStackControlResponse> Ask(string runStatePath, LocalStackControlRequest request, TimeSpan timeout,
-		CancellationToken token)
+		CancellationToken token, Func<bool> answererAlive = null)
 	{
 		var dir = DirFor(runStatePath);
 		Directory.CreateDirectory(dir);
@@ -662,6 +706,8 @@ public static class LocalStackControl
 			while (DateTime.UtcNow < deadline)
 			{
 				token.ThrowIfCancellationRequested();
+				// Checked first, so an answer written just before the run exited still counts.
+				var gone = answererAlive != null && !answererAlive();
 				if (File.Exists(responseFile))
 				{
 					try
@@ -672,6 +718,11 @@ public static class LocalStackControl
 					{
 						// Still being written.
 					}
+				}
+
+				if (gone)
+				{
+					return null;
 				}
 
 				await Task.Delay(250, token);

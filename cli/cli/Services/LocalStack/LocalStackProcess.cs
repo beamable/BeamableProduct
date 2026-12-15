@@ -27,10 +27,11 @@ public static class LocalStackProcess
 	public static readonly string[] ServiceImages =
 	{
 		"java.exe", "javaw.exe", "node.exe", "dotnet.exe",
-		// The six BeamableAPI .NET hosts the manifest launches as their own apphosts. Each is unambiguous
+		// The seven BeamableAPI .NET hosts the manifest launches as their own apphosts. Each is unambiguous
 		// on its own, unlike dotnet.exe/node.exe; omitting one hides it from `ps` and from the orphan sweep.
 		"BeamableGateway.exe", "BeamableMessageRailRuntime.exe", "BeamableJourneyRuntime.exe",
-		"BeamableSegmentationRuntime.exe", "BeamableAnalyticsLoader.exe", "BeamableBundleRuntime.exe"
+		"BeamableSegmentationRuntime.exe", "BeamableAnalyticsLoader.exe", "BeamableBundleRuntime.exe",
+		"BeamableDatasetRuntime.exe"
 	};
 
 	/// <summary>Wrapper/host-console images that are never the real service when walking a process tree.</summary>

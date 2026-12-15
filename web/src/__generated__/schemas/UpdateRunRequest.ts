@@ -5,4 +5,5 @@
 
 export type UpdateRunRequest = { 
   id?: string; 
+  retryReleaseFailures?: boolean; 
 };

@@ -336,7 +336,7 @@ public class WebClientCodeGenerator
 		var extension = IsTypeScript ? ".ts" : ".js";
 		Directory.CreateDirectory(clientsOutputDirectory);
 		var clientFilePath = Path.Combine(clientsOutputDirectory, $"{_clientFile.FileName}{extension}");
-		File.WriteAllText(clientFilePath, _clientFile.Render());
+		WriteIfChanged(clientFilePath, _clientFile.Render());
 		return clientFilePath;
 	}
 
@@ -364,9 +364,19 @@ public class WebClientCodeGenerator
 
 		Directory.CreateDirectory(typesOutputDirectory);
 		var clientTypeFilePath = Path.Combine(typesOutputDirectory, $"{tsClientTypeFile.FileName}.ts");
-		File.WriteAllText(clientTypeFilePath, tsClientTypeFile.Render());
+		WriteIfChanged(clientTypeFilePath, tsClientTypeFile.Render());
 
 		return clientTypeFilePath;
+	}
+
+	/// <summary>
+	/// Writes <paramref name="content"/> (LF) unless the file already holds it with any line endings: a checkout with
+	/// core.autocrlf=true has these files as CRLF, and rewriting them as LF left every generated client dirty in git.
+	/// </summary>
+	private static void WriteIfChanged(string path, string content)
+	{
+		if (File.Exists(path) && File.ReadAllText(path).Replace("\r\n", "\n") == content) return;
+		File.WriteAllText(path, content);
 	}
 
 	public static bool IsTypeScript => _langType.Equals("typescript", StringComparison.InvariantCultureIgnoreCase) ||

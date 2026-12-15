@@ -3,8 +3,7 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { BatchState } from './BatchState';
-
-export type FederationStagingState = { 
-  batches: BatchState[]; 
+export type AllowPublisherRequest = { 
+  cid?: string; 
+  note?: string | null; 
 };

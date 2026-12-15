@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the Message Rail federation contract (`IFederatedMessageRail<T>`).** `SendMessage` is gone: the platform only calls `SendMessageBatch`. An answer is one `MessageRailResult` per outreach id in `MessageRailSendResponse.results`, with a status from the closed set in `MessageRailContract` (`sent`, `optedOut`, `invalid`, `notConfigured`, `network`, `overCapacity`); the platform decides retries, so `retriable`, `sentPlayers`, `errorPlayersWithStatus`, `sentPayloadFed` and `params` are gone, and `durable` replaces `params["delivery"]`. `MessageRailPayload.content` (a JSON object) replaces `extraDataFed`, `trackId` is the page's group id and `externalSystemTrackId` is gone. `UnregisterUserWithMessageRail` takes `registrationData` (empty removes everything). A player never registered with a channel is `optedOut`; `unknown` is gone. `MessageRailResults` and `MessageRailPayload.ContentFor` are optional helpers. The `beam-message-rail-federation` skill describes the new contract.
+- `beam local setup` sizes the local stack like dev: the Scala gateway's pool of connections to microservices is 16 (passed as `-DserviceClient.http.maxConnections=16`; the code default of 4 made local federation load tests fail), and the Scala mail and notification services get a 2 GB heap unless a larger `-Xmx` is already set. Existing stacks pick it up with `beam local setup --only settings --force`.
+- The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
+- Stopping a `beam local run <stack>:remote-ms` stack, with `beam local stop` or Ctrl+C, deletes the microservices it deployed to Fargate. The next `beam deploy release` recreates them.
 - SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which has its own version. `Beamable.Common` depends on it and forwards the types, so existing code and compiled assemblies keep working.
 - `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types. `OptionalJsonString` stays in `Beamable.Common`.
 - `beam unity release-shared-code` accepts `--extra-source srcDir=relativeDst` to copy a source folder that lives outside the project folder.
@@ -26,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
 - `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
 - `BeamContentId.ToJson`, `BeamContentManifestId.ToJson`, `BeamPid.ToJson` and `BeamStats.ToJson` escape the value.
+
+### Added
+
+- `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
 
 ## [7.4.1]
 

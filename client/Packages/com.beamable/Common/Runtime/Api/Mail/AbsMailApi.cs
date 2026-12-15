@@ -143,6 +143,7 @@ namespace Beamable.Common.Api.Mail
 
 				mail.metadata.TryGetValue(OutreachKey, out var outreachId);
 				mail.metadata.TryGetValue(TrackIdKey, out var trackId);
+				mail.metadata.TryGetValue(FederationKey, out var federationId);
 				// outreachId is the only key the platform matches on; trackId is optional (BI only).
 				if (string.IsNullOrEmpty(outreachId)) continue;
 
@@ -152,7 +153,8 @@ namespace Beamable.Common.Api.Mail
 					// journey consumer keys on the reserved stage name + outreachId.
 					var analytics = Provider.GetService<IBeamAnalyticsService>();
 					analytics.SendAnalyticsEvent(
-						analytics.BuildRequest(new MailOpenedFunnelEvent(outreachId, trackId, mail.id)));
+						analytics.BuildRequest(new MailOpenedFunnelEvent(outreachId, trackId, federationId, Ctx.UserId,
+							$"{Requester.Cid}.{Requester.Pid}", mail.id)));
 				}
 				catch (Exception)
 				{
@@ -165,6 +167,8 @@ namespace Beamable.Common.Api.Mail
 		private const string OutreachKey = "beam_outreach";
 
 		private const string TrackIdKey = "trackId";
+
+		private const string FederationKey = "beam_federation";
 
 		/// <summary>
 		/// Accept all the attachments from a set of mail messages.

@@ -22,8 +22,7 @@ always were.
 ```json
 [{ "op": "g.core", "e": "beam_opened",
    "p": { "outreachId": "<the beam_outreach from the push>",
-          "trackId": "journey:c:1:send",
-          "funnelType": "Opened" } }]
+          "trackId": "journey:c:1:send" } }]
 ```
 
 `playerId` / `accountId` come from the token, never from the body.
@@ -43,9 +42,7 @@ with two words, and are one word now. There is **no fallback** for the old spell
 table that mapped several names onto one stage was deleted. A build emitting `Opened` counts nothing
 from the moment the server deploys, so the rename is lockstep with the server.
 
-The same names apply to the rail's out-of-band endpoint, `POST /message-rail/funnel` (`Stage` must be
-`beam_delivered`, `beam_opened` or `beam_clicked`, otherwise `400 InvalidFunnelStage`), and to the
-email tracking link, whose click URL is `…?s=beam_clicked`. An email link minted with `?s=Clicked` now
+The same names apply to the email tracking link, whose click URL is `…?s=beam_clicked`. An email link minted with `?s=Clicked` now
 just returns the pixel and records nothing.
 
 There is deliberately no wire name for a conversion. A conversion is something the runtime concludes
@@ -66,7 +63,6 @@ miscounts a live funnel. Never let user-typed event names through with that pref
 | `e` | **required, exact** | the `beam_*` stage name. Anything else is never watched. |
 | `p.outreachId` | **required, exact** | must equal the push's / mail's `beam_outreach`. It is the decisive match key; missing means nothing counts. |
 | `p.trackId` | optional | the journey path no longer reads it — the journey and node come off the parked row the `outreachId` matched. Send it when you have it; it is useful for BI. |
-| `p.funnelType` | optional, display only | handsets send a readable label (`Received` / `Opened` / `Clicked`), which the Portal's Athena-backed detail table shows as its "Step" column. The server never reads it. The rails use the same param for the *channel* (`email` / `ingame` / `notification`); that disagreement predates this change. |
 | `c` / `category` | **gone** | the gateway no longer binds it and nothing reads it. It used to stop a player's own opens from enrolling them into a journey triggered by them; the reserved prefix does that now. |
 
 The failure mode throughout is **silence**. A wrong name or a missing `outreachId` is not rejected —
@@ -160,9 +156,10 @@ Every emitter below now sends `beam_*` names and no category.
 
 React Native's TypeScript layer puts nothing on the wire itself; it calls the native SDKs.
 
-Both native enums keep the readable label for the `funnelType` param (`FunnelType.label`), so the
-Portal "Step" column is unchanged. Events an older build queued for offline replay stored the old
-label; both native SDKs resolve either spelling on load and send the new name.
+No SDK sends `funnelType`: every rail has the same funnel, and BI tells rails apart by the event's
+`federationId`. The native enums keep a readable label (`FunnelType.label`) only for the funnel
+result callback. Events an older build queued for offline replay stored that label; both native
+SDKs resolve either spelling on load and send the new name.
 
 ### The mail paths require only `outreachId`
 
