@@ -65,13 +65,22 @@ BUILD_ARGS="--configuration Release -p:PackageVersion=$VERSION -p:CombinedVersio
 PACK_ARGS="--configuration Release --no-build -o $TMP_BUILD_OUTPUT -p:PackageVersion=$VERSION -p:CombinedVersion=$VERSION -p:InformationalVersion=$VERSION -p:SKIP_GENERATION=true -p:BeamBuild=true"
 PUSH_ARGS="--source $FEED_NAME"
 
-dotnet restore $SOLUTION
-dotnet build $SOLUTION $BUILD_ARGS
+# The steps below build on each other: the pack uses --no-build, the push needs every package,
+# and everything after the push expects the new version in the local feed. So a step that fails
+# ends the script here. Continuing would leave a feed that is missing packages, and the first
+# error anyone sees would be a restore failure further down, far from its cause.
+fail() {
+    echo "dev.sh: $1 failed. Stopping, the local package feed was not updated to $VERSION." >&2
+    exit 1
+}
+
+dotnet restore $SOLUTION || fail "dotnet restore"
+dotnet build $SOLUTION $BUILD_ARGS || fail "dotnet build"
 # the copy target runs the CLI via `dotnet run --no-build`, which defaults to Debug;
 # point it at the Release build produced by the solution build above.
-dotnet build cli/beamable.common -f net10.0 -t:CopyCodeToUnity -p:BEAM_COPY_CODE_TO_UNITY=$SHOULD_APPLY_TO_UNITY -p:BeamCopyCommonFlags="--no-build -c Release"
-dotnet pack $SOLUTION $PACK_ARGS
-dotnet nuget push $TMP_BUILD_OUTPUT/*.$VERSION.nupkg $PUSH_ARGS
+dotnet build cli/beamable.common -f net10.0 -t:CopyCodeToUnity -p:BEAM_COPY_CODE_TO_UNITY=$SHOULD_APPLY_TO_UNITY -p:BeamCopyCommonFlags="--no-build -c Release" || fail "copying the common code to Unity"
+dotnet pack $SOLUTION $PACK_ARGS || fail "dotnet pack"
+dotnet nuget push $TMP_BUILD_OUTPUT/*.$VERSION.nupkg $PUSH_ARGS || fail "dotnet nuget push"
 
 # remove the old package from the nuget feed, so that we don't accumulate millions of packages over time. 
 DELETE_ARGS="$PREVIOUS_VERSION --source $FEED_NAME --non-interactive"

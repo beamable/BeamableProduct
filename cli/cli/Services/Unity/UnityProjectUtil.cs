@@ -27,6 +27,14 @@ public static class UnityProjectUtil
 
 		if (extraSources != null)
 		{
+			// every destination is checked before the first file is written, so that a bad entry
+			// does not leave a copy that is half done.
+			extraSources = extraSources.ToList();
+			foreach (var extraSource in extraSources)
+			{
+				ResolveInside(targetUnityPath, extraSource.relativeDst, "extra-source relativeDst");
+			}
+
 			foreach (var extraSource in extraSources)
 			{
 				Log.Debug($"Copying extra src files from {extraSource.srcFolder} to {Path.Combine(targetUnityPath, extraSource.relativeDst)}");
@@ -52,6 +60,37 @@ public static class UnityProjectUtil
 		{
 			filesCopied = sourceFiles.Count
 		};
+	}
+
+	/// <summary>
+	/// Resolve a relative path against a folder, and check that the result is that folder or
+	/// something inside it. A path such as <c>../elsewhere</c> or <c>Runtime/../..</c> is relative
+	/// and still leads out of the folder; the copy would then delete and write source and meta
+	/// files at a place nobody chose.
+	///
+	/// Links are not followed. The check is about the path that is written, not about where a
+	/// link in it may lead.
+	/// </summary>
+	/// <param name="root">the folder the result has to stay in</param>
+	/// <param name="relative">a path relative to <paramref name="root"/></param>
+	/// <param name="what">what the path is, for the message of the exception</param>
+	/// <returns>the full path</returns>
+	/// <exception cref="CliException">when the path leads out of <paramref name="root"/></exception>
+	public static string ResolveInside(string root, string relative, string what)
+	{
+		var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+
+		// a rooted path makes Path.Combine drop the root, and then fails the check below.
+		var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(fullRoot, relative)));
+
+		var isInside = fullPath == fullRoot ||
+		               fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+		if (!isInside)
+		{
+			throw new CliException($"given {what} must stay inside the target folder. {what}=[{relative}] resolves to [{fullPath}], which is outside of [{fullRoot}]");
+		}
+
+		return fullPath;
 	}
 
 	/// <summary>

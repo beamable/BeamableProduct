@@ -399,6 +399,70 @@ DefaultImporter:
 		Assert.Throws<cli.CliException>(() => cli.UnityCommands.ReleaseSharedUnityCodeCommand.ParseExtraSources(new[] { $"{missing}=Runtime/SmallerJSON" }));
 	}
 
+	[TestCase("Runtime/SmallerJSON")]
+	[TestCase("Runtime/SmallerJSON/")]
+	[TestCase("Runtime/../Runtime/SmallerJSON")]
+	[TestCase(".")]
+	public void ResolveInside_AcceptsAPathThatStaysInTheFolder(string relative)
+	{
+		var target = Path.Combine(_root, "unity/Common");
+
+		var resolved = UnityProjectUtil.ResolveInside(target, relative, "relativeDst");
+
+		var fullTarget = Path.GetFullPath(target);
+		Assert.That(resolved == fullTarget || resolved.StartsWith(fullTarget + Path.DirectorySeparatorChar), Is.True, resolved);
+	}
+
+	[TestCase("..")]
+	[TestCase("../outside")]
+	[TestCase("a/../../outside")]
+	[TestCase("Runtime/../..")]
+	// a sibling whose name starts with the name of the target is not inside the target.
+	[TestCase("../Common-other")]
+	public void ResolveInside_RejectsAPathThatLeavesTheFolder(string relative)
+	{
+		var target = Path.Combine(_root, "unity/Common");
+
+		Assert.Throws<cli.CliException>(() => UnityProjectUtil.ResolveInside(target, relative, "relativeDst"));
+	}
+
+	[Test]
+	public void ResolveInside_RejectsARootedPath()
+	{
+		var target = Path.Combine(_root, "unity/Common");
+		var rooted = Path.Combine(_root, "elsewhere");
+
+		Assert.Throws<cli.CliException>(() => UnityProjectUtil.ResolveInside(target, rooted, "relativeDst"));
+	}
+
+	[TestCase("../outside")]
+	[TestCase("Runtime/../../outside")]
+	public void CopyProject_ExtraSource_ThatLeavesTheTarget_WritesNothing(string relativeDst)
+	{
+		var mainSrc = Path.Combine(_root, "src/main");
+		var extraSrc = Path.Combine(_root, "src/extra/Runtime");
+		var target = Path.Combine(_root, "unity/Common");
+		WriteFileAt(Path.Combine(mainSrc, "Runtime/Api/AliasHelper.cs"));
+		WriteFileAt(Path.Combine(extraSrc, "SmallerJSON.cs"));
+		Directory.CreateDirectory(target);
+
+		try
+		{
+			Assert.Throws<cli.CliException>(() => UnityProjectUtil.CopyProject(mainSrc, target, null, new[]
+			{
+				new UnityProjectUtil.ExtraSource { srcFolder = extraSrc, relativeDst = relativeDst }
+			}));
+
+			// the check comes before the first write: the main source was not copied either.
+			Assert.That(Directory.GetFileSystemEntries(target), Is.Empty);
+			Assert.That(Directory.Exists(Path.Combine(_root, "unity/outside")), Is.False);
+		}
+		finally
+		{
+			ClearReadOnly(target);
+		}
+	}
+
 	private static void WriteFileAt(string path)
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);

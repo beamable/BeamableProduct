@@ -145,8 +145,15 @@ public class ReleaseSharedUnityCodeCommand : AtomicCommand<ReleaseSharedUnityCod
 			return new ReleaseSharedUnityCodeCommandOutput { message = "downloaded used nuget version" };
 		}
 
-		var dstPath = Path.Combine(info.packageFolder, args.packageRelativeTarget);
+		// the target is cleaned before the copy, so where it is has to be settled first: the
+		// target stays inside the package, and every extra source stays inside the target.
+		var dstPath = UnityProjectUtil.ResolveInside(info.packageFolder, args.packageRelativeTarget, "packageRelativePath");
 		var extraSources = ParseExtraSources(args.extraSources);
+		foreach (var extraSource in extraSources)
+		{
+			UnityProjectUtil.ResolveInside(dstPath, extraSource.relativeDst, "extra-source relativeDst");
+		}
+
 		Log.Information($"Copying code src=[{args.csProjPath}] to dst=[{dstPath}]");
 		foreach (var extraSource in extraSources)
 		{

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which has its own version. `Beamable.Common` depends on it and forwards the types, so microservices need no changes.
+- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which is released together with `Beamable.Common` and has the same version. `Beamable.Common` depends on it and forwards the types, so microservices need no changes.
 - `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types, so microservices need no changes.
 - Reading and writing content no longer uses reflection to list the fields of a content type each time. The list is built on the first use of a type and reused. The content that is read and written is the same as before.
 - Writing a content object takes less time and memory, and reading one no longer converts numbers through text. The JSON that is written, and so every content checksum, is the same as before.

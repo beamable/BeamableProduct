@@ -140,6 +140,12 @@ jobs:
         # the package must pack on its own, without the rest of the solution.
         # Package validation fails this step when the two target frameworks differ in public API.
         run: dotnet pack smallerjson/Beamable.SmallerJSON --configuration Release -o ./smallerjson-build
+      - name: Restore a consumer of Beamable.Common
+        # packs Beamable.Common and what it depends on with the version settings of a nightly
+        # release, and restores a project that references only Beamable.Common. It fails when
+        # those packages do not agree on a version (NU1605), which project references and the
+        # single PackageVersion of dev.sh never show.
+        run: bash ./build/bin/check-consumer-restore.sh
   testCli:
     needs: buildCollector
     timeout-minutes: 30
