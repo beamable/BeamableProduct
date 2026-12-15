@@ -801,10 +801,9 @@ public static class MicroserviceStartupUtil
 		IMicroserviceArgs envArgs)
 	{
 		collection
-			// A websocket requester used by the customer-directory queries. It resolves its RequestContext
-			// from the per-request scope (RouteSourceUtil adds one per message, scoped to cid.zid), so we do
-			// NOT register a RequestContext at the zone root — doing so made every per-request AddScoped of
-			// RequestContext collide and log "already existed" on every message.
+			// The zone's context (cid.zid) at the root, so the requester resolves outside a request too (e.g. in
+			// [InitializeServices]); a per-request scope adds its own RequestContext, which wins over this one.
+			.AddSingleton(new RequestContext(envArgs.CustomerID, envArgs.Zid))
 			.AddScoped<MicroserviceRequester>(provider =>
 				new MicroserviceRequester(
 					provider.GetService<IMicroserviceArgs>(),

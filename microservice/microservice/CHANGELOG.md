@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A zone microservice can use the requester outside a request, such as in its `[InitializeServices]` hook. Resolving `IBeamableRequester` there failed with `Service not found RequestContext`.
+
 ## [7.4.1]
 
 ### Fixed
