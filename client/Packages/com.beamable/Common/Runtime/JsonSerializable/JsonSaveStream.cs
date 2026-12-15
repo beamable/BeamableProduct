@@ -292,8 +292,24 @@ namespace Beamable.Serialization
 				Dictionary<string, object> asTarget = target as Dictionary<string, object>;
 				if (asTarget != null)
 					return SerializeDictionary(key, ref asTarget);
-				else
-					throw new NotSupportedException("Serilization of non-Dictionary IDictionaries is not supported yet");
+
+				// any other dictionary, such as the ArrayDict that a load stream reads, and null.
+				AppendKey(key);
+				if (target == null)
+				{
+					AppendNull();
+					return true;
+				}
+
+				StartObject();
+				foreach (var entry in target)
+				{
+					SerializeAny(entry.Key, entry.Value);
+				}
+
+				EndObject();
+				AppendSeperator();
+				return true;
 			}
 
 			public bool Serialize(string key, ref bool target)
@@ -697,6 +713,18 @@ namespace Beamable.Serialization
 
 					elemType = elem.GetType();
 				}
+				else if (elem == null)
+				{
+					// a null of any type, a nullable number in a list included.
+					AppendKey(key);
+					AppendNull();
+					return;
+				}
+				else
+				{
+					// a nullable that holds a value is written as the value.
+					elemType = Nullable.GetUnderlyingType(elemType) ?? elemType;
+				}
 
 				if (typeof(ISerializable).IsAssignableFrom(elemType))
 				{
@@ -742,10 +770,19 @@ namespace Beamable.Serialization
 							case TypeCode.UInt64:
 								AppendNumericValue(Convert.ToUInt64(elem));
 								break;
+							case TypeCode.SByte:
 							case TypeCode.Int16:
 							case TypeCode.Int32:
 							case TypeCode.Int64:
 								AppendNumericValue(Convert.ToInt64(elem));
+								break;
+							case TypeCode.Decimal:
+								// with every digit, and with a point whatever the culture of the thread is.
+								_builder.Append(Convert.ToDecimal(elem).ToString(System.Globalization.CultureInfo.InvariantCulture));
+								AppendSeperator();
+								break;
+							case TypeCode.Char:
+								AppendStringValue(elem.ToString());
 								break;
 							case TypeCode.Single:
 							case TypeCode.Double:
@@ -759,7 +796,15 @@ namespace Beamable.Serialization
 								AppendStringValue(date.ToString("O"));
 								break;
 							default:
-								AppendValueUsingStringBuilder(elem);
+								if (elem is Guid || elem is TimeSpan || elem is DateTimeOffset)
+								{
+									// these have no text that is JSON as it is: they are written as strings.
+									AppendStringValue(Convert.ToString(elem, System.Globalization.CultureInfo.InvariantCulture));
+								}
+								else
+								{
+									AppendValueUsingStringBuilder(elem);
+								}
 								break;
 						}
 					}

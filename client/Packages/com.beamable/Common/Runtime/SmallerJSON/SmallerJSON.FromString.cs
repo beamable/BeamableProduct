@@ -26,11 +26,6 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-// Controls whether to use alternate dictionary which trades off
-// lower memory usage for a linear search for keys. May be not
-// be compatible with users that expect an actual Dictionary.
-#define USE_ARRAY_DICT
-
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -41,11 +36,6 @@ namespace Beamable.Serialization.SmallerJSON
 
 	struct StringBasedParser : IDisposable
 	{
-
-		public static bool IsWhiteSpace(char c)
-		{
-			return JsonScan.IsWhiteSpace(c);
-		}
 
 		enum TOKEN
 		{
@@ -67,16 +57,43 @@ namespace Beamable.Serialization.SmallerJSON
 		readonly int _length;
 		int _pos;
 
+		// how many arrays and objects are open. See JsonDepth.
+		int _depth;
+
 		// the stack the open containers collect their content on, the table of keys and the
 		// builder for strings with escapes. See JsonParseScratch.
-		readonly JsonParseScratch _scratch;
+		// null once the parser was disposed, so that disposing it twice does not give the scratch
+		// back a second time, when another parser may have it.
+		JsonParseScratch _scratch;
+
+		// the tape whose dictionary is being read, or null. An object inside it that has a
+		// dictionary already is not read a second time. See JsonTape.GetDeferredObject.
+		readonly JsonTape _handedOut;
 
 		internal StringBasedParser(string jsonChars)
 		{
 			_chars = jsonChars;
-			_pos = 0;
+			_depth = 0;
+			_length = _chars.Length;
+
+			// a byte order mark is not part of the document.
+			_pos = _length > 0 && jsonChars[0] == '\uFEFF' ? 1 : 0;
+			_scratch = JsonParseScratch.Rent();
+			_handedOut = null;
+		}
+
+		/// <summary>
+		/// A parser for the object at <paramref name="position"/>, for the dictionary that
+		/// <paramref name="handedOut"/> gave for it.
+		/// </summary>
+		internal StringBasedParser(string jsonChars, int position, JsonTape handedOut)
+		{
+			_chars = jsonChars;
+			_pos = position;
+			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+			_handedOut = handedOut;
 		}
 
 		/// <summary>
@@ -86,13 +103,41 @@ namespace Beamable.Serialization.SmallerJSON
 		{
 			_chars = jsonChars;
 			_pos = position;
+			_depth = 0;
 			_length = _chars.Length;
 			_scratch = JsonParseScratch.Rent();
+			_handedOut = null;
+		}
+
+		/// <summary>
+		/// A parser that starts in the middle of the text and works with a scratch that its
+		/// caller rented. It must not be disposed: the scratch stays with the caller.
+		/// </summary>
+		internal StringBasedParser(string jsonChars, int position, JsonParseScratch borrowed)
+		{
+			_chars = jsonChars;
+			_pos = position;
+			_depth = 0;
+			_length = _chars.Length;
+			_scratch = borrowed;
+			_handedOut = null;
+		}
+
+		/// <summary>
+		/// An array or an object opens.
+		/// </summary>
+		void Enter()
+		{
+			if (++_depth > JsonDepth.Max)
+			{
+				JsonDepth.ThrowTooDeepToRead();
+			}
 		}
 
 		public void Dispose()
 		{
 			JsonParseScratch.Return(_scratch);
+			_scratch = null;
 		}
 
 		/// <summary>
@@ -133,10 +178,14 @@ namespace Beamable.Serialization.SmallerJSON
 					tape.Add((int)JsonTapeKind.Number | (floatingPoint ? JsonTape.Fraction : 0), start, _pos);
 					break;
 				case TOKEN.CURLY_OPEN:
+					Enter();
 					TapeObject(tape);
+					--_depth;
 					break;
 				case TOKEN.SQUARED_OPEN:
+					Enter();
 					TapeArray(tape);
+					--_depth;
 					break;
 				case TOKEN.TRUE:
 					tape.Add((int)JsonTapeKind.True, start, _pos);
@@ -321,6 +370,130 @@ namespace Beamable.Serialization.SmallerJSON
 			return false;
 		}
 
+		/// <summary>
+		/// Read the object the parser stands at, for the dictionary that was handed out for it.
+		/// The object itself is read; the objects inside it that have a dictionary are not.
+		/// </summary>
+		internal IDictionary<string, object> ParseHandedOutObject()
+		{
+			Enter();
+			var parsedObject = ParseObject();
+			--_depth;
+			return parsedObject;
+		}
+
+		/// <summary>
+		/// Read an object inside the one a dictionary was handed out for. An object that has
+		/// a dictionary already is not read: that dictionary takes its place. An object that has
+		/// none gets the one that is made here.
+		/// </summary>
+		object ParseObjectOfHandedOut()
+		{
+			int start = _pos;
+			var known = _handedOut.FindHandedOut(start);
+			if (known != null)
+			{
+				SkipByToken(TOKEN.CURLY_OPEN);
+				return known;
+			}
+
+			Enter();
+			var parsedObject = ParseObject() as ArrayDict;
+			--_depth;
+			if (parsedObject != null)
+			{
+				_handedOut.RememberParsed(parsedObject, start);
+			}
+
+			return parsedObject;
+		}
+
+		/// <summary>
+		/// Go past the value the parser stands at, with the same steps as <see cref="ParseByToken"/>.
+		/// </summary>
+		void SkipByToken(TOKEN token)
+		{
+			switch (token)
+			{
+				case TOKEN.STRING:
+					SkipString();
+					break;
+				case TOKEN.NUMBER:
+					bool floatingPoint = false;
+					if (PeekChar() == '-')
+					{
+						++_pos;
+					}
+
+					_pos = JsonScan.ScanNumber(_chars, _pos, _length, ref floatingPoint);
+					break;
+				case TOKEN.CURLY_OPEN:
+					Enter();
+					SkipObject();
+					--_depth;
+					break;
+				case TOKEN.SQUARED_OPEN:
+					Enter();
+					SkipArray();
+					--_depth;
+					break;
+			}
+		}
+
+		void SkipObject()
+		{
+			// ditch opening brace
+			_pos++;
+
+			while (true)
+			{
+				switch (NextToken())
+				{
+					case TOKEN.NONE:
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.CURLY_CLOSE:
+						return;
+					default:
+						SkipString();
+						if (NextToken() != TOKEN.COLON)
+						{
+							return;
+						}
+
+						// ditch the colon
+						_pos++;
+						SkipByToken(NextToken());
+						break;
+				}
+			}
+		}
+
+		void SkipArray()
+		{
+			// ditch opening bracket
+			_pos++;
+
+			while (true)
+			{
+				TOKEN nextToken = NextToken();
+				switch (nextToken)
+				{
+					case TOKEN.NONE:
+					case TOKEN.COLON:
+						return;
+					case TOKEN.COMMA:
+						continue;
+					case TOKEN.SQUARED_CLOSE:
+						return;
+					default:
+						SkipByToken(nextToken);
+						break;
+				}
+			}
+		}
+
 		IDictionary<string, object> ParseObject()
 		{
 			// the members are collected on the stack, and the object is made when it closes.
@@ -412,9 +585,24 @@ namespace Beamable.Serialization.SmallerJSON
 				case TOKEN.NUMBER:
 					return ParseNumber();
 				case TOKEN.CURLY_OPEN:
-					return ParseObject();
+				{
+					if (_handedOut != null)
+					{
+						return ParseObjectOfHandedOut();
+					}
+
+					Enter();
+					var parsedObject = ParseObject();
+					--_depth;
+					return parsedObject;
+				}
 				case TOKEN.SQUARED_OPEN:
-					return ParseArray();
+				{
+					Enter();
+					var parsedArray = ParseArray();
+					--_depth;
+					return parsedArray;
+				}
 				case TOKEN.TRUE:
 					return JsonNumber.True;
 				case TOKEN.FALSE:
@@ -524,7 +712,8 @@ namespace Beamable.Serialization.SmallerJSON
 									}
 									accum += hexDigit;
 								}
-								builder.Append((char)accum); // TODO: surrogate pairs
+								// the two halves of a surrogate pair are two escapes, and two chars.
+								builder.Append((char)accum);
 								break;
 						}
 						break;
@@ -595,11 +784,6 @@ namespace Beamable.Serialization.SmallerJSON
 		char PeekChar()
 		{
 			return _chars[_pos];
-		}
-
-		char NextByte()
-		{
-			return _chars[_pos++];
 		}
 
 		bool ReadFalse()

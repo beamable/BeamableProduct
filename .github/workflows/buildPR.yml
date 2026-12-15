@@ -133,6 +133,10 @@ jobs:
         # in Unity the files under Streams are compiled into the Common assembly, so they may only
         # use the public API of the rest of the library. This project compiles them that way.
         run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+      - name: Check the Unity copy
+        # Unity compiles a copy of the source, under client/Packages/com.beamable/Common/Runtime.
+        # This fails when the copy is not the source of the package.
+        run: bash ./build/bin/check-unity-smallerjson-copy.sh
       - name: Build benchmarks
         # the benchmarks are not run here; this only keeps them compiling.
         run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.Benchmarks

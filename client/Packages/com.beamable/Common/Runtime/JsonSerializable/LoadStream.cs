@@ -80,10 +80,39 @@ namespace Beamable.Serialization
 
 			public bool HasKey(string key)
 			{
-				return UsesTape ? Find(key) >= 0 : curDict.ContainsKey(key);
+				if (!UsesTape)
+				{
+					return curDict.ContainsKey(key);
+				}
+
+				// a check for a key is followed by a read of that key. The place to look at next
+				// stays where it is, so that the read finds the key at once.
+				int hint = _hint;
+				return _tape.FindMember(_node, key, ref hint) >= 0;
 			}
 
-			public object GetValue(string key) { return curDict[key]; }
+			public object GetValue(string key)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node >= 0)
+					{
+						JsonTapeKind kind = _tape.KindOf(node);
+						if (kind == JsonTapeKind.Object)
+						{
+							return _tape.GetDeferredObject(node);
+						}
+
+						if (kind != JsonTapeKind.Array)
+						{
+							return _tape.ToObject(node);
+						}
+					}
+				}
+
+				return curDict[key];
+			}
 			public void SetValue(string key, object value) { JsonLog.Error("Set value called on load"); }
 
 			public ListMode Mode { get { return mode; } }
@@ -116,8 +145,46 @@ namespace Beamable.Serialization
 
 			/// <summary>
 			/// Get a member as a value of the tree, from either source.
+			///
+			/// Whoever gets a dictionary or a list may keep it or change it, and has to get the
+			/// same one every time, the one that <see cref="curDict"/> holds.
+			/// A string or a number is made from the tape. An object gives its dictionary, of
+			/// which the tape has one: see <see cref="JsonTape.GetDeferredObject"/>. A list comes
+			/// from <see cref="curDict"/>, which is what the stream reads from then on.
 			/// </summary>
 			private bool TryGetMember(string key, out object value)
+			{
+				if (UsesTape)
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						value = null;
+						return false;
+					}
+
+					JsonTapeKind kind = _tape.KindOf(node);
+					if (kind == JsonTapeKind.Object)
+					{
+						value = _tape.GetDeferredObject(node);
+						return true;
+					}
+
+					if (kind != JsonTapeKind.Array)
+					{
+						value = _tape.ToObject(node);
+						return true;
+					}
+				}
+
+				return curDict.TryGetValue(key, out value);
+			}
+
+			/// <summary>
+			/// Get a member to look at and then forget. A dictionary or a list from here is a copy
+			/// of its own, made for this call: it must not be kept, handed on or changed.
+			/// </summary>
+			private bool PeekMember(string key, out object value)
 			{
 				if (!UsesTape)
 				{
@@ -133,6 +200,34 @@ namespace Beamable.Serialization
 
 				value = _tape.ToObject(node);
 				return true;
+			}
+
+			/// <summary>
+			/// Whether an element of this type is made without keeping a list of the tree. The
+			/// elements of such a list or array can be made from the tape, one by one.
+			/// </summary>
+			private static bool KeepsNoList(Type elemType)
+			{
+				return elemType != typeof(object) && !typeof(IList).IsAssignableFrom(elemType);
+			}
+
+			/// <summary>
+			/// A list for the array at <paramref name="arrayNode"/> that is used to read from and
+			/// then forgotten. The objects in it are the dictionaries the tape has for them; a list
+			/// inside it is a copy of its own.
+			/// </summary>
+			private List<object> ListToReadFrom(int arrayNode)
+			{
+				int count = _tape.CountOf(arrayNode);
+				var list = new List<object>(count);
+				int node = _tape.FirstChild(arrayNode);
+				for (int i = 0; i < count; ++i)
+				{
+					list.Add(_tape.KindOf(node) == JsonTapeKind.Object ? _tape.GetDeferredObject(node) : _tape.ToObject(node));
+					node = _tape.Next(node);
+				}
+
+				return list;
 			}
 
 			public void RegisterISerializableFactory(ISerializableFactory factory)
@@ -187,8 +282,11 @@ namespace Beamable.Serialization
 					}
 				}
 
+				// a dictionary of strings or numbers keeps nothing of the tree. A dictionary of
+				// objects does: each object reads itself from its dictionary.
+				bool holdsNoTree = typeof(T) == typeof(string) || typeof(T).IsPrimitive || typeof(T).IsEnum;
 				object tmp;
-				if (TryGetMember(parentKey, out tmp))
+				if (holdsNoTree ? PeekMember(parentKey, out tmp) : TryGetMember(parentKey, out tmp))
 				{
 					IDictionary<string, object> asDict = tmp as IDictionary<string, object>;
 					if (asDict == null)
@@ -213,6 +311,13 @@ namespace Beamable.Serialization
 					{
 						var key = iter.Current.Key;
 						var value = iter.Current.Value;
+						if (value == null)
+						{
+							// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
+							target[key] = default(T);
+							continue;
+						}
+
 						var valueType = value.GetType();
 
 						if (typeof(T) == valueType)
@@ -242,9 +347,15 @@ namespace Beamable.Serialization
 								int node = _node;
 								curDict = asDict;
 								_node = NoNode;
-								InternalSerializeObject(iter.Current.Key, elem, typeof(T));
-								curDict = d;
-								_node = node;
+								try
+								{
+									InternalSerializeObject(iter.Current.Key, elem, typeof(T));
+								}
+								finally
+								{
+									curDict = d;
+									_node = node;
+								}
 							}
 						}
 					}
@@ -335,7 +446,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref bool? target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					if (tmp == null)
 						target = null;
@@ -718,7 +829,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Guid target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					return Guid.TryParse(tmp?.ToString(), out target);
 				}
@@ -729,7 +840,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref StringBuilder target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					if (tmp == null)
 						target = null;
@@ -745,7 +856,7 @@ namespace Beamable.Serialization
 			{
 
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					if (tmp == null)
 						return false;
@@ -775,7 +886,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Rect target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals == null || vals.Count != 4)
@@ -789,7 +900,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Vector2 v)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals != null && vals.Count == 2)
@@ -805,7 +916,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Vector3 v)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals != null && vals.Count == 3)
@@ -822,7 +933,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Vector4 v)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals != null && vals.Count == 4)
@@ -840,7 +951,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Color v)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals != null && vals.Count == 4)
@@ -858,7 +969,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Quaternion target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					IList vals = tmp as IList;
 					if (vals == null || vals.Count != 4)
@@ -875,7 +986,7 @@ namespace Beamable.Serialization
 			public bool Serialize(string key, ref Gradient target)
 			{
 				object tmp;
-				if (TryGetMember(key, out tmp))
+				if (PeekMember(key, out tmp))
 				{
 					// the parser gives a list of lists of numbers, never a List<List<float>>.
 					IList data = tmp as IList;
@@ -1019,9 +1130,33 @@ namespace Beamable.Serialization
 				return list;
 			}
 
+			/// <summary>
+			/// Get the list of a member, to make elements of <paramref name="elemType"/> from.
+			/// </summary>
+			private IList ExtractList(string key, Type elemType)
+			{
+				if (UsesTape && KeepsNoList(elemType))
+				{
+					int node = Find(key);
+					if (node < 0)
+					{
+						return null;
+					}
+
+					if (_tape.KindOf(node) == JsonTapeKind.Array)
+					{
+						return ListToReadFrom(node);
+					}
+
+					// anything else is an error, which the code below reports.
+				}
+
+				return ExtractKey<IList>(key);
+			}
+
 			public bool SerializeILL<T>(string key, ref LinkedList<T> ill) where T : ClassPool<T>, new()
 			{
-				var list = ExtractKey<IList>(key);
+				var list = ExtractList(key, typeof(T));
 				if (list == null)
 				{
 					return false;
@@ -1164,13 +1299,21 @@ namespace Beamable.Serialization
 			/// <summary>
 			/// <see cref="CreateElemType"/> for a value on the tape. An object for a serializable
 			/// type is read where it is. Every other value is made first, and goes the old way.
+			/// A list that is made here is a copy of its own: see <see cref="KeepsNoList"/>.
 			/// </summary>
 			private bool CreateElemFromNode(Type elemType, int node, ref object target)
 			{
 				JsonTapeKind kind = _tape.KindOf(node);
-				if (kind == JsonTapeKind.Object && factories.Count == 0 && typeof(ISerializable).IsAssignableFrom(elemType))
+				if (kind == JsonTapeKind.Object)
 				{
-					return CreateSerializableFromNode(elemType, node, ref target);
+					if (factories.Count == 0 && typeof(ISerializable).IsAssignableFrom(elemType))
+					{
+						return CreateSerializableFromNode(elemType, node, ref target);
+					}
+
+					// a factory, or an element that is the dictionary itself, gets the dictionary
+					// the tape has for the object.
+					return CreateElemType(elemType, _tape.GetDeferredObject(node), ref target);
 				}
 				else if (kind == JsonTapeKind.String && elemType == typeof(string))
 				{
@@ -1183,10 +1326,14 @@ namespace Beamable.Serialization
 
 			private bool CreateSerializableFromNode(Type elemType, int node, ref object target)
 			{
-				// For a partial object, use the tree path's existing handling and diagnostics.
+				// A partial object is not made: the tree path says so, and keeps nothing of the copy
+				// it is given here. An object that says it is not partial is read where it is.
 				int hint = 0;
-				if (_tape.FindMember(node, "partial", ref hint) >= 0)
+				int partial = _tape.FindMember(node, "partial", ref hint);
+				if (partial >= 0 && Convert.ToBoolean(_tape.ToObject(partial)))
+				{
 					return CreateElemType(elemType, _tape.ToObject(node), ref target);
+				}
 
 				object elem = CreateInstance(elemType);
 				ISerializable serializable = (ISerializable)elem;
@@ -1213,7 +1360,9 @@ namespace Beamable.Serialization
 				{
 					object elem = null;
 					CreateElemFromNode(typeof(T), node, ref elem);
-					target[i] = (T)elem;
+
+					// an element that could not be made was reported, and is left empty.
+					target[i] = elem == null ? default(T) : (T)elem;
 					node = _tape.Next(node);
 				}
 			}
@@ -1369,41 +1518,35 @@ namespace Beamable.Serialization
 						return false;
 					}
 
-					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array)
+					Type elemType = typeof(TList).GetGenericArguments()[0];
+					bool replaces = (mode == ListMode.kReplace) || (!typeof(ISerializeIdentifiable).IsAssignableFrom(elemType)) || value == null || value.Count == 0;
+					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array && replaces && KeepsNoList(elemType))
 					{
+						// replace or merge with no id
 						var filled = value != null ? value : new TList();
-						Type elemType = typeof(TList).GetGenericArguments()[0];
-						if ((mode == ListMode.kReplace) || (!typeof(ISerializeIdentifiable).IsAssignableFrom(elemType)) || filled.Count == 0)
+						filled.Clear();
+						int count = _tape.CountOf(arrayNode);
+						int node = _tape.FirstChild(arrayNode);
+						for (int j = 0; j < count; ++j)
 						{
-							// replace or merge with no id
-							filled.Clear();
-							int count = _tape.CountOf(arrayNode);
-							int node = _tape.FirstChild(arrayNode);
-							for (int j = 0; j < count; ++j)
+							object elem = null;
+							if (CreateElemFromNode(elemType, node, ref elem))
 							{
-								object elem = null;
-								if (CreateElemFromNode(elemType, node, ref elem))
-								{
-									filled.Add(elem);
-								}
-
-								node = _tape.Next(node);
+								filled.Add(elem);
 							}
-						}
-						else
-						{
-							// elements are matched by their id: that is done on the list of the tree.
-							InternalSerializeList<TList>((IList)_tape.ToObject(arrayNode), filled);
+
+							node = _tape.Next(node);
 						}
 
 						value = filled;
 						return true;
 					}
 
-					// anything else is an error, which the code below reports.
+					// Elements that are matched by their id are read from a list. Anything that
+					// is not an array is an error, which the code below reports.
 				}
 
-				var list = ExtractKey<IList>(key);
+				var list = ExtractList(key, typeof(TList).GetGenericArguments()[0]);
 				if (list == null)
 				{
 					return false;
@@ -1425,16 +1568,17 @@ namespace Beamable.Serialization
 						return false;
 					}
 
-					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array)
+					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array && KeepsNoList(typeof(T)))
 					{
 						SerializeArrayNode(arrayNode, ref target);
 						return true;
 					}
 
-					// anything else is an error, which the code below reports.
+					// Elements that keep a list are read from the list of the tree. Anything
+					// that is not an array is an error, which the code below reports.
 				}
 
-				var list = ExtractKey<IList>(key);
+				var list = ExtractList(key, typeof(T));
 				if (list == null)
 				{
 					return false;
@@ -1451,7 +1595,9 @@ namespace Beamable.Serialization
 				{
 					object elem = null;
 					CreateElemType(typeof(T), list[i], ref elem);
-					target[i] = (T)elem;
+
+					// an element that could not be made was reported, and is left empty.
+					target[i] = elem == null ? default(T) : (T)elem;
 				}
 				return true;
 			}
@@ -1523,6 +1669,9 @@ namespace Beamable.Serialization
 						: null;
 					return true;
 				}
+
+				// a nullable that is not null is read as the value it holds.
+				elemType = Nullable.GetUnderlyingType(elemType) ?? elemType;
 
 				IDictionary<string, object> d = data as IDictionary<string, object>;
 				var dataType = data.GetType();

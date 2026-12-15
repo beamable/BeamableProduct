@@ -204,20 +204,18 @@ namespace Beamable.Serialization
 			long SerializationID { get; }
 		}
 
-		/// <summary>
-		/// Whether <see cref="FromJson{T}(string,bool)"/> and <see cref="FromJsonArray{TElem}"/>
-		/// read from a <see cref="SmallerJSON.JsonTape"/>, without the tree of dictionaries and
-		/// lists in between. The result is the same either way; this is here for the tests that
-		/// check that.
-		/// </summary>
-		internal static bool ReadFromTape = true;
-
 		public static void Deserialize(ISerializable obj, IDictionary<string, object> data, ListMode mode = ListMode.kReplace)
 		{
 			LoadStream ls = LoadStream.Spawn();
-			ls.Init(data, mode);
-			obj.Serialize(ls);
-			ls.Recycle();
+			try
+			{
+				ls.Init(data, mode);
+				obj.Serialize(ls);
+			}
+			finally
+			{
+				ls.Recycle();
+			}
 		}
 
 		/// <summary>
@@ -239,43 +237,49 @@ namespace Beamable.Serialization
 		/// <returns></returns>
 		public static T FromJson<T>(string json, IEnumerable<ISerializableFactory> factories, bool throwOnInvalidJson = false) where T : ISerializable, new()
 		{
-			if (ReadFromTape)
+			// the document is read from a tape, without the tree of dictionaries and lists in between.
+			using (var tape = SmallerJSON.JsonTape.Parse(json))
 			{
-				using (var tape = SmallerJSON.JsonTape.Parse(json))
+				if (tape.KindOf(SmallerJSON.JsonTape.Root) != SmallerJSON.JsonTapeKind.Object)
 				{
-					if (tape.KindOf(SmallerJSON.JsonTape.Root) != SmallerJSON.JsonTapeKind.Object)
+					if (throwOnInvalidJson)
 					{
-						if (throwOnInvalidJson)
-						{
-							throw new ArgumentException($"given JSON is not valid type=[{typeof(T).FullName}] json=[{json}]");
-						}
-						JsonLog.Error($"Could not deserialize json into type {typeof(T).FullName}: {json}");
-						return default;
+						throw new ArgumentException($"given JSON is not valid type=[{typeof(T).FullName}] json=[{json}]");
 					}
+					JsonLog.Error($"Could not deserialize json into type {typeof(T).FullName}: {json}");
+					return default;
+				}
 
-					LoadStream ls = LoadStream.Spawn();
-					try
+				LoadStream ls = LoadStream.Spawn();
+				try
+				{
+					ls.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
+					if (factories != null)
 					{
-						ls.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
-						if (factories != null)
+						foreach (var factory in factories)
 						{
-							foreach (var factory in factories)
-							{
-								ls.RegisterISerializableFactory(factory);
-							}
+							ls.RegisterISerializableFactory(factory);
 						}
-						T obj = new T();
-						obj.Serialize(ls);
+					}
+					T obj = new T();
+					obj.Serialize(ls);
 
-						return obj;
-					}
-					finally
-					{
-						ls.Recycle();
-					}
+					return obj;
+				}
+				finally
+				{
+					ls.Recycle();
 				}
 			}
+		}
 
+		/// <summary>
+		/// <see cref="FromJson{T}(string,IEnumerable{ISerializableFactory},bool)"/> the way it was
+		/// done before there was a tape: the whole tree is made first. The result is the same;
+		/// this is here for the tests that check that.
+		/// </summary>
+		internal static T FromJsonViaTree<T>(string json, IEnumerable<ISerializableFactory> factories = null, bool throwOnInvalidJson = false) where T : ISerializable, new()
+		{
 			var data = SmallerJSON.Json.Deserialize(json) as IDictionary<string, object>;
 			if (data == null)
 			{
@@ -286,9 +290,10 @@ namespace Beamable.Serialization
 				JsonLog.Error($"Could not deserialize json into type {typeof(T).FullName}: {json}");
 				return default;
 			}
-			else
+
+			LoadStream ls = LoadStream.Spawn();
+			try
 			{
-				LoadStream ls = LoadStream.Spawn();
 				ls.Init(data, ListMode.kReplace);
 				if (factories != null)
 				{
@@ -299,9 +304,12 @@ namespace Beamable.Serialization
 				}
 				T obj = new T();
 				obj.Serialize(ls);
-				ls.Recycle();
 
 				return obj;
+			}
+			finally
+			{
+				ls.Recycle();
 			}
 		}
 
@@ -318,44 +326,47 @@ namespace Beamable.Serialization
 		/// <returns>The elements, or null when the JSON is not an array.</returns>
 		public static List<TElem> FromJsonArray<TElem>(string json, IEnumerable<ISerializableFactory> factories = null, bool throwOnInvalidJson = false)
 		{
-			if (ReadFromTape)
+			using (var tape = SmallerJSON.JsonTape.Parse(json))
 			{
-				using (var tape = SmallerJSON.JsonTape.Parse(json))
+				if (tape.KindOf(SmallerJSON.JsonTape.Root) != SmallerJSON.JsonTapeKind.Array)
 				{
-					if (tape.KindOf(SmallerJSON.JsonTape.Root) != SmallerJSON.JsonTapeKind.Array)
+					if (throwOnInvalidJson)
 					{
-						if (throwOnInvalidJson)
+						throw new ArgumentException($"given JSON is not an array type=[{typeof(TElem).FullName}] json=[{json}]");
+					}
+					JsonLog.Error($"Could not deserialize json into a list of type {typeof(TElem).FullName}: {json}");
+					return null;
+				}
+
+				LoadStream tapeStream = LoadStream.Spawn();
+				try
+				{
+					tapeStream.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
+					if (factories != null)
+					{
+						foreach (var factory in factories)
 						{
-							throw new ArgumentException($"given JSON is not an array type=[{typeof(TElem).FullName}] json=[{json}]");
+							tapeStream.RegisterISerializableFactory(factory);
 						}
-						JsonLog.Error($"Could not deserialize json into a list of type {typeof(TElem).FullName}: {json}");
-						return null;
 					}
 
-					LoadStream tapeStream = LoadStream.Spawn();
-					try
-					{
-						tapeStream.Init(tape, SmallerJSON.JsonTape.Root, ListMode.kReplace);
-						if (factories != null)
-						{
-							foreach (var factory in factories)
-							{
-								tapeStream.RegisterISerializableFactory(factory);
-							}
-						}
+					TElem[] fromTape = null;
+					tapeStream.SerializeArrayNode(SmallerJSON.JsonTape.Root, ref fromTape);
 
-						TElem[] fromTape = null;
-						tapeStream.SerializeArrayNode(SmallerJSON.JsonTape.Root, ref fromTape);
-
-						return new List<TElem>(fromTape);
-					}
-					finally
-					{
-						tapeStream.Recycle();
-					}
+					return new List<TElem>(fromTape);
+				}
+				finally
+				{
+					tapeStream.Recycle();
 				}
 			}
+		}
 
+		/// <summary>
+		/// <see cref="FromJsonArray{TElem}"/> with the whole tree made first. See <see cref="FromJsonViaTree{T}"/>.
+		/// </summary>
+		internal static List<TElem> FromJsonArrayViaTree<TElem>(string json, IEnumerable<ISerializableFactory> factories = null, bool throwOnInvalidJson = false)
+		{
 			var data = SmallerJSON.Json.Deserialize(json) as IList;
 			if (data == null)
 			{
@@ -373,20 +384,26 @@ namespace Beamable.Serialization
 			wrapper.Add(key, data);
 
 			LoadStream ls = LoadStream.Spawn();
-			ls.Init(wrapper, ListMode.kReplace);
-			if (factories != null)
+			try
 			{
-				foreach (var factory in factories)
+				ls.Init(wrapper, ListMode.kReplace);
+				if (factories != null)
 				{
-					ls.RegisterISerializableFactory(factory);
+					foreach (var factory in factories)
+					{
+						ls.RegisterISerializableFactory(factory);
+					}
 				}
+
+				TElem[] elements = null;
+				ls.SerializeArray(key, ref elements);
+
+				return new List<TElem>(elements);
 			}
-
-			TElem[] elements = null;
-			ls.SerializeArray(key, ref elements);
-			ls.Recycle();
-
-			return new List<TElem>(elements);
+			finally
+			{
+				ls.Recycle();
+			}
 		}
 
 		public static void Delete(ISerializable obj, IDictionary<string, object> data)

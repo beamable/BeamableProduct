@@ -35,6 +35,11 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 		public string SerializedName { get; }
 
 		/// <summary>
+		/// What is written before the value of the field: the name in quotes, and the colon.
+		/// </summary>
+		internal string JsonNamePrefix { get; }
+
+		/// <summary>
 		/// The first name that is looked for when the field is read.
 		/// </summary>
 		public string ReadName { get; }
@@ -54,6 +59,10 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 			RawField = description.Field ?? throw new ArgumentException("The description has no field.", nameof(description));
 			FieldType = RawField.FieldType;
 			SerializedName = description.SerializedName;
+
+			// a name is nearly always plain. One that a convention made up may hold a quote or
+			// a backslash, which would break the document. Characters outside ASCII stay as they are.
+			JsonNamePrefix = "\"" + Json.EscapeString(SerializedName, false) + "\":";
 			ReadName = description.ReadName;
 			IsIgnored = description.IsIgnored;
 
