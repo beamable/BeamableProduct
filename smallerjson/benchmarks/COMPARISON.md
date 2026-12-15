@@ -122,9 +122,14 @@ is equal for main, package and perf.
 
 Four versions are compared here. main, package and perf are the three versions of the library, each with the
 service as it is on main. **perf + lean requester** is perf with the service change of commit `fb79aed35`
-("read only the envelope of a websocket message", merged into this branch as `b4eda261f`): the envelope is read
-with `Utf8JsonReader`, the body stays a slice of the received bytes, and a reply of the backend is parsed once, by
-its own parser. The replay follows that code when `COMPARE_SINGLE_PARSE=1`.
+("read only the envelope of a websocket message"): the envelope is read with `Utf8JsonReader`, the body stays a
+slice of the received bytes, and a reply of the backend is parsed once, by its own parser. The replay follows that
+code when `COMPARE_SINGLE_PARSE=1`.
+
+**The service change is not part of this branch.** It is in a pull request of its own, stacked on this one
+(`feature/microservice-envelope-single-parse`), because it changes the microservice and not the library. So the
+gain of this branch is the **perf** column, and the **perf + lean requester** column is what the two give together.
+The replay stays here because most of what it measures is the library.
 
 perf is this branch as of 2026-12-09 (`afdff7b61`), not the commit of the library tables further down. main, perf
 and perf + lean requester were measured in one session; the package numbers are from a session a few hours

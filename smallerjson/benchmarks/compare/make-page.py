@@ -20,7 +20,7 @@ VARIANTS = [
     ("main", "main", "The library as it is on main, inside Beamable.Common."),
     ("package", "package", "feature/smallerjson-package: the library as its own package, same algorithms."),
     ("perf", "perf", "feature/smallerjson-perf-pass: this branch."),
-    ("single", "perf + lean requester", "This branch, and the microservice reads only the envelope of a message (commit fb79aed35)."),
+    ("single", "perf + lean requester", "This branch, and the microservice reads only the envelope of a message (commit fb79aed35, a pull request of its own)."),
 ]
 
 ENVS = [

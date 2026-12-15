@@ -1,6 +1,5 @@
 ﻿
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Net.WebSockets;
 using System.Text;
@@ -74,7 +73,6 @@ namespace Beamable.Server
 		private Action<EasyWebSocket> _onConnected;
 
 		private Action<EasyWebSocket, JsonDocument, long, Stopwatch> _onMessage;
-		private Action<EasyWebSocket, ReadOnlyMemory<byte>, long, Stopwatch> _onRawMessage;
 
 		private Action<EasyWebSocket, bool> _onDisconnected;
 
@@ -399,16 +397,6 @@ namespace Beamable.Server
 			return this;
 		}
 
-		/// <summary>
-		/// Set the Action to call with the UTF-8 text of each received message. The text is not parsed here, so a
-		/// message that is not valid JSON reaches the Action.
-		/// </summary>
-		public IConnection OnRawMessage(Action<IConnection, ReadOnlyMemory<byte>, long, Stopwatch> onMessage)
-		{
-			_onRawMessage = onMessage;
-			return this;
-		}
-
 
 		/// <summary>
 		/// Send a message to the WebSocket server.
@@ -550,68 +538,30 @@ namespace Beamable.Server
 					var sw = new Stopwatch();
 					var readCount = 0;
 
-					// The message ends up in an array of its exact size, which its handler keeps. A message that
-					// takes more than one read is collected in a pooled array first.
-					byte[] message = null;
-					byte[] collected = null;
+					MemoryStream stream = new MemoryStream();
 					cpu.StartSample();
 					var byteCount = 0;
 					WebSocketMessageType? receivedMessageType = null;
-					try
+					do
 					{
-						do
+						var segment = new ArraySegment<byte>(readSegment.Array);
+						result = await _ws.ReceiveAsync(segment, _cancellationToken);
+
+						readCount++;
+						receivedMessageType ??= result.MessageType;
+
+						if (result.MessageType == WebSocketMessageType.Close)
 						{
-							var segment = new ArraySegment<byte>(readSegment.Array);
-							result = await _ws.ReceiveAsync(segment, _cancellationToken);
-
-							readCount++;
-							receivedMessageType ??= result.MessageType;
-
-							if (result.MessageType == WebSocketMessageType.Close)
-							{
-								// Recover first: the close handshake needs the send direction, which may be blocked.
-								Teardown("peer_closed", "the gateway closed the connection", wasClean: true, abort: false, LogLevel.Debug);
-								await CloseGracefully(WebSocketCloseStatus.NormalClosure, string.Empty);
-							}
-							else if (result.EndOfMessage && collected == null)
-							{
-								message = new byte[result.Count];
-								Buffer.BlockCopy(readSegment.Array, 0, message, 0, result.Count);
-								byteCount = result.Count;
-							}
-							else
-							{
-								var needed = byteCount + result.Count;
-								if (collected == null || collected.Length < needed)
-								{
-									var larger = ArrayPool<byte>.Shared.Rent(Math.Max(needed, Math.Max(2 * byteCount, 2 * ReceiveChunkSize)));
-									if (collected != null)
-									{
-										Buffer.BlockCopy(collected, 0, larger, 0, byteCount);
-										ArrayPool<byte>.Shared.Return(collected);
-									}
-
-									collected = larger;
-								}
-
-								Buffer.BlockCopy(readSegment.Array, 0, collected, byteCount, result.Count);
-								byteCount = needed;
-							}
-						} while (!result.EndOfMessage);
-
-						if (message == null && byteCount > 0)
-						{
-							message = new byte[byteCount];
-							Buffer.BlockCopy(collected, 0, message, 0, byteCount);
+							// Recover first: the close handshake needs the send direction, which may be blocked.
+							Teardown("peer_closed", "the gateway closed the connection", wasClean: true, abort: false, LogLevel.Debug);
+							await CloseGracefully(WebSocketCloseStatus.NormalClosure, string.Empty);
 						}
-					}
-					finally
-					{
-						if (collected != null)
+						else
 						{
-							ArrayPool<byte>.Shared.Return(collected);
+							byteCount += result.Count;
+							await stream.WriteAsync(readSegment.Array, 0, result.Count);
 						}
-					}
+					} while (!result.EndOfMessage);
 
 					var payloadSize = ReceiveChunkSize * readCount;
 					if (payloadSize > LargeObjectHeapAllocationLimit) // LOH allocation
@@ -622,22 +572,26 @@ namespace Beamable.Server
 					// Handle binary messages by decompressing them
 					if (receivedMessageType == WebSocketMessageType.Binary && byteCount > 0)
 					{
-						var decompressed = SocketCompression.Decompress(message);
-						message = Encoding.UTF8.GetBytes(decompressed);
+						var compressedData = stream.ToArray();
+						var decompressed = SocketCompression.Decompress(compressedData);
+						var decompressedBytes = Encoding.UTF8.GetBytes(decompressed);
+						stream = new MemoryStream(decompressedBytes);
+					}
+					else
+					{
+						stream.Seek(0, SeekOrigin.Begin);
 					}
 
-					// A handler that takes a document gets one, parsed here as before; a message that is not valid
-					// JSON then ends the connection, as before. A handler that takes the text checks it itself.
 					JsonDocument document = null;
-					if (byteCount > 0 && _onMessage != null)
+					if (byteCount > 0)
 					{
-						document = JsonDocument.Parse(message);
+						document = await JsonDocument.ParseAsync(stream);
 					}
 					cpu.EndSample();
 
-					if (byteCount > 0)
+					if (document != null)
 					{
-						EmitMessage(message, document, sw);
+						EmitMessage(document, sw);
 					}
 				}
 			}
@@ -657,17 +611,11 @@ namespace Beamable.Server
 		}
 
 
-		private void EmitMessage(byte[] message, JsonDocument doc, Stopwatch stopwatch)
+		private void EmitMessage(JsonDocument doc, Stopwatch stopwatch)
 		{
-			var onRawMessage = _onRawMessage;
-			var onMessage = doc != null ? _onMessage : null;
-			if (onRawMessage == null && onMessage == null) return;
+			if (_onMessage == null) return;
 			var next = Interlocked.Increment(ref messageNumber);
-			Task.Factory.StartNew(() =>
-			{
-				onRawMessage?.Invoke(this, message, next, stopwatch);
-				onMessage?.Invoke(this, doc, next, stopwatch);
-			}, TaskCreationOptions.PreferFairness);
+			Task.Factory.StartNew(() => _onMessage(this, doc, next, stopwatch), TaskCreationOptions.PreferFairness);
 		}
 
 
