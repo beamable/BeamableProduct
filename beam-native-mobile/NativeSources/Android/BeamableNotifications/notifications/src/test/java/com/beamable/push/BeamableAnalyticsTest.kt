@@ -11,6 +11,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * Covers the CoreEvent JSON builder: op/category/eventName shape, params, and the
@@ -377,5 +384,37 @@ class BeamableAnalyticsTest {
         assertFalse(stored.any { it.offersJson?.contains("\"item-49\"") == true })
         assertTrue(stored.any { it.offersJson?.contains("\"item-50\"") == true })
         assertTrue(stored.any { it.offersJson?.contains("\"item-249\"") == true })
+    }
+
+    @Test
+    fun networkReplay_transportFailure_repersistsWithoutFallbackRoute() {
+        // Accepts and never answers, so every POST ends in a read timeout (HTTP -1).
+        val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val connections = AtomicInteger()
+        val held = mutableListOf<Socket>()
+        thread(isDaemon = true) {
+            try {
+                while (true) server.accept().also { connections.incrementAndGet(); held.add(it) }
+            } catch (_: Exception) {}
+        }
+        context.getSharedPreferences(BeamableAnalytics.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(BeamableAnalytics.KEY_HOST, "http://127.0.0.1:${server.localPort}")
+            .putString(BeamableAnalytics.KEY_ACCESS_TOKEN, "token")
+            .commit()
+        BeamableAnalytics.appendPendingFunnel(context, pending())
+
+        val done = CountDownLatch(1)
+        var retry = false
+        BeamableAnalytics.flushPendingFunnel(context, persistOnFailure = true) {
+            retry = it
+            done.countDown()
+        }
+        assertTrue(done.await(30, TimeUnit.SECONDS))
+        server.close()
+
+        assertTrue(retry)
+        // Only the primary route was tried: the fallback is the same unreachable host.
+        assertEquals(1, connections.get())
+        assertEquals(1, BeamableAnalytics.loadPendingFunnel(context).size)
     }
 }
