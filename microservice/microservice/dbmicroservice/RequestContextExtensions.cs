@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
+using System.Linq;
 using System.Text.Json;
 using Beamable.Common;
 
@@ -8,18 +8,95 @@ namespace Beamable.Server
 {
 	public static class RequestContextExtensions
 	{
+		/// <summary>
+		/// Builds the context of a message from a document that is parsed already. The fields are read from the
+		/// document as it is, so a document that was parsed with options of the caller's own, such as trailing
+		/// commas or comments, works.
+		/// </summary>
 		public static bool TryBuildRequestContext(this JsonDocument document, IMicroserviceArgs args,
 			out MicroserviceRequestContext context)
 		{
+			long id = 0;
+			string path = "";
+			string methodName = "";
+			long userID = 0;
+			int status = 0;
+			HashSet<string> scopes = new HashSet<string>();
+
 			if (document == null)
 			{
 				context = null;
 				return false;
 			}
 
-			// the text the document was parsed from. The context keeps it, so it must not be the document's own memory.
-			byte[] message = JsonMarshal.GetRawUtf8Value(document.RootElement).ToArray();
-			return TryBuildRequestContext(message, args, out context);
+			JsonElement bodyElement = default;
+			JsonElement headerElement = default;
+
+			try
+			{
+				id = document.RootElement.GetProperty("id").GetInt32();
+				JsonElement temp;
+
+				if (document.RootElement.TryGetProperty("body", out temp))
+				{
+					bodyElement = temp.Clone();
+				}
+
+				if (document.RootElement.TryGetProperty("path", out temp))
+				{
+					path = temp.GetString();
+				}
+
+				if (document.RootElement.TryGetProperty("method", out temp))
+				{
+					methodName = temp.GetString();
+				}
+
+				if (document.RootElement.TryGetProperty("from", out temp) && temp.ValueKind == JsonValueKind.Number)
+				{
+					if (!temp.TryGetInt64(out userID))
+					{
+						userID = 0;
+					}
+				}
+
+				if (document.RootElement.TryGetProperty("status", out temp))
+				{
+					status = temp.GetInt32();
+				}
+
+				if (document.RootElement.TryGetProperty("scopes", out temp) && temp.ValueKind == JsonValueKind.Array)
+				{
+					var scopeList = temp.EnumerateArray().Select(elem => elem.GetString()).ToList();
+					scopes = new HashSet<string>(scopeList);
+				}
+
+				if (document.RootElement.TryGetProperty("headers", out temp) && temp.ValueKind == JsonValueKind.Object)
+				{
+					headerElement = temp.Clone();
+				}
+			}
+			catch (Exception e)
+			{
+				BeamableLogger.LogException(e);
+				throw;
+			}
+
+			var microserviceRequestContext =
+				new MicroserviceRequestContext(args.CustomerID, args.ProjectName, id, status, userID, path, methodName,
+					"", scopes, null) { BodyElement = bodyElement, HeaderElement = headerElement };
+			context = microserviceRequestContext;
+			return true;
+		}
+
+		/// <summary>
+		/// Where the value of a field of the envelope is in the message.
+		/// </summary>
+		private struct Found
+		{
+			public bool isThere;
+			public int start;
+			public int length;
 		}
 
 		/// <summary>
@@ -27,6 +104,10 @@ namespace Beamable.Server
 		/// checked to be valid JSON and then kept as a slice of <paramref name="message"/>, without a copy; the
 		/// context parses it only when <see cref="MicroserviceRequestContext.BodyElement"/> is read. So the caller
 		/// must not change or reuse the memory afterwards.
+		///
+		/// The context is the one <see cref="TryBuildRequestContext(JsonDocument, IMicroserviceArgs, out MicroserviceRequestContext)"/>
+		/// gives for the same text. When a field is there more than once, the last one counts and the earlier
+		/// ones are not looked at, whatever they hold.
 		/// </summary>
 		/// <returns>false when there is no message</returns>
 		/// <exception cref="JsonException">the message is not valid JSON</exception>
@@ -46,9 +127,14 @@ namespace Beamable.Server
 				return false;
 			}
 
-			bool hasId = false;
-			bool hasBody = false;
-			ReadOnlyMemory<byte> body = default;
+			Found idAt = default;
+			Found bodyAt = default;
+			Found pathAt = default;
+			Found methodAt = default;
+			Found fromAt = default;
+			Found statusAt = default;
+			Found scopesAt = default;
+			Found headersAt = default;
 			JsonElement headerElement = default;
 
 			try
@@ -60,95 +146,83 @@ namespace Beamable.Server
 					throw new InvalidOperationException($"The message must be a JSON object, but it is a {reader.TokenType}.");
 				}
 
-				// when a field is there twice, the last one counts, as it does for JsonElement.TryGetProperty.
+				// first only where each field is. A field that is there twice is found twice, and the second
+				// place replaces the first: what the first one holds never matters, as it does not for
+				// JsonElement.TryGetProperty. Skipping a value checks that it is valid JSON.
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 				{
-					if (reader.ValueTextEquals("id"))
+					int field = WhichField(ref reader);
+					reader.Read();
+					var found = new Found { isThere = true, start = (int)reader.TokenStartIndex };
+					reader.Skip();
+					found.length = (int)reader.BytesConsumed - found.start;
+					switch (field)
 					{
-						reader.Read();
-						id = reader.GetInt32();
-						hasId = true;
-					}
-					else if (reader.ValueTextEquals("body"))
-					{
-						reader.Read();
-						int start = (int)reader.TokenStartIndex;
-						reader.Skip();
-						body = message.Slice(start, (int)reader.BytesConsumed - start);
-						hasBody = true;
-					}
-					else if (reader.ValueTextEquals("path"))
-					{
-						reader.Read();
-						path = reader.GetString();
-					}
-					else if (reader.ValueTextEquals("method"))
-					{
-						reader.Read();
-						methodName = reader.GetString();
-					}
-					else if (reader.ValueTextEquals("from"))
-					{
-						reader.Read();
-						if (reader.TokenType == JsonTokenType.Number)
-						{
-							if (!reader.TryGetInt64(out userID))
-							{
-								userID = 0;
-							}
-						}
-						else
-						{
-							reader.Skip();
-						}
-					}
-					else if (reader.ValueTextEquals("status"))
-					{
-						reader.Read();
-						status = reader.GetInt32();
-					}
-					else if (reader.ValueTextEquals("scopes"))
-					{
-						reader.Read();
-						if (reader.TokenType == JsonTokenType.StartArray)
-						{
-							scopes = new HashSet<string>();
-							while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-							{
-								scopes.Add(reader.GetString());
-							}
-						}
-						else
-						{
-							reader.Skip();
-						}
-					}
-					else if (reader.ValueTextEquals("headers"))
-					{
-						reader.Read();
-						if (reader.TokenType == JsonTokenType.StartObject)
-						{
-							headerElement = JsonElement.ParseValue(ref reader);
-						}
-						else
-						{
-							headerElement = default;
-							reader.Skip();
-						}
-					}
-					else
-					{
-						reader.Read();
-						reader.Skip();
+						case FieldId: idAt = found; break;
+						case FieldBody: bodyAt = found; break;
+						case FieldPath: pathAt = found; break;
+						case FieldMethod: methodAt = found; break;
+						case FieldFrom: fromAt = found; break;
+						case FieldStatus: statusAt = found; break;
+						case FieldScopes: scopesAt = found; break;
+						case FieldHeaders: headersAt = found; break;
 					}
 				}
 
 				// throws when anything but white space follows the object.
 				reader.Read();
 
-				if (!hasId)
+				// then the fields, in the order and with the rules of the overload that takes a document.
+				if (!idAt.isThere)
 				{
 					throw new KeyNotFoundException("The message has no id.");
+				}
+
+				id = ValueOf(message, idAt).GetInt32();
+
+				if (pathAt.isThere)
+				{
+					path = ValueOf(message, pathAt).GetString();
+				}
+
+				if (methodAt.isThere)
+				{
+					methodName = ValueOf(message, methodAt).GetString();
+				}
+
+				if (fromAt.isThere)
+				{
+					var fromValue = ValueOf(message, fromAt);
+					if (fromValue.TokenType == JsonTokenType.Number && !fromValue.TryGetInt64(out userID))
+					{
+						userID = 0;
+					}
+				}
+
+				if (statusAt.isThere)
+				{
+					status = ValueOf(message, statusAt).GetInt32();
+				}
+
+				if (scopesAt.isThere)
+				{
+					var scope = ValueOf(message, scopesAt);
+					if (scope.TokenType == JsonTokenType.StartArray)
+					{
+						while (scope.Read() && scope.TokenType != JsonTokenType.EndArray)
+						{
+							scopes.Add(scope.GetString());
+						}
+					}
+				}
+
+				if (headersAt.isThere)
+				{
+					var headers = ValueOf(message, headersAt);
+					if (headers.TokenType == JsonTokenType.StartObject)
+					{
+						headerElement = JsonElement.ParseValue(ref headers);
+					}
 				}
 			}
 			catch (Exception e)
@@ -160,13 +234,78 @@ namespace Beamable.Server
 			var microserviceRequestContext =
 				new MicroserviceRequestContext(args.CustomerID, args.ProjectName, id, status, userID, path, methodName,
 					"", scopes, null) { HeaderElement = headerElement };
-			if (hasBody)
+			if (bodyAt.isThere)
 			{
-				microserviceRequestContext.SetBodyUtf8(body);
+				microserviceRequestContext.SetBodyUtf8(message.Slice(bodyAt.start, bodyAt.length));
 			}
 
 			context = microserviceRequestContext;
 			return true;
+		}
+
+		private const int FieldOther = 0;
+		private const int FieldId = 1;
+		private const int FieldBody = 2;
+		private const int FieldPath = 3;
+		private const int FieldMethod = 4;
+		private const int FieldFrom = 5;
+		private const int FieldStatus = 6;
+		private const int FieldScopes = 7;
+		private const int FieldHeaders = 8;
+
+		private static int WhichField(ref Utf8JsonReader reader)
+		{
+			if (reader.ValueTextEquals("id"))
+			{
+				return FieldId;
+			}
+
+			if (reader.ValueTextEquals("body"))
+			{
+				return FieldBody;
+			}
+
+			if (reader.ValueTextEquals("path"))
+			{
+				return FieldPath;
+			}
+
+			if (reader.ValueTextEquals("method"))
+			{
+				return FieldMethod;
+			}
+
+			if (reader.ValueTextEquals("from"))
+			{
+				return FieldFrom;
+			}
+
+			if (reader.ValueTextEquals("status"))
+			{
+				return FieldStatus;
+			}
+
+			if (reader.ValueTextEquals("scopes"))
+			{
+				return FieldScopes;
+			}
+
+			if (reader.ValueTextEquals("headers"))
+			{
+				return FieldHeaders;
+			}
+
+			return FieldOther;
+		}
+
+		/// <summary>
+		/// A reader that stands on the value at <paramref name="found"/>.
+		/// </summary>
+		private static Utf8JsonReader ValueOf(ReadOnlyMemory<byte> message, Found found)
+		{
+			var reader = new Utf8JsonReader(message.Span.Slice(found.start, found.length));
+			reader.Read();
+			return reader;
 		}
 	}
 }

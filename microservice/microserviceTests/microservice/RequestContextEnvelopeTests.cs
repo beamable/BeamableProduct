@@ -83,8 +83,164 @@ public class RequestContextEnvelopeTests
 
         // the overload that takes a document gives the same context.
         Assert.That(document.TryBuildRequestContext(Args, out var fromDocument), Is.True);
-        Assert.That(fromDocument.Body, Is.EqualTo(context.Body));
-        Assert.That(fromDocument.Id, Is.EqualTo(context.Id));
+        AssertSameContext(context, fromDocument);
+    }
+
+    private static void AssertSameContext(MicroserviceRequestContext fromText, MicroserviceRequestContext fromDocument)
+    {
+        Assert.That(fromText.Id, Is.EqualTo(fromDocument.Id), "id");
+        Assert.That(fromText.Status, Is.EqualTo(fromDocument.Status), "status");
+        Assert.That(fromText.Path, Is.EqualTo(fromDocument.Path), "path");
+        Assert.That(fromText.Method, Is.EqualTo(fromDocument.Method), "method");
+        Assert.That(fromText.UserId, Is.EqualTo(fromDocument.UserId), "from");
+        Assert.That(fromText.Scopes, Is.EquivalentTo(fromDocument.Scopes), "scopes");
+        Assert.That(fromText.Body, Is.EqualTo(fromDocument.Body), "body");
+        Assert.That(fromText.BodyElement.ValueKind, Is.EqualTo(fromDocument.BodyElement.ValueKind), "kind of the body");
+        Assert.That(fromText.HeaderElement.ValueKind, Is.EqualTo(fromDocument.HeaderElement.ValueKind), "kind of the headers");
+        if (fromDocument.HeaderElement.ValueKind == JsonValueKind.Object)
+        {
+            Assert.That(fromText.HeaderElement.GetRawText(), Is.EqualTo(fromDocument.HeaderElement.GetRawText()), "headers");
+        }
+
+        Assert.That(fromText.Headers, Is.EquivalentTo(fromDocument.Headers), "headers");
+    }
+
+    // a field that is there twice: the last one counts, and what an earlier one holds does not matter. That is
+    // what JsonElement.TryGetProperty does, which the overload that takes a document reads with.
+    [TestCase("{\"id\":\"one\",\"id\":5}")]
+    [TestCase("{\"id\":5,\"id\":\"one\"}")]
+    [TestCase("{\"id\":1.5,\"id\":2}")]
+    [TestCase("{\"id\":1,\"status\":\"bad\",\"status\":200}")]
+    [TestCase("{\"id\":1,\"status\":200,\"status\":\"bad\"}")]
+    [TestCase("{\"id\":1,\"path\":5,\"path\":\"micro_x/Do\"}")]
+    [TestCase("{\"id\":1,\"path\":\"micro_x/Do\",\"path\":5}")]
+    [TestCase("{\"id\":1,\"path\":\"first\",\"path\":null}")]
+    [TestCase("{\"id\":1,\"method\":[],\"method\":\"post\"}")]
+    [TestCase("{\"id\":1,\"method\":\"post\",\"method\":{}}")]
+    [TestCase("{\"id\":1,\"from\":12,\"from\":\"nobody\"}")]
+    [TestCase("{\"id\":1,\"from\":\"nobody\",\"from\":12}")]
+    [TestCase("{\"id\":1,\"from\":12,\"from\":1.5}")]
+    [TestCase("{\"id\":1,\"from\":12,\"from\":null}")]
+    [TestCase("{\"id\":1,\"scopes\":[\"a\",\"b\"],\"scopes\":\"*\"}")]
+    [TestCase("{\"id\":1,\"scopes\":\"*\",\"scopes\":[\"a\",\"b\"]}")]
+    [TestCase("{\"id\":1,\"scopes\":[\"a\"],\"scopes\":[]}")]
+    [TestCase("{\"id\":1,\"scopes\":[1],\"scopes\":[\"ok\"]}")]
+    [TestCase("{\"id\":1,\"scopes\":[\"ok\"],\"scopes\":[1]}")]
+    [TestCase("{\"id\":1,\"scopes\":[\"ok\"],\"scopes\":[[\"nested\"]]}")]
+    [TestCase("{\"id\":1,\"headers\":{\"a\":\"b\"},\"headers\":[]}")]
+    [TestCase("{\"id\":1,\"headers\":[],\"headers\":{\"a\":\"b\"}}")]
+    [TestCase("{\"id\":1,\"headers\":{\"a\":\"b\"},\"headers\":{\"c\":\"d\"}}")]
+    [TestCase("{\"id\":1,\"body\":{\"a\":1},\"body\":\"text\"}")]
+    [TestCase("{\"id\":1,\"body\":\"text\",\"body\":{\"a\":1}}")]
+    [TestCase("{\"id\":1,\"body\":{\"a\":1},\"body\":null}")]
+    [TestCase("{\"status\":200}")]
+    [TestCase("[1,2]")]
+    [TestCase("\"text\"")]
+    [TestCase("{\"id\":3000000000}")]
+    [TestCase("{\"id\":1,\"from\":99999999999999999999}")]
+    public void GivesWhatTheDocumentOverloadGives(string message)
+    {
+        MicroserviceRequestContext fromDocument = null;
+        Exception documentFailure = null;
+        using (var document = JsonDocument.Parse(message))
+        {
+            try
+            {
+                document.TryBuildRequestContext(Args, out fromDocument);
+            }
+            catch (Exception e)
+            {
+                documentFailure = e;
+            }
+        }
+
+        if (documentFailure != null)
+        {
+            Assert.That(() => Build(message), Throws.TypeOf(documentFailure.GetType()), documentFailure.Message);
+            return;
+        }
+
+        AssertSameContext(Build(message), fromDocument);
+    }
+
+    [Test]
+    public void ADocumentThatWasParsedWithOptionsOfItsOwnIsReadAsItIs()
+    {
+        const string message = "{ /* who */ \"id\": 7, \"from\": 12, \"scopes\": [\"a\", \"b\",], \"body\": {\"n\": [1, 2,],}, }";
+        var options = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+
+        using var document = JsonDocument.Parse(message, options);
+        Assert.That(document.TryBuildRequestContext(Args, out var context), Is.True);
+
+        Assert.That(context.Id, Is.EqualTo(7));
+        Assert.That(context.UserId, Is.EqualTo(12));
+        Assert.That(context.Scopes, Is.EquivalentTo(new[] { "a", "b" }));
+        Assert.That(context.BodyElement.GetProperty("n").GetArrayLength(), Is.EqualTo(2));
+    }
+
+    /// <summary>
+    /// A connection that only knows documents, as one written before OnRawMessage existed.
+    /// </summary>
+    private sealed class DocumentConnection : IConnection
+    {
+        private Action<IConnection, JsonDocument, long, System.Diagnostics.Stopwatch> _onMessage;
+
+        public void Receive(JsonDocument document) => _onMessage(this, document, 1, null);
+
+        public IConnection OnMessage(Action<IConnection, JsonDocument, long, System.Diagnostics.Stopwatch> onMessage)
+        {
+            _onMessage = onMessage;
+            return this;
+        }
+
+        public IConnection OnMessage(Action<IConnection, JsonDocument, long> onMessage) =>
+            OnMessage((connection, document, number, _) => onMessage(connection, document, number));
+
+        public IConnection Connect() => this;
+        public System.Threading.Tasks.Task Close() => System.Threading.Tasks.Task.CompletedTask;
+        public System.Threading.Tasks.Task SendMessage(string message, System.Diagnostics.Stopwatch sw = null) => System.Threading.Tasks.Task.CompletedTask;
+        public System.Threading.Tasks.Task SendBinaryMessage(byte[] data, System.Diagnostics.Stopwatch sw = null) => System.Threading.Tasks.Task.CompletedTask;
+        public IConnection OnConnect(Action<IConnection> onConnect) => this;
+        public IConnection OnDisconnect(Action<IConnection, bool> onDisconnect) => this;
+        public System.Net.WebSockets.WebSocketState State => System.Net.WebSockets.WebSocketState.Open;
+    }
+
+    [Test]
+    public void AConnectionThatOnlyKnowsDocumentsHandsOverTheTextItReceived()
+    {
+        const string message = "{\"id\":7,\"body\":{\"text\":\"a \\u00e9 \\/ \\\"q\\\"\",\"n\":1.50}}";
+        IConnection connection = new DocumentConnection();
+        byte[] received = null;
+        connection.OnRawMessage((_, text, _, _) => received = text.ToArray());
+
+        using (var document = JsonDocument.Parse(message))
+        {
+            ((DocumentConnection)connection).Receive(document);
+        }
+
+        // the text itself: the body reads exactly as it was sent.
+        Assert.That(Encoding.UTF8.GetString(received), Is.EqualTo(message));
+    }
+
+    [Test]
+    public void AConnectionThatParsesWithOptionsOfItsOwnStillGivesAMessageThatCanBeRead()
+    {
+        const string message = "{ // a comment\n \"id\": 7, \"from\": 12, \"body\": {\"n\": [1, 2,], \"name\": \"\u017c\u00f3\u0142w\"}, }";
+        var options = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+        IConnection connection = new DocumentConnection();
+        MicroserviceRequestContext fromText = null;
+        connection.OnRawMessage((_, text, _, _) => RequestContextExtensions.TryBuildRequestContext(text, Args, out fromText));
+
+        using var document = JsonDocument.Parse(message, options);
+        ((DocumentConnection)connection).Receive(document);
+        document.TryBuildRequestContext(Args, out var fromDocument);
+
+        Assert.That(fromText, Is.Not.Null);
+        Assert.That(fromText.Id, Is.EqualTo(7));
+        Assert.That(fromText.UserId, Is.EqualTo(12));
+        Assert.That(fromText.BodyElement.GetProperty("n").GetArrayLength(), Is.EqualTo(2));
+        Assert.That(fromText.BodyElement.GetProperty("name").GetString(), Is.EqualTo("\u017c\u00f3\u0142w"));
+        Assert.That(fromText.BodyElement.GetProperty("name").GetString(), Is.EqualTo(fromDocument.BodyElement.GetProperty("name").GetString()));
     }
 
     [Test]
