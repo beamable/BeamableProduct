@@ -32,7 +32,9 @@ internal static class DeploymentCollector
             string.Equals(Property(property).LocalizeSlashes(), Path.Combine(root, file),
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-        return project.Targets.ContainsKey("ResolveAndCopyCollectorFiles") &&
+        return project.Targets.TryGetValue("ResolveAndCopyCollectorFiles", out var target) &&
+               Path.GetFileName(target.FullPath) == "Beamable.Microservice.Runtime.targets" &&
+               project.GetProperty("BeamCollectorExists")?.Xml?.ContainingProject.FullPath == target.FullPath &&
                Property("BeamProjectType") == "service" &&
                !string.Equals(Property("BeamDisableCollectorResolution"), "true", StringComparison.OrdinalIgnoreCase) &&
                Property("BeamCollectorVersion") == CollectorManager.Version &&

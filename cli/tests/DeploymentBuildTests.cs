@@ -331,7 +331,14 @@ public class DeploymentBuildTests
     {
         Service("A");
         var p = _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject;
-        p.Xml.AddTarget("ResolveAndCopyCollectorFiles");
+        var runtime = Path.Combine(_root, "Beamable.Microservice.Runtime.targets");
+        File.WriteAllText(runtime, """
+            <Project>
+              <PropertyGroup><BeamCollectorExists>false</BeamCollectorExists></PropertyGroup>
+              <Target Name="ResolveAndCopyCollectorFiles" />
+            </Project>
+            """);
+        p.Xml.AddImport(runtime);
         p.SetProperty("BeamProjectType", "service");
         p.SetProperty("BeamCollectorVersion", CollectorManager.Version);
         p.SetProperty("BeamableDotnetPath", "dotnet");
@@ -350,6 +357,10 @@ public class DeploymentBuildTests
             Assert.That(Eligible(), Is.False);
             p.SetProperty(key, original);
         }
+
+        p.Xml.AddTarget("ResolveAndCopyCollectorFiles");
+        p.ReevaluateIfNecessary();
+        Assert.That(Eligible(), Is.False, "A custom collector target must remain MSBuild-owned.");
     }
 
     [TestCase(false)]
