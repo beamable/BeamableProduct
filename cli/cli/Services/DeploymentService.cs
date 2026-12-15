@@ -2635,14 +2635,6 @@ public partial class DeployUtil
 		where TArg : CommandArgs, IHasSolutionFileArg
 	{
 		using var localBuild = PublishTiming.Start("local.build");
-		var services = new ServiceReference[localManifest.HttpMicroserviceLocalProtocols.Count];
-		var storages = new ServiceStorageReference[localManifest.EmbeddedMongoDbLocalProtocols.Count];
-
-		var serviceIndex = 0;
-		var storageIndex = 0;
-		var pendingTasks = new List<Task<(ServiceReference, BuildImageOutput, int)>>();
-		var buildReports = new List<BuildImageOutput>();
-
 		// build all the local services first as a solution level build. On a filtered plan with no
 		// microservice in the set (e.g. a portal-extension-only bundle), skip the solution build.
 		var included = localManifest.ServiceDefinitions.Where(d =>
@@ -2655,28 +2647,15 @@ public partial class DeployUtil
 				slnArg.SolutionFilePath, slnArg.Lifecycle.CancellationToken);
 		var build = new DeploymentBuild(localManifest, selected);
 		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
-		BuildImageOutput[] stagedImages = null;
-		var beamoIdToReport = new Dictionary<string, BuildImageSourceOutput>();
+		var reports = new Dictionary<string, BuildImageSourceOutput>();
+		var publishSucceeded = false;
+		var token = selected.Count == 0 ? CancellationToken.None : slnArg.Lifecycle.CancellationToken;
 		if (!useSequentialBuild && selected.Count > 0)
 		{
-			await build.PrepareCollectors(localManifest, selected, slnArg.Lifecycle.CancellationToken);
-			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, slnArg.Lifecycle.CancellationToken);
-			(beamoIdToReport, var publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
+			await build.PrepareCollectors(localManifest, selected, token);
+			await build.PrepareReleaseReferences(slnArg.AppContext.DotnetPath, parallelism, token);
+			(reports, publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
 				deferPortalClients: build.DeferPortalClients);
-			var token = slnArg.Lifecycle.CancellationToken;
-			if (beamoIdToReport.Values.Any(report => !report.Success))
-				PublishTiming.Skip("openapi.host_build", "publish-failed");
-			else if (publishSucceeded && build.CanOverlapImages(localManifest, selected, beamoIdToReport, parallelism))
-			{
-				stagedImages = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
-					workers => build.PrepareHost(slnArg.AppContext.DotnetPath, workers, token),
-					i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
-						beamoIdToReport[selected[i].BeamoId]), token);
-				if (stagedImages.Any(r => !r.success))
-					return (null, stagedImages.ToList());
-			}
-			else
-				await build.PrepareHost(slnArg.AppContext.DotnetPath, parallelism, token);
 		}
 		else
 		{
@@ -2685,76 +2664,45 @@ public partial class DeployUtil
 			PublishTiming.Skip("openapi.host_build", reason);
 		}
 
-		foreach (var definition in included)
+		var images = Array.Empty<BuildImageOutput>();
+		var services = new ServiceReference[selected.Count];
+		if (selected.Count > 0)
 		{
-			switch (definition.Protocol)
+			var failed = reports.Values.Any(r => !r.Success);
+			if (failed) PublishTiming.Skip("openapi.host_build", "publish-failed");
+			var overlap = publishSucceeded && build.CanOverlapImages(localManifest, selected, reports, parallelism);
+			images = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
+				workers => useSequentialBuild || failed ? Task.CompletedTask :
+					build.PrepareHost(slnArg.AppContext.DotnetPath, workers, token),
+				i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
+					reports.GetValueOrDefault(selected[i].BeamoId)), token, overlap,
+				i => string.IsNullOrEmpty(reports.GetValueOrDefault(selected[i].BeamoId).service));
+			if (images.Any(r => !r.success))
 			{
-				case BeamoProtocolType.HttpMicroservice:
-
-					var index = serviceIndex++;
-					beamoIdToReport.TryGetValue(definition.BeamoId, out var existingBuildReport);
-					var buildTask = CreateServiceReference(
-						provider, 
-						definition, 
-						localManifest.HttpMicroserviceLocalProtocols[definition.BeamoId],
-						progressHandler, 
-						index,
-						build,
-						dockerStatus,
-						existingBuildReport, stagedImages?[index]
-					);
-					
-					pendingTasks.Add(buildTask);
-
-					var active = pendingTasks.Where(task => !task.IsCompleted).ToArray();
-					if (active.Length >= parallelism)
-					{
-						using var wait = PublishTiming.Start("service.queue_wait");
-						await Task.WhenAny(active);
-						wait?.Finish();
-					}
-					if (useSequentialBuild) await buildTask;
-					break;
-				case BeamoProtocolType.EmbeddedMongoDb:
-					storages[storageIndex++] = CreateStorageReference(
-						definition,
-						localManifest.EmbeddedMongoDbLocalProtocols[definition.BeamoId]
-					);
-					break;
+				localBuild?.Finish("failed");
+				return (null, images.ToList());
 			}
-		}
 
-		try
-		{
-			var results = await Task.WhenAll(pendingTasks);
-			foreach (var (reference, output, index) in results)
-			{
-				services[index] = reference;
-				buildReports.Add(output);
-			}
-		}
-		catch (Exception)
-		{
-			Log.Error("Failed to collect build report.");
-			foreach (var task in pendingTasks)
-			{
-				if (task.IsFaulted)
+			// LoadFederations can run a Debug build of its own. This is safe only after
+			// the last image has finished reading its Release inputs.
+			await Parallel.ForEachAsync(Enumerable.Range(0, selected.Count),
+				new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = token }, async (i, ct) =>
 				{
-					Log.Error($"- Inner build report failure. message=[{task.Exception.Message}]");
-				}
-			}
-			throw;
+					var service = selected[i];
+					services[i] = await CreateServiceReference(service, localManifest.HttpMicroserviceLocalProtocols[service.BeamoId],
+						build, images[i], slnArg.AppContext.DotnetPath, ct);
+				});
+			token.ThrowIfCancellationRequested();
+			await build.GenerateClients();
 		}
-
-		var success = buildReports.All(x => x.success);
-		if (success) await build.GenerateClients();
-		localBuild?.Finish(success ? "ok" : "failed");
+		var storages = included.Where(d => d.Protocol == BeamoProtocolType.EmbeddedMongoDb)
+			.Select(d => CreateStorageReference(d, localManifest.EmbeddedMongoDbLocalProtocols[d.BeamoId])).ToArray();
+		localBuild?.Finish();
 		return (new ManifestView
 		{
-			// slice: on a filtered plan, fewer components were built than the arrays were sized for.
-			manifest = services.Take(serviceIndex).ToArray(),
-			storageReference = new OptionalArrayOfServiceStorageReference(storages.Take(storageIndex).ToArray())
-		}, buildReports);
+			manifest = services,
+			storageReference = new OptionalArrayOfServiceStorageReference(storages)
+		}, images.ToList());
 	}
 
 	static ServiceStorageReference CreateStorageReference(
@@ -2812,14 +2760,10 @@ public partial class DeployUtil
 
 				if (string.IsNullOrEmpty(existingSourceReport.service))
 				{
-					existingSourceReport = await build.Fallback(async () =>
-					{
-						using var fallback = PublishTiming.Start("publish.fallback", definition.BeamoId);
-						var source = await ServicesBuildCommand.BuildLocalSource(provider, definition.BeamoId, true,
-							OnLog, forDeployment: true, deferPortalClients: build.DeferPortalClients);
-						fallback?.Finish(source.Success ? "ok" : "failed");
-						return source;
-					}, provider.GetService<AppLifecycle>().CancellationToken);
+					using var fallback = PublishTiming.Start("publish.fallback", definition.BeamoId);
+					existingSourceReport = await ServicesBuildCommand.BuildLocalSource(provider, definition.BeamoId, true,
+						OnLog, forDeployment: true, deferPortalClients: build.DeferPortalClients);
+					fallback?.Finish(existingSourceReport.Success ? "ok" : "failed");
 				}
 				report = await ServicesBuildCommand.Build(provider, definition.BeamoId, forceCpu: true,
 					report: existingSourceReport, logMessage: OnLog, dockerStatus: dockerStatus,
@@ -2853,22 +2797,13 @@ public partial class DeployUtil
 		return report;
 	}
 
-	static async Task<(ServiceReference, BuildImageOutput, int)> CreateServiceReference(
-		IDependencyProvider provider,
-		BeamoServiceDefinition definition,
-		HttpMicroserviceLocalProtocol http,
-		ProgressHandler progressHandler,
-		int serviceIndex,
-		DeploymentBuild build,
-		DockerStatusCommandOutput dockerStatus,
-		BuildImageSourceOutput existingSourceReport, BuildImageOutput? stagedImage
-		)
+	static async Task<ServiceReference> CreateServiceReference(BeamoServiceDefinition definition,
+		HttpMicroserviceLocalProtocol http, DeploymentBuild build, BuildImageOutput report, string dotnet, CancellationToken token)
 	{
-		using var serviceTime = PublishTiming.Start(stagedImage.HasValue ? "service.reference" : "service", definition.BeamoId);
-		var report = stagedImage ?? await BuildServiceImage(provider, definition, progressHandler, build, dockerStatus, existingSourceReport);
-		definition.FederationsConfig = await build.LoadFederations(definition, http.Metadata.msbuildProject.GetPropertyValue("TargetFramework"),
-			provider.GetService<IAppContext>().DotnetPath, provider.GetService<AppLifecycle>().CancellationToken);
-		
+		using var serviceTime = PublishTiming.Start("service.reference", definition.BeamoId);
+		definition.FederationsConfig = await build.LoadFederations(definition,
+			http.Metadata.msbuildProject.GetPropertyValue("TargetFramework"), dotnet, token);
+
 		var feds = definition.FederationsConfig?.Federations ?? new FederationsConfig();
 		var components = feds.SelectMany(kvp =>
 		{
@@ -2893,7 +2828,7 @@ public partial class DeployUtil
 			}).ToArray())
 		};
 		
-		serviceTime?.Finish(report.success ? "ok" : "failed");
-		return (reference, report, serviceIndex);
+		serviceTime?.Finish();
+		return reference;
 	}
 }

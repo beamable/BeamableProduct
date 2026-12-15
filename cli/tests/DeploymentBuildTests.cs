@@ -686,6 +686,14 @@ public class DeploymentBuildTests
         Assert.That(Eligible(), Is.False, "OpenAPI generation writes to Docker inputs");
         project.SetProperty("BeamOapiOutputDir", Path.Combine("bin", "Debug", "net9.0"));
         Assert.That(Eligible(), Is.True);
+        var hook = shared.Xml.AddTarget("CustomOutput");
+        hook.AfterTargets = "AfterBuild";
+        hook.AddTask("WriteLinesToFile").SetParameter("File", Path.Combine(support, "marker"));
+        shared.ReevaluateIfNecessary();
+        Assert.That(Eligible(), Is.False, "An arbitrary shared build hook can overwrite staged files");
+        shared.Xml.RemoveChild(hook);
+        shared.ReevaluateIfNecessary();
+        Assert.That(Eligible(), Is.True);
         File.AppendAllText(dockerfile, "\nCOPY . /custom/\n");
         Assert.That(Eligible(), Is.False);
     }
@@ -708,6 +716,68 @@ public class DeploymentBuildTests
         Assert.That(names, Has.Count.EqualTo(100));
     }
 
+    [TestCase(1)]
+    [TestCase(4)]
+    public async Task UnverifiedImagesReadReleaseBeforeFallbackPublishOrDebugBuild(int workers)
+    {
+        var dll = Path.Combine(_root, "Shared.dll");
+        var marker = Path.Combine(_root, "settings.txt");
+        void Write(string configuration)
+        {
+            File.WriteAllText(dll, $"Shared {configuration}");
+            File.WriteAllText(marker, configuration);
+        }
+        byte[] Hash() => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dll));
+        Write("Release");
+        var release = Hash();
+        var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<int>();
+        var work = DeploymentBuild.BuildStagedImages(4, workers, n =>
+        {
+            Assert.That(n, Is.EqualTo(workers));
+            Write("Debug");
+            return Task.CompletedTask;
+        }, async i =>
+        {
+            order.Add(i);
+            if (i == 0 || i == 2) Write("Fallback " + i);
+            else
+            {
+                Assert.That(Hash(), Is.EqualTo(release));
+                Assert.That(File.ReadAllText(marker), Is.EqualTo("Release"));
+                if (i == 3) await hold.Task;
+                Assert.That(Hash(), Is.EqualTo(release));
+                Assert.That(File.ReadAllText(marker), Is.EqualTo("Release"));
+            }
+            return new BuildImageOutput { success = true, service = i.ToString() };
+        }, CancellationToken.None, overlap: false, needsPublish: i => i == 0 || i == 2);
+        Assert.That(order, Is.EqualTo(new[] { 1, 3 }));
+        Assert.That(File.ReadAllText(marker), Is.EqualTo("Release"));
+        hold.SetResult(true);
+        Assert.That((await work).Select(r => r.service), Is.EqualTo(new[] { "0", "1", "2", "3" }));
+        Assert.That(order, Is.EqualTo(new[] { 1, 3, 0, 2 }));
+        Assert.That(File.ReadAllText(marker), Is.EqualTo("Debug"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ImageFailureDrainsReadersAndSkipsHostAndFallback(bool cancel)
+    {
+        using var cts = new CancellationTokenSource();
+        var held = new TaskCompletionSource<BuildImageOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = DeploymentBuild.BuildStagedImages(5, 2, _ => throw new AssertionException("Unexpected host build"), i =>
+        {
+            if (i == 1) return held.Task;
+            Assert.That(i, Is.EqualTo(2));
+            if (cancel) cts.Cancel();
+            return Task.FromResult(new BuildImageOutput { service = "failed", success = false });
+        }, cts.Token, overlap: false, needsPublish: i => i == 0);
+        Assert.That(work.IsCompleted, Is.False);
+        held.SetResult(new BuildImageOutput { service = "finished", success = true });
+        if (cancel) Assert.CatchAsync<OperationCanceledException>(async () => await work);
+        else Assert.That((await work).Select(r => r.service), Is.EqualTo(new[] { "finished", "failed" }));
+    }
+
     [Test]
     public async Task OverlapSharesBudgetAndJoinsBothStagesInSelectionOrder()
     {
@@ -720,7 +790,7 @@ public class DeploymentBuildTests
             {
                 images.Add(i);
                 return i == 0 ? firstImage.Task : Task.FromResult(new BuildImageOutput { success = true, service = i.ToString() });
-            }, CancellationToken.None);
+            }, CancellationToken.None, overlap: true);
         Assert.That(hostWorkers, Is.EqualTo(3));
         Assert.That(images, Is.EqualTo(new[] { 0, 1, 2 }));
         Assert.That(work.IsCompleted, Is.False);
@@ -742,7 +812,7 @@ public class DeploymentBuildTests
             started++;
             if (cancel) cts.Cancel();
             return Task.FromResult(new BuildImageOutput { service = "failed", success = false });
-        }, cts.Token);
+        }, cts.Token, overlap: true);
         Assert.That(work.IsCompleted, Is.False);
         gate.SetResult(true);
         if (cancel) Assert.CatchAsync<OperationCanceledException>(async () => await work);

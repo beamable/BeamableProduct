@@ -348,6 +348,21 @@ internal sealed class DeploymentBuild
             var root = Path.Combine(project.DirectoryPath, directory) + Path.DirectorySeparatorChar;
             return Path.GetFullPath(value, project.DirectoryPath).StartsWith(root, StringComparison.Ordinal);
         }
+        // An arbitrary project or imported target can write into beamApp even with default
+        // output properties. Only SDK and runtime targets have a known build contract.
+        var sdk = project.GetPropertyValue("MSBuildToolsPath");
+        if (string.IsNullOrEmpty(sdk)) return false;
+        var sdkRoot = Path.TrimEndingDirectorySeparator(sdk) + Path.DirectorySeparatorChar;
+        var workloads = Path.GetFullPath(Path.Combine(sdkRoot, "..", "..", "sdk-manifests")) + Path.DirectorySeparatorChar;
+        foreach (var target in project.Targets.Values)
+        {
+            var file = target.Location.File;
+            if (string.IsNullOrEmpty(file) ||
+                (!file.StartsWith(sdkRoot, StringComparison.Ordinal) &&
+                 !file.StartsWith(workloads, StringComparison.Ordinal) &&
+                 !file.EndsWith(Path.Combine("build", "Beamable.Microservice.Runtime.targets"), StringComparison.Ordinal))) return false;
+        }
+
         var debug = Path.Combine("bin", "Debug");
         if (!Under("OutDir", debug) || !Under("OutputPath", debug) ||
             !Under("BeamOapiOutputDir", debug, optional: true) || !Under("BeamClientGenOutputDir", "obj", optional: true) ||
@@ -419,16 +434,21 @@ internal sealed class DeploymentBuild
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    // Host MSBuild and Docker share the requested worker budget. No fallback writer or federation
-    // reader starts until both finish. Preserve selection order even when image completion differs.
+    // Consume every staged Release context before allowing another writer. A missing
+    // report requires a publish followed immediately by Docker, so those pairs run alone.
+    // Only verified isolated contexts may share the worker budget with the Debug build.
     internal static async Task<BuildImageOutput[]> BuildStagedImages(int count, int parallelism,
-        Func<int, Task> host, Func<int, Task<BuildImageOutput>> image, CancellationToken token)
+        Func<int, Task> host, Func<int, Task<BuildImageOutput>> image, CancellationToken token,
+        bool overlap, Func<int, bool> needsPublish = null)
     {
         token.ThrowIfCancellationRequested();
-        using var phase = PublishTiming.Start("publish.overlap");
-        var results = new BuildImageOutput[count];
-        var dockerWorkers = Math.Min(count, parallelism / 2);
-        var hostTask = host(parallelism - dockerWorkers);
+        var indices = Enumerable.Range(0, count).ToArray();
+        var staged = indices.Where(i => needsPublish?.Invoke(i) != true).ToArray();
+        overlap = overlap && staged.Length == count && parallelism > 1;
+        using var phase = PublishTiming.Start(overlap ? "publish.overlap" : "publish.images");
+        var results = new BuildImageOutput?[count];
+        var dockerWorkers = Math.Min(staged.Length, overlap ? parallelism / 2 : parallelism);
+        var hostTask = overlap ? host(parallelism - dockerWorkers) : Task.CompletedTask;
         var next = -1;
         var stopped = 0;
         async Task Worker()
@@ -438,10 +458,12 @@ internal sealed class DeploymentBuild
                 while (Volatile.Read(ref stopped) == 0 && !hostTask.IsFaulted && !hostTask.IsCanceled)
                 {
                     token.ThrowIfCancellationRequested();
-                    var index = Interlocked.Increment(ref next);
-                    if (index >= count) return;
-                    results[index] = await image(index);
-                    if (!results[index].success) Interlocked.Exchange(ref stopped, 1);
+                    var slot = Interlocked.Increment(ref next);
+                    if (slot >= staged.Length) return;
+                    var index = staged[slot];
+                    var report = await image(index);
+                    results[index] = report;
+                    if (!report.success) Interlocked.Exchange(ref stopped, 1);
                 }
             }
             catch
@@ -453,8 +475,22 @@ internal sealed class DeploymentBuild
 
         await Task.WhenAll(Enumerable.Range(0, dockerWorkers).Select(_ => Worker()).Append(hostTask));
         token.ThrowIfCancellationRequested();
+        if (stopped == 0 && staged.Length < count)
+        {
+            foreach (var index in indices.Where(i => !results[i].HasValue))
+            {
+                var report = await image(index);
+                token.ThrowIfCancellationRequested();
+                results[index] = report;
+                if (report.success) continue;
+                stopped = 1;
+                break;
+            }
+        }
         phase?.Finish(stopped == 0 ? "ok" : "failed");
-        return results.Take(Math.Min(count, next + 1)).ToArray();
+        if (!overlap && stopped == 0) await host(parallelism);
+        token.ThrowIfCancellationRequested();
+        return results.Where(r => r.HasValue).Select(r => r.Value).ToArray();
     }
 
     internal async Task PrepareHost(string dotnet, int parallelism, CancellationToken token)
