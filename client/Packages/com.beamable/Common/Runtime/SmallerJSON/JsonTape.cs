@@ -471,14 +471,17 @@ namespace Beamable.Serialization.SmallerJSON
 		/// False is exact. True can be given for a value that is unchanged: the dictionaries
 		/// that have read themselves are kept as one stretch of the text, not one by one.
 		/// </summary>
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 		public bool MayHaveChanged(int node)
 		{
-			int high = _readHigh;
-			if (high == 0)
-			{
-				return false;
-			}
+			// nearly every document is read without a dictionary reading itself, and every element of
+			// every list asks: that case is one comparison where it is asked.
+			return _readHigh != 0 && LiesInWhatWasRead(node);
+		}
 
+		private bool LiesInWhatWasRead(int node)
+		{
+			int high = _readHigh;
 			int at = node * Slots;
 			if (_slots[at + 1] >= high)
 			{
