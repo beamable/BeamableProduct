@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A microservice can pull records from an outside provider into an analytics source with `PullSource.Run` (`Beamable.Server.PullSources`), which resumes from the source's saved cursor, sends each period once under an idempotency key, and records the run on the source.
+
 ### Fixed
 
 - A zone microservice can use the requester outside a request, such as in its `[InitializeServices]` hook. Resolving `IBeamableRequester` there failed with `Service not found RequestContext`.
+- A generated API model with an array of free-form objects, such as a dataset's `connector.recent`, reads each record with its values as they are. Reading one failed with `IndexOutOfRangeException`.
 
 ## [7.4.1]
 
