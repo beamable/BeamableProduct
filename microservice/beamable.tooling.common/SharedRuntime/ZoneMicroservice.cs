@@ -44,8 +44,8 @@ namespace Beamable.Server
 		/// <summary>
 		/// The zone service surface — the zone analog of the realm <see cref="Microservice"/>'s <c>Services</c>.
 		/// Use <c>Services.Customer</c> to query the customer's realms and zones, <c>Services.Secrets</c> for the
-		/// zone's secrets and <c>Services.Segments</c> for its segments. There is no player/realm SDK
-		/// here; to act within a realm, use <see cref="AssumeRealm"/>.
+		/// zone's secrets, <c>Services.Leases</c> for its leases and <c>Services.Segments</c> for its segments.
+		/// There is no player/realm SDK here; to act within a realm, use <see cref="AssumeRealm"/>.
 		/// </summary>
 		protected IZoneServices Services => _serviceProvider.GetService<IZoneServices>();
 

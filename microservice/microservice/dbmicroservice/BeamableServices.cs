@@ -21,6 +21,7 @@ using Beamable.Server.Api.Commerce;
 using Beamable.Server.Api.Notifications;
 using Beamable.Server.Api.Payments;
 using Beamable.Server.Api.Push;
+using Beamable.Server.Api.Leases;
 using Beamable.Server.Api.Secrets;
 
 namespace Beamable.Server
@@ -49,6 +50,7 @@ namespace Beamable.Server
 		public BeamScheduler Scheduler { get; set; }
 		public IMicroservicePushApi Push { get; set; }
 		public IMicroserviceSecretsApi Secrets { get; set; }
+		public IMicroserviceLeasesApi Leases { get; set; }
 
 		public IDependencyProviderScope Scope { get; set; }
 	}
