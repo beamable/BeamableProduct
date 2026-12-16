@@ -48,6 +48,7 @@ namespace Beamable.Common.Content
 	}
 	[Serializable] public class MapOfObject : SerializableDictionaryStringToObject { }
 	[Serializable] public class OptionalMapOfObject : Optional<MapOfObject> { }
+	[Serializable] public class OptionalArrayOfMapOfObject : OptionalArray<MapOfObject> { }
 	[Serializable] public class MapOfBool : SerializableDictionaryStringToBool { }
 	[Serializable] public class OptionalMapOfBool : Optional<MapOfBool> { }
 	[Serializable] public class MapOfShort : SerializableDictionaryStringToShort { }
