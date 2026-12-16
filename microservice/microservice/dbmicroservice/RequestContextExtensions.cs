@@ -110,7 +110,12 @@ namespace Beamable.Server
 		/// ones are not looked at, whatever they hold.
 		/// </summary>
 		/// <returns>false when there is no message</returns>
-		/// <exception cref="JsonException">the message is not valid JSON</exception>
+		/// <exception cref="JsonException">the message is not valid JSON, whatever its root is. This is thrown
+		/// for exactly the text that <see cref="JsonDocument.Parse(ReadOnlyMemory{byte}, JsonDocumentOptions)"/>
+		/// refuses, and before any exception about the shape of the message.</exception>
+		/// <exception cref="InvalidOperationException">the message is JSON, and is not an object, or a field of
+		/// the envelope has the wrong type</exception>
+		/// <exception cref="KeyNotFoundException">the message has no id</exception>
 		public static bool TryBuildRequestContext(ReadOnlyMemory<byte> message, IMicroserviceArgs args,
 			out MicroserviceRequestContext context)
 		{
@@ -143,7 +148,12 @@ namespace Beamable.Server
 				reader.Read();
 				if (reader.TokenType != JsonTokenType.StartObject)
 				{
-					throw new InvalidOperationException($"The message must be a JSON object, but it is a {reader.TokenType}.");
+					// First whether the text is JSON at all, then its shape: "[1," and "true extra" are not
+					// JSON, and "[1,2]" is JSON of the wrong shape. Reading to the end throws for the first two.
+					var root = reader.TokenType;
+					reader.Skip();
+					reader.Read();
+					throw new InvalidOperationException($"The message must be a JSON object, but it is a {root}.");
 				}
 
 				// first only where each field is. A field that is there twice is found twice, and the second

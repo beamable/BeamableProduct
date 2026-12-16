@@ -298,6 +298,216 @@ public class RequestContextEnvelopeTests
         Assert.That(() => Build(message), Throws.InstanceOf<JsonException>());
     }
 
+    // The reviewer's cases on beamable/BeamableProduct#5030: a root that is not an object, in text that is not
+    // JSON. It is the text that is wrong, so the connection ends, as it did when every message was parsed first.
+    [TestCase("[")]
+    [TestCase("[1,")]
+    [TestCase("true extra")]
+    [TestCase("[1,2] [3]")]
+    [TestCase("\"open")]
+    [TestCase("1 2")]
+    [TestCase("nul")]
+    [TestCase("[1,2]}")]
+    [TestCase("   ")]
+    [TestCase("\n\t")]
+    public void TextThatIsNotJson_IsNotJson_WhateverItsRootIs(string message)
+    {
+        Assert.That(() => JsonDocument.Parse(message), Throws.InstanceOf<JsonException>());
+        Assert.That(() => Build(message), Throws.InstanceOf<JsonException>());
+    }
+
+    // JSON of another shape is not a reason to end the connection: it is refused and logged, as before.
+    [TestCase("[1,2]")]
+    [TestCase(" [ ] ")]
+    [TestCase("[[[{\"id\":1}]]]")]
+    [TestCase("true")]
+    [TestCase("null")]
+    [TestCase("\"x\"")]
+    [TestCase("1")]
+    [TestCase("-1.5e3 ")]
+    public void JsonThatIsNotAnObject_IsTheWrongShape_AndNotInvalid(string message)
+    {
+        using (var document = JsonDocument.Parse(message))
+        {
+            Assert.That(() => document.TryBuildRequestContext(Args, out _), Throws.TypeOf<InvalidOperationException>());
+        }
+
+        Assert.That(() => Build(message), Throws.TypeOf<InvalidOperationException>());
+    }
+
+    private static bool DocumentParserRefuses(byte[] message)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(message);
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
+    private static bool EnvelopeReaderRefuses(byte[] message)
+    {
+        try
+        {
+            RequestContextExtensions.TryBuildRequestContext(message, Args, out _);
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+        catch (Exception)
+        {
+            // the wrong shape, no id, an id that is not a number: JSON, and not a reason to end the connection.
+            return false;
+        }
+    }
+
+    private static readonly string[] WholeMessages =
+    {
+        "{\"id\":7,\"method\":\"post\",\"path\":\"micro_x/Do\",\"from\":1790312345678901,\"scopes\":[\"*\",\"a.b\"]," +
+        "\"headers\":{\"traceparent\":\"00-aa-bb-01\"},\"body\":{\"payload\":\"[1,\\\"two\\\"]\",\"n\":[1,-2.5e3,true,false,null,{}]},\"extra\":{\"x\":[1]}}",
+        " { \"id\" : 4 , \"status\" : 200 , \"body\" : \"a \\u00e9 \\ud83d\\ude00 \\n text\" } ",
+        "{\"body\":{\"\u017c\u00f3\u0142w\":\"\ud83d\udc22\"},\"status\":200,\"id\":4}",
+        "[{\"id\":1},[2,3],\"four\",5.0e-1,null]",
+        "\"just a \\\"string\\\" \\u0041\"",
+        "-12.5e+3",
+        "true",
+        "null",
+    };
+
+    /// <summary>
+    /// The connection ends on text that is not JSON, and only on that. What is JSON was decided by
+    /// <see cref="JsonDocument.Parse(ReadOnlyMemory{byte}, JsonDocumentOptions)"/> before; every message that is
+    /// cut short anywhere, and every message with one byte changed, is decided the same way now.
+    /// </summary>
+    [Test]
+    public void TheEnvelopeReaderRefusesExactlyWhatTheDocumentParserRefuses()
+    {
+        int checkedCount = 0;
+        void Check(byte[] message, string what)
+        {
+            if (message.Length == 0)
+            {
+                // the connection does not hand over an empty message.
+                return;
+            }
+
+            checkedCount++;
+            Assert.That(EnvelopeReaderRefuses(message), Is.EqualTo(DocumentParserRefuses(message)),
+                what + ": " + Encoding.UTF8.GetString(message) + " [" + BitConverter.ToString(message) + "]");
+        }
+
+        byte[] replacements = Encoding.ASCII.GetBytes("{}[]\",:\\ 0-.eEtn/x\u0001");
+        foreach (var whole in WholeMessages)
+        {
+            var bytes = Encoding.UTF8.GetBytes(whole);
+            for (int length = 0; length <= bytes.Length; length++)
+            {
+                Check(bytes.AsSpan(0, length).ToArray(), "cut at " + length);
+            }
+
+            for (int at = 0; at < bytes.Length; at++)
+            {
+                foreach (byte replacement in replacements.Concat(new byte[] { 0x80, 0xFF }))
+                {
+                    var changed = (byte[])bytes.Clone();
+                    changed[at] = replacement;
+                    Check(changed, "byte " + at + " changed");
+                }
+
+                var without = bytes.Take(at).Concat(bytes.Skip(at + 1)).ToArray();
+                Check(without, "byte " + at + " removed");
+            }
+
+            Check(bytes.Concat(Encoding.ASCII.GetBytes(" x")).ToArray(), "text after");
+            Check(bytes.Concat(bytes).ToArray(), "twice");
+            Check(new byte[] { 0xEF, 0xBB, 0xBF }.Concat(bytes).ToArray(), "byte order mark");
+        }
+
+        Assert.That(checkedCount, Is.GreaterThan(9000));
+    }
+
+    private static IEnumerable<TestCaseData> OddText()
+    {
+        string Nested(int depth, string open, string close, string inner) =>
+            string.Concat(Enumerable.Repeat(open, depth)) + inner + string.Concat(Enumerable.Repeat(close, depth));
+
+        TestCaseData Named(string name, byte[] bytes) => new TestCaseData(bytes).SetName("OddText(" + name + ")");
+        TestCaseData Text(string name, string text) => Named(name, Encoding.UTF8.GetBytes(text));
+
+        // the deepest JSON a parser with default options takes is 64 levels, counted from the root.
+        yield return Text("body 63 deep", "{\"id\":1,\"body\":" + Nested(62, "[", "]", "1") + "}");
+        yield return Text("body 64 deep", "{\"id\":1,\"body\":" + Nested(63, "[", "]", "1") + "}");
+        yield return Text("body 65 deep", "{\"id\":1,\"body\":" + Nested(64, "[", "]", "1") + "}");
+        yield return Text("body 300 deep", "{\"id\":1,\"body\":" + Nested(300, "[", "]", "1") + "}");
+        yield return Text("objects 64 deep", "{\"id\":1,\"body\":" + Nested(63, "{\"a\":", "}", "1") + "}");
+        yield return Text("objects 65 deep", "{\"id\":1,\"body\":" + Nested(64, "{\"a\":", "}", "1") + "}");
+        yield return Text("array 64 deep", Nested(64, "[", "]", "1"));
+        yield return Text("array 65 deep", Nested(65, "[", "]", "1"));
+        yield return Text("unknown field 65 deep", "{\"id\":1,\"other\":" + Nested(64, "[", "]", "1") + "}");
+        yield return Text("headers 65 deep", "{\"id\":1,\"headers\":" + Nested(64, "{\"a\":", "}", "1") + "}");
+
+        yield return Text("line comment", "{\"id\":1 // one\n}");
+        yield return Text("block comment", "{/* who */\"id\":1}");
+        yield return Text("comment before", "/* who */{\"id\":1}");
+        yield return Text("comment after", "{\"id\":1}// done");
+        yield return Text("trailing comma in object", "{\"id\":1,}");
+        yield return Text("trailing comma in array", "{\"id\":1,\"body\":[1,]}");
+        yield return Text("trailing comma in root array", "[1,]");
+        yield return Text("single quotes", "{'id':1}");
+        yield return Text("name without quotes", "{id:1}");
+        yield return Text("NaN", "{\"id\":1,\"body\":NaN}");
+        yield return Text("Infinity", "{\"id\":1,\"body\":-Infinity}");
+        yield return Text("leading zero", "{\"id\":01}");
+        yield return Text("plus sign", "{\"id\":+1}");
+        yield return Text("hex", "{\"id\":0x10}");
+        yield return Text("point without digits", "{\"id\":1.}");
+        yield return Text("exponent without digits", "{\"id\":1e}");
+        yield return Text("huge number", "{\"id\":1,\"body\":1e999999}");
+        yield return Text("long number", "{\"id\":1,\"body\":" + new string('9', 5000) + "}");
+        yield return Text("tab in string", "{\"id\":1,\"body\":\"a\tb\"}");
+        yield return Text("newline in string", "{\"id\":1,\"body\":\"a\nb\"}");
+        yield return Text("bad escape", "{\"id\":1,\"body\":\"\\q\"}");
+        yield return Text("short unicode escape", "{\"id\":1,\"body\":\"\\u12\"}");
+        yield return Text("lone high surrogate escape", "{\"id\":1,\"body\":\"\\ud83d\"}");
+        yield return Text("lone low surrogate escape", "{\"id\":1,\"body\":\"\\ude00\"}");
+        yield return Text("lone surrogate escape in path", "{\"id\":1,\"path\":\"\\ud83d\"}");
+        yield return Text("lone surrogate escape in a name", "{\"id\":1,\"\\ud83d\":1}");
+        yield return Text("null character escape", "{\"id\":1,\"body\":\"\\u0000\"}");
+        yield return Text("two objects", "{\"id\":1}{\"id\":2}");
+        yield return Text("two objects on two lines", "{\"id\":1}\n{\"id\":2}");
+        yield return Text("missing colon", "{\"id\" 1}");
+        yield return Text("missing comma", "{\"id\":1 \"status\":2}");
+        yield return Text("name only", "{\"id\"}");
+        yield return Text("number as name", "{1:1}");
+        yield return Text("empty name", "{\"\":1,\"id\":1}");
+        yield return Text("null character after", "{\"id\":1}\0");
+        yield return Text("form feed between", "{\f\"id\":1}");
+        yield return Text("no-break space between", "{\u00a0\"id\":1}");
+        yield return Text("only a minus", "-");
+        yield return Text("True", "True");
+        yield return Text("empty object", "{}");
+        yield return Text("empty string", "\"\"");
+
+        yield return Named("byte order mark", new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("{\"id\":1}")).ToArray());
+        yield return Named("utf-16 text", Encoding.Unicode.GetBytes("{\"id\":1}"));
+        yield return Named("invalid utf-8 in body", new byte[] { (byte)'{', (byte)'"', (byte)'i', (byte)'d', (byte)'"', (byte)':', (byte)'1', (byte)',', (byte)'"', (byte)'b', (byte)'o', (byte)'d', (byte)'y', (byte)'"', (byte)':', (byte)'"', 0xFF, 0xFE, (byte)'"', (byte)'}' });
+        yield return Named("invalid utf-8 in path", new byte[] { (byte)'{', (byte)'"', (byte)'i', (byte)'d', (byte)'"', (byte)':', (byte)'1', (byte)',', (byte)'"', (byte)'p', (byte)'a', (byte)'t', (byte)'h', (byte)'"', (byte)':', (byte)'"', 0xC3, 0x28, (byte)'"', (byte)'}' });
+        yield return Named("invalid utf-8 in a name", new byte[] { (byte)'{', (byte)'"', 0xC3, 0x28, (byte)'"', (byte)':', (byte)'1', (byte)',', (byte)'"', (byte)'i', (byte)'d', (byte)'"', (byte)':', (byte)'1', (byte)'}' });
+        yield return Named("cut utf-8 sequence", new byte[] { (byte)'{', (byte)'"', (byte)'i', (byte)'d', (byte)'"', (byte)':', (byte)'1', (byte)',', (byte)'"', (byte)'b', (byte)'"', (byte)':', (byte)'"', 0xE2, 0x82, (byte)'"', (byte)'}' });
+        yield return Named("invalid utf-8 outside a string", new byte[] { (byte)'{', 0xFF, (byte)'"', (byte)'i', (byte)'d', (byte)'"', (byte)':', (byte)'1', (byte)'}' });
+    }
+
+    [TestCaseSource(nameof(OddText))]
+    public void OddText_IsRefusedWhenTheDocumentParserRefusesIt(byte[] message)
+    {
+        Assert.That(EnvelopeReaderRefuses(message), Is.EqualTo(DocumentParserRefuses(message)));
+    }
+
     [Test]
     public void MissingId_Throws()
     {
