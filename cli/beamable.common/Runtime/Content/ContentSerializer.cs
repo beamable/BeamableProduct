@@ -378,8 +378,10 @@ namespace Beamable.Common.Content
 					return preParsedValue;
 				// a number or a bool from the parser is converted as it is. It used to be written to
 				// text and parsed again first, which gave the same value.
+				// a whole number above long.MaxValue comes from the parser as a ulong.
 				case float _:
 				case long _:
+				case ulong _:
 				case bool _:
 					return Convert.ChangeType(preParsedValue, type);
 				case double number:

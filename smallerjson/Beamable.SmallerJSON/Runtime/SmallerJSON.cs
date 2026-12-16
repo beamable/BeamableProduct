@@ -1460,20 +1460,11 @@ namespace Beamable.Serialization.SmallerJSON
 			private static void SerializeOther(object value, StringBuilder builder, int depth)
 			{
 				// the numbers, but for decimal, were written by TrySerializeNumber.
-				if (value is decimal exact)
+				// NOTE: decimals lose precision during serialization.
+				// They always have, I'm just letting you know.
+				if (value is decimal)
 				{
-					// A decimal is written as the double nearest to it, as it always was, when
-					// that double is the same number. One that has more digits than a double
-					// holds used to lose them here; it is written digit by digit.
-					double nearest = Convert.ToDouble(exact);
-					if (Math.Abs(nearest) < 7.9e28 && (decimal)nearest == exact)
-					{
-						builder.Append(nearest.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-					}
-					else
-					{
-						builder.Append(exact.ToString(System.Globalization.CultureInfo.InvariantCulture));
-					}
+					builder.Append(Convert.ToDouble(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
 				}
 				else if (value is IRawJsonProvider provider)
 				{

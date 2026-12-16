@@ -1833,6 +1833,8 @@ public static class UnityHelper
 					// OptionalDouble has no parameterized ctor — use the implicit conversion operator.
 					sb.AppendLine($"            if (raw is double vDouble_)   {{ target.{field} = vDouble_; return; }}");
 					sb.AppendLine($"            if (raw is float vFloat_)     {{ target.{field} = (double)vFloat_; return; }}");
+					// a whole number above long.MaxValue is a ulong in the tree. It was a double before, and no integer branch holds it.
+					sb.AppendLine($"            if (raw is ulong vULong_)     {{ target.{field} = (double)vULong_; return; }}");
 					break;
 			}
 		}

@@ -100,9 +100,8 @@ These change output, but only where the output was wrong before.
   `Json.Populate`, `Json.ConvertToType` and `JsonSerializable.FromJson`. Before, the stream readers gave a different
   number above `long.MaxValue` and threw `OverflowException` for `ulong.MaxValue`.
 - `Json.Deserialize<T>` reads a `decimal` from the text of the number, with every digit. Before, it went through a
-  `double`, which keeps 15 to 17. `Json.Serialize` writes a `decimal` that a `double` does not hold exactly digit by
-  digit; every other `decimal` is written as before. A `decimal` that is read from a tree which was parsed first
-  (`Json.ConvertToType`, `Json.Populate`) still goes through the `double` of the tree.
+  `double`, which keeps 15 to 17. A `decimal` that is read from a tree which was parsed first (`Json.ConvertToType`,
+  `Json.Populate`) still goes through the `double` of the tree.
 - `Json.Deserialize<T>` fills a class that is derived from `List<T>` or from `Dictionary<string, T>`, and reads a
   dictionary whose keys are numbers or enums from the names of the members. Before, such a dictionary was left empty
   and such a list threw `ArgumentException`.
@@ -134,6 +133,8 @@ this version, because a fix changes output that existing data or code may depend
 
 - Reading a JSON number into a `string` field, or a JSON string into a number field, uses the culture of the current
   thread. With a culture that writes a decimal comma, `1.5` becomes `"1,5"`.
+- `Json.Serialize` writes a `decimal` as the `double` nearest to it, so a decimal with more than 15 to 17 digits is
+  written rounded. `Json.Deserialize<decimal>` reads every digit of what it is given.
 - Many invalid documents are accepted. For example `[1,,2]` and `[1 2]` read as `[1,2]`, an unterminated string reads
   as a string, and most other invalid input reads as `null` instead of failing.
 - `float.NaN` and the float infinities are written as `NaN` and `Infinity`, which is not JSON. The `double` ones throw

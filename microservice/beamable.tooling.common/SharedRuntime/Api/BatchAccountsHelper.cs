@@ -175,9 +175,12 @@ namespace Beamable.Server.Api
 				case short _:
 				case byte _:
 					return new AuthV2StatsValue { IntValue = new OptionalLong(Convert.ToInt64(value)) };
+				// a ulong is what the JSON parser gives for a whole number above long.MaxValue. IntValue cannot
+				// hold it, so it is sent as the nearest double, which is what the parser gave before.
 				case float _:
 				case double _:
 				case decimal _:
+				case ulong _:
 					return new AuthV2StatsValue { DoubleValue = Convert.ToDouble(value) };
 				case IEnumerable items:
 					var values = new List<AuthV2StatsValue>();

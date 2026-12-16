@@ -69,9 +69,9 @@ THROWS CannotSerializeException
 ### decimal
 1.1
 ### decimal precise
-0.1234567890123456789012345678
+0.12345678901234569
 ### decimal max
-79228162514264337593543950335
+7.922816251426434E+28
 ### enum
 1
 ### enum explicit value
