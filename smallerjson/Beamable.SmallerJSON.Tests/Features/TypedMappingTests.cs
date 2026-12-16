@@ -519,6 +519,9 @@ public class TypedMappingTests
 	}
 
 	[TestCase("0")]
+	[TestCase("-0")]
+	[TestCase("-0.0")]
+	[TestCase("0.000")]
 	[TestCase("1")]
 	[TestCase("-1")]
 	[TestCase("1.0")]
@@ -584,5 +587,144 @@ public class TypedMappingTests
 		Assert.Throws<OverflowException>(() => Json.ConvertToType<decimal>(Json.Deserialize("1e30")));
 		Assert.That(Json.Deserialize<decimal>("true"), Is.EqualTo(1m));
 		Assert.That(Json.Deserialize<decimal>("1e-30"), Is.EqualTo(0m));
+	}
+
+	/// <summary>
+	/// Reads the member "v" with the overload that <see cref="which"/> names, and keeps what came of it.
+	/// </summary>
+	public sealed class OneNumber : Beamable.Serialization.JsonSerializable.ISerializable
+	{
+		[ThreadStatic] public static string which;
+		public object read;
+
+		public void Serialize(Beamable.Serialization.JsonSerializable.IStreamSerializer s)
+		{
+			switch (which)
+			{
+				case "int": { int v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "int?": { int? v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "long": { long v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "long?": { long? v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "ulong": { ulong v = 1; s.Serialize("v", ref v); read = v; break; }
+				case "ulong?": { ulong? v = 1; s.Serialize("v", ref v); read = v; break; }
+				case "float": { float v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "float?": { float? v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "double": { double v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "double?": { double? v = -1; s.Serialize("v", ref v); read = v; break; }
+				case "string": { string v = "unset"; s.Serialize("v", ref v); read = v; break; }
+				case "bool": { bool v = false; s.Serialize("v", ref v); read = v; break; }
+				case "value": { read = s.GetValue("v"); break; }
+				default: throw new InvalidOperationException(which);
+			}
+		}
+	}
+
+	private static string Outcome(Func<object> read)
+	{
+		try
+		{
+			object value = read();
+			return value == null ? "null" : value.GetType().Name + " " + Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+		}
+		catch (Exception e)
+		{
+			return "throws " + e.GetType().Name;
+		}
+	}
+
+	private static readonly string[] NumbersAroundTheLimits =
+	{
+		"9223372036854775806", "9223372036854775807", "9223372036854775808", "9223372036854775809", "12345678901234567890",
+		"18446744073709551614", "18446744073709551615", "18446744073709551616", "99999999999999999999", "184467440737095516150",
+		"-9223372036854775808", "-9223372036854775809", "09223372036854775808", "9223372036854775808.0", "9223372036854775808e0",
+		"1e19", "1.8446744073709551615e19", "0", "-0", "4294967296", "2147483648",
+	};
+
+	[Test]
+	public void A_stream_reads_a_number_around_the_limits_the_same_from_the_tape_and_from_the_tree()
+	{
+		var kinds = new[] { "int", "int?", "long", "long?", "ulong", "ulong?", "float", "float?", "double", "double?", "string", "bool", "value" };
+		foreach (string kind in kinds)
+		{
+			foreach (string number in NumbersAroundTheLimits)
+			{
+				if (number.StartsWith("0") && number.Length > 1)
+				{
+					// not JSON; the byte and string parsers are held to each other on it elsewhere.
+					continue;
+				}
+
+				OneNumber.which = kind;
+				string json = "{\"v\":" + number + "}";
+				string fromTape = Outcome(() => Beamable.Serialization.JsonSerializable.FromJson<OneNumber>(json).read);
+				string fromTree = Outcome(() => Beamable.Serialization.JsonSerializable.FromJsonViaTree<OneNumber>(json).read);
+				Assert.That(fromTape, Is.EqualTo(fromTree), kind + " from " + number);
+
+				// and inside a list, where the stream reads the tape another way.
+				string nested = "{\"list\":[{\"v\":" + number + "}]}";
+				Assert.That(
+					Outcome(() => Json.Deserialize<Dictionary<string, List<Dictionary<string, object>>>>(nested)["list"][0]["v"]),
+					Is.EqualTo(Outcome(() => Json.ConvertToType<Dictionary<string, List<Dictionary<string, object>>>>(Json.Deserialize(nested))["list"][0]["v"])),
+					"object in a list from " + number);
+			}
+		}
+	}
+
+	private static string BothWays<T>(string number, out string fromTree)
+	{
+		fromTree = Outcome(() => Json.ConvertToType<T>(Json.Deserialize(number)));
+		return Outcome(() => Json.Deserialize<T>(number));
+	}
+
+	[Test]
+	public void A_number_around_the_limits_is_read_the_same_from_the_text_and_from_the_tree_into_every_type()
+	{
+		foreach (string number in NumbersAroundTheLimits)
+		{
+			if (number.StartsWith("0") && number.Length > 1)
+			{
+				continue;
+			}
+
+			string tree;
+			Assert.That(BothWays<sbyte>(number, out tree), Is.EqualTo(tree), "sbyte " + number);
+			Assert.That(BothWays<byte>(number, out tree), Is.EqualTo(tree), "byte " + number);
+			Assert.That(BothWays<short>(number, out tree), Is.EqualTo(tree), "short " + number);
+			Assert.That(BothWays<ushort>(number, out tree), Is.EqualTo(tree), "ushort " + number);
+			Assert.That(BothWays<int>(number, out tree), Is.EqualTo(tree), "int " + number);
+			Assert.That(BothWays<uint>(number, out tree), Is.EqualTo(tree), "uint " + number);
+			Assert.That(BothWays<long>(number, out tree), Is.EqualTo(tree), "long " + number);
+			Assert.That(BothWays<ulong>(number, out tree), Is.EqualTo(tree), "ulong " + number);
+			Assert.That(BothWays<float>(number, out tree), Is.EqualTo(tree), "float " + number);
+			Assert.That(BothWays<double>(number, out tree), Is.EqualTo(tree), "double " + number);
+			Assert.That(BothWays<int?>(number, out tree), Is.EqualTo(tree), "int? " + number);
+			Assert.That(BothWays<long?>(number, out tree), Is.EqualTo(tree), "long? " + number);
+			Assert.That(BothWays<ulong?>(number, out tree), Is.EqualTo(tree), "ulong? " + number);
+			Assert.That(BothWays<double?>(number, out tree), Is.EqualTo(tree), "double? " + number);
+			Assert.That(BothWays<string>(number, out tree), Is.EqualTo(tree), "string " + number);
+			Assert.That(BothWays<object>(number, out tree), Is.EqualTo(tree), "object " + number);
+			Assert.That(BothWays<bool>(number, out tree), Is.EqualTo(tree), "bool " + number);
+			Assert.That(BothWays<char>(number, out tree), Is.EqualTo(tree), "char " + number);
+			Assert.That(BothWays<Huge>(number, out tree), Is.EqualTo(tree), "an enum of ulongs " + number);
+			Assert.That(BothWays<DayOfWeek>(number, out tree), Is.EqualTo(tree), "an enum of ints " + number);
+			Assert.That(BothWays<List<ulong>>("[" + number + "]", out tree), Is.EqualTo(tree), "a list " + number);
+			Assert.That(BothWays<Dictionary<string, long>>("{\"a\":" + number + "}", out tree), Is.EqualTo(tree), "a dictionary " + number);
+
+			// what the tree holds is what the bytes give, and it is written back as it was read.
+			object fromText = Json.Deserialize(number);
+			object fromBytes = Json.Deserialize(Encoding.UTF8.GetBytes(number));
+			Assert.That(fromBytes, Is.TypeOf(fromText.GetType()).And.EqualTo(fromText), number);
+			Assert.That(Json.Deserialize(Json.Serialize(fromText, new StringBuilder())), Is.TypeOf(fromText.GetType()).And.EqualTo(fromText), number);
+		}
+
+		// which type the tree holds, at each limit.
+		Assert.That(Json.Deserialize("9223372036854775807"), Is.TypeOf<long>());
+		Assert.That(Json.Deserialize("9223372036854775808"), Is.TypeOf<ulong>());
+		Assert.That(Json.Deserialize("18446744073709551615"), Is.TypeOf<ulong>());
+		Assert.That(Json.Deserialize("18446744073709551616"), Is.TypeOf<double>());
+		Assert.That(Json.Deserialize("-9223372036854775808"), Is.TypeOf<long>());
+		Assert.That(Json.Deserialize("-9223372036854775809"), Is.TypeOf<double>());
+		Assert.That(Json.Deserialize("9223372036854775808.0"), Is.TypeOf<double>());
+		Assert.That(Json.Deserialize("9223372036854775808e0"), Is.TypeOf<double>());
 	}
 }
