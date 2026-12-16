@@ -103,6 +103,12 @@ namespace Beamable.Serialization.SmallerJSON
 		private ArrayDict[] _parsed;
 		private int _parsedCount;
 
+		// the part of the text that dictionaries have read themselves from, as one stretch from
+		// the first of them to the end of the last. A dictionary can only be changed after it has
+		// read itself, so whatever lies outside this stretch is still what the text says.
+		private int _readLow = int.MaxValue;
+		private int _readHigh;
+
 		private JsonTape() { }
 
 		/// <summary>
@@ -432,7 +438,13 @@ namespace Beamable.Serialization.SmallerJSON
 				{
 					using (var parser = new StringBasedParser(_handedJson, dictionary.DeferredStart, this))
 					{
-						dictionary.Fill(parser.ParseHandedOutObject() as ArrayDict);
+						var parsed = parser.ParseHandedOutObject() as ArrayDict;
+
+						// noted before the dictionary can be used, and so before it can be changed.
+						int start = dictionary.DeferredStart;
+						_readLow = Math.Min(_readLow, start);
+						_readHigh = Math.Max(_readHigh, Math.Max(parser.Position, start + 1));
+						dictionary.Fill(parsed);
 					}
 
 					for (int i = 0; i < _parsedCount; i++)
@@ -448,6 +460,34 @@ namespace Beamable.Serialization.SmallerJSON
 					_parsedCount = 0;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Whether the value at <paramref name="node"/> may no longer be what the text says: a
+		/// dictionary that was handed out for an object in it, or around it, has read itself from
+		/// the text, and whoever has that dictionary can have changed it since. A reader that
+		/// gets true has to go through the dictionaries; see <see cref="GetDeferredObject"/>.
+		///
+		/// False is exact. True can be given for a value that is unchanged: the dictionaries
+		/// that have read themselves are kept as one stretch of the text, not one by one.
+		/// </summary>
+		public bool MayHaveChanged(int node)
+		{
+			int high = _readHigh;
+			if (high == 0)
+			{
+				return false;
+			}
+
+			int at = node * Slots;
+			if (_slots[at + 1] >= high)
+			{
+				return false;
+			}
+
+			// the value ends before the node after it starts.
+			int after = _slots[at + 3];
+			return after >= _count || _slots[after * Slots + 1] > _readLow;
 		}
 
 		/// <summary>
@@ -644,6 +684,12 @@ namespace Beamable.Serialization.SmallerJSON
 				isWhole = true;
 				whole = asLong;
 			}
+			else if (slow is ulong large)
+			{
+				// too large for a long: ToObject gives the number itself.
+				isWhole = false;
+				real = large;
+			}
 			else
 			{
 				isWhole = false;
@@ -654,9 +700,52 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// The number at <paramref name="node"/> as the parsers give it: a <see cref="long"/>, a
+		/// <see cref="ulong"/> when it is whole and too large for a long, or a <see cref="double"/>.
+		/// </summary>
+		private object NumberOf(int node)
+		{
+			int at = node * Slots;
+			int start = _slots[at + 1];
+			int end = _slots[at + 2];
+			bool negative = _json[start] == '-';
+			if (negative)
+			{
+				++start;
+			}
+
+			if (JsonNumber.TryRead(_json, start, end, negative, out object simple))
+			{
+				return simple;
+			}
+
+			return JsonNumber.ReadSlow(_json, start, end, negative, (_slots[at] & Fraction) != 0);
+		}
+
+		/// <summary>
+		/// The number at <paramref name="node"/> as a <see cref="decimal"/>, read from its text:
+		/// every digit counts, where a <see cref="double"/> keeps 15 to 17 of them. False when
+		/// the node is not a number, or the number does not fit a decimal.
+		/// </summary>
+		public bool TryGetDecimal(int node, out decimal value)
+		{
+			int at = node * Slots;
+			if ((_slots[at] & KindMask) != (int)JsonTapeKind.Number)
+			{
+				value = 0;
+				return false;
+			}
+
+			int start = _slots[at + 1];
+			string text = _json.Substring(start, _slots[at + 2] - start);
+			return decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+		}
+
+		/// <summary>
 		/// The value at <paramref name="node"/> as <see cref="Json.Deserialize(string)"/> gives it:
 		/// an <see cref="ArrayDict"/>, a list, a string, a <see cref="long"/>, a
-		/// <see cref="double"/>, a <see cref="bool"/> or null.
+		/// <see cref="ulong"/> (a whole number too large for a long), a <see cref="double"/>,
+		/// a <see cref="bool"/> or null.
 		/// </summary>
 		public object ToObject(int node)
 		{
@@ -691,8 +780,7 @@ namespace Beamable.Serialization.SmallerJSON
 				case JsonTapeKind.String:
 					return GetString(node, scratch);
 				case JsonTapeKind.Number:
-					TryGetNumber(node, out bool isWhole, out long whole, out double real);
-					return isWhole ? JsonNumber.Box(whole) : (object)real;
+					return NumberOf(node);
 				case JsonTapeKind.Array:
 					int count = CountOf(node);
 					var list = new System.Collections.Generic.List<object>(count);

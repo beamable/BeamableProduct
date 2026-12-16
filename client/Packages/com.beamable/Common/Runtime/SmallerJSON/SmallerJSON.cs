@@ -1463,11 +1463,20 @@ namespace Beamable.Serialization.SmallerJSON
 			private static void SerializeOther(object value, StringBuilder builder, int depth)
 			{
 				// the numbers, but for decimal, were written by TrySerializeNumber.
-				// NOTE: decimals lose precision during serialization.
-				// They always have, I'm just letting you know.
-				if (value is decimal)
+				if (value is decimal exact)
 				{
-					builder.Append(Convert.ToDouble(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+					// A decimal is written as the double nearest to it, as it always was, when
+					// that double is the same number. One that has more digits than a double
+					// holds used to lose them here; it is written digit by digit.
+					double nearest = Convert.ToDouble(exact);
+					if (Math.Abs(nearest) < 7.9e28 && (decimal)nearest == exact)
+					{
+						builder.Append(nearest.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+					}
+					else
+					{
+						builder.Append(exact.ToString(System.Globalization.CultureInfo.InvariantCulture));
+					}
 				}
 				else if (value is IRawJsonProvider provider)
 				{
@@ -1570,7 +1579,27 @@ namespace Beamable.Serialization.SmallerJSON
 					}
 				}
 
+				if (kind == JsonTapeKind.Number && IsDecimal(targetType) && tape.TryGetDecimal(node, out decimal exact))
+				{
+					// the zeros at the end of the text are not kept, as they are not through a double.
+					return exact / 1.0000000000000000000000000000m;
+				}
+
 				return ConvertToType(tape.ToObject(node), targetType, 0);
+			}
+
+			/// <summary>
+			/// Whether a number is read into <paramref name="targetType"/> as a decimal, and by
+			/// this class: a converter that is registered for decimal reads it its own way.
+			/// </summary>
+			private static bool IsDecimal(Type targetType)
+			{
+				if (targetType != typeof(decimal) && targetType != typeof(decimal?))
+				{
+					return false;
+				}
+
+				return Converters.ConverterCount == 0 || !Converters.TryGetConverter(typeof(decimal), out _);
 			}
 
 			public static object ConvertToType(object node, Type targetType)

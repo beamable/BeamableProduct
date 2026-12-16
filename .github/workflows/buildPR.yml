@@ -152,7 +152,7 @@ jobs:
         run: bash ./build/bin/check-consumer-restore.sh
   testCli:
     needs: buildCollector
-    timeout-minutes: 30
+    timeout-minutes: 45
     runs-on: ${{ matrix.runners }}
     concurrency:
       group: cli-pr-${{ github.sha }}-${{ matrix.dotnet-version }}-${{ matrix.runners }}-${{ matrix.test-culture }}

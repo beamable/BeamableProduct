@@ -327,9 +327,9 @@ namespace Beamable.Serialization.SmallerJSON
 
 #if !NET8_0_OR_GREATER
 		/// <summary>
-		/// Read a number from its text, the way the parsers always have: as a <see cref="long"/>
-		/// when it has digits only and fits one, and as a <see cref="double"/> otherwise. Text
-		/// that is not a number gives zero.
+		/// Read a number from its text: as a <see cref="long"/> when it has digits only and fits
+		/// one, as a <see cref="ulong"/> when it has digits only, no sign, and is too large for a
+		/// long, and as a <see cref="double"/> otherwise. Text that is not a number gives zero.
 		///
 		/// This version makes a string of the text first. Modern .NET has its own version, in the
 		/// <c>Modern</c> folder, which does not.
@@ -360,6 +360,12 @@ namespace Beamable.Serialization.SmallerJSON
 			if (negative && !floatingPoint && text == LongMinDigits)
 			{
 				return long.MinValue;
+			}
+
+			// a double holds 15 to 17 digits of these numbers, and an id needs all of them.
+			if (!negative && !floatingPoint && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong large))
+			{
+				return large;
 			}
 
 			double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double value);
