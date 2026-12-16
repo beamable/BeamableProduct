@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
 - `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
 - `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- A zone microservice can use the requester outside a request, such as in its `[InitializeServices]` hook. Resolving `IBeamableRequester` there failed with `Service not found RequestContext`.
 
 ## [7.4.1]
 
