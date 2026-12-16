@@ -1038,15 +1038,42 @@ public static class MicroserviceStartupUtil
 		};
 		var msgJson = JsonConvert.SerializeObject(msg, UnitySerializationSettings.Instance);
 		var msgBytes = Encoding.UTF8.GetBytes(msgJson);
-		var broadcastSocket = new UdpClient();
-		broadcastSocket.Connect(new IPEndPoint(System.Net.IPAddress.Broadcast, Constants.Features.Services.DISCOVERY_PORT));
+		var discoveryGroup = System.Net.IPAddress.Parse(Constants.Features.Services.DISCOVERY_MULTICAST_ADDRESS);
+		var multicastSocket = new UdpClient(System.Net.Sockets.AddressFamily.InterNetwork);
+		multicastSocket.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, System.Net.IPAddress.Loopback.GetAddressBytes());
+		multicastSocket.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 1);
+		multicastSocket.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, true);
+		multicastSocket.Connect(new IPEndPoint(discoveryGroup, Constants.Features.Services.DISCOVERY_PORT));
+
+		// BEAM_DISCOVERY_BROADCAST=true also broadcasts on the network, so older CLIs still discover this service.
+		UdpClient broadcastSocket = null;
+		if (startupContext.args.DiscoveryBroadcast)
+		{
+			broadcastSocket = new UdpClient();
+			broadcastSocket.Connect(new IPEndPoint(System.Net.IPAddress.Broadcast, Constants.Features.Services.DISCOVERY_PORT));
+		}
+
 		return Task.Run(function: async () =>
 		{
 			try
 			{
 				do
 				{
-					await broadcastSocket.SendAsync(msgBytes, msgBytes.Length);
+					await multicastSocket.SendAsync(msgBytes, msgBytes.Length);
+					if (broadcastSocket != null)
+					{
+						try
+						{
+							await broadcastSocket.SendAsync(msgBytes, msgBytes.Length);
+						}
+						catch (Exception e)
+						{
+							// A failed broadcast (no network, for example) must not stop the loopback announcements.
+							startupContext.logger.LogWarning(e, "Discovery broadcast failed; announcing on loopback only. {Message}", e.Message);
+							broadcastSocket.Dispose();
+							broadcastSocket = null;
+						}
+					}
 					await Task.Delay(Constants.Features.Services.DISCOVERY_BROADCAST_PERIOD_MS);
 				} while (true);
 			}
