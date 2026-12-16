@@ -243,7 +243,12 @@ export class Beam extends ClientServicesMixin(BeamBase) {
 
     const cachedClientServices = this.clientServices;
     const cachedRefreshableRegistry = this.refreshableRegistry;
-    const beam = await Beam.init(this.beamConfig);
+    // The same token storage: the cached services' requester reads it, so a new one would leave them on
+    // the previous token from the second refresh on.
+    const beam = await Beam.init({
+      ...this.beamConfig,
+      tokenStorage: this.tokenStorage,
+    });
     beam.clientServices = cachedClientServices;
     beam.refreshableRegistry = cachedRefreshableRegistry;
     Object.assign(this, beam);

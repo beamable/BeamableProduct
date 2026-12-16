@@ -20,6 +20,7 @@ import type { AuthV2DeviceIdAuthRequest } from '@/__generated__/schemas/AuthV2De
 import type { AuthV2EmptyMessage } from '@/__generated__/schemas/AuthV2EmptyMessage';
 import type { AuthV2ExternalAuthRequest } from '@/__generated__/schemas/AuthV2ExternalAuthRequest';
 import type { AuthV2ExternalAuthResponse } from '@/__generated__/schemas/AuthV2ExternalAuthResponse';
+import type { AuthV2ExternalLinkResponse } from '@/__generated__/schemas/AuthV2ExternalLinkResponse';
 import type { AuthV2GuestAuthRequest } from '@/__generated__/schemas/AuthV2GuestAuthRequest';
 import type { AuthV2JsonWebKeySet } from '@/__generated__/schemas/AuthV2JsonWebKeySet';
 import type { AuthV2LegacyAccessToken } from '@/__generated__/schemas/AuthV2LegacyAccessToken';
@@ -198,6 +199,30 @@ export async function authPostTokensExternal(requester: HttpRequester, payload: 
   
   // Make the API request
   return makeApiRequest<AuthV2ExternalAuthResponse, AuthV2ExternalAuthRequest>({
+    r: requester,
+    e: endpoint,
+    m: POST,
+    p: payload,
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
+ * @param payload - The `AuthV2ExternalAuthRequest` instance to use for the API request
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function authPostTokensExternalLink(requester: HttpRequester, payload: AuthV2ExternalAuthRequest, gamertag?: string): Promise<HttpResponse<AuthV2ExternalLinkResponse>> {
+  let endpoint = "/api/auth/tokens/external/link";
+  
+  // Make the API request
+  return makeApiRequest<AuthV2ExternalLinkResponse, AuthV2ExternalAuthRequest>({
     r: requester,
     e: endpoint,
     m: POST,

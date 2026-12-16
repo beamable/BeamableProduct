@@ -5,7 +5,10 @@ import type {
 } from '@/__generated__/schemas';
 import { getUserDeviceAndPlatform } from '@/utils/getUserDeviceAndPlatform';
 import { ApiService, type ApiServiceProps } from '@/services/types/ApiService';
-import { authPostTokenBasic } from '@/__generated__/apis';
+import {
+  authPostTokenBasic,
+  authPostTokensExternalLink,
+} from '@/__generated__/apis';
 import { AccountService } from '@/services/AccountService';
 import { CredentialStatus, ThirdPartyAuthProvider } from '@/services/enums';
 import { BeamError } from '@/constants/Errors';
@@ -268,10 +271,21 @@ export class AuthService extends ApiService {
           'Unknown credential status: invalid token or unconfigured third-party provider',
         );
 
-      // Third-party token already assigned (switch user)
+      // Third-party token already assigned: the link merges a bare guest into that account, keeping its
+      // player, or switches to it and tells the backend, which a plain third-party login never does.
       case CredentialStatus.Assigned: {
-        const tokenResponse = await this.loginWithThirdParty(params);
-        await this.refreshBeam(tokenResponse);
+        const { deviceType, platform } = getUserDeviceAndPlatform();
+        const { body } = await authPostTokensExternalLink(this.requester, {
+          provider,
+          token: params.token,
+          context: { device: deviceType, platform },
+        });
+        await this.refreshBeam({
+          access_token: body.accessToken,
+          refresh_token: body.refreshToken,
+          expires_in: String(body.expiresInMs ?? 0),
+          token_type: 'token',
+        });
         return;
       }
 
