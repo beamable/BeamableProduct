@@ -681,6 +681,12 @@ namespace Beamable.Serialization.SmallerJSON
 				isWhole = true;
 				whole = asLong;
 			}
+			else if (slow is ulong large)
+			{
+				// too large for a long: ToObject gives the number itself.
+				isWhole = false;
+				real = large;
+			}
 			else
 			{
 				isWhole = false;
@@ -691,9 +697,52 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// The number at <paramref name="node"/> as the parsers give it: a <see cref="long"/>, a
+		/// <see cref="ulong"/> when it is whole and too large for a long, or a <see cref="double"/>.
+		/// </summary>
+		private object NumberOf(int node)
+		{
+			int at = node * Slots;
+			int start = _slots[at + 1];
+			int end = _slots[at + 2];
+			bool negative = _json[start] == '-';
+			if (negative)
+			{
+				++start;
+			}
+
+			if (JsonNumber.TryRead(_json, start, end, negative, out object simple))
+			{
+				return simple;
+			}
+
+			return JsonNumber.ReadSlow(_json, start, end, negative, (_slots[at] & Fraction) != 0);
+		}
+
+		/// <summary>
+		/// The number at <paramref name="node"/> as a <see cref="decimal"/>, read from its text:
+		/// every digit counts, where a <see cref="double"/> keeps 15 to 17 of them. False when
+		/// the node is not a number, or the number does not fit a decimal.
+		/// </summary>
+		public bool TryGetDecimal(int node, out decimal value)
+		{
+			int at = node * Slots;
+			if ((_slots[at] & KindMask) != (int)JsonTapeKind.Number)
+			{
+				value = 0;
+				return false;
+			}
+
+			int start = _slots[at + 1];
+			string text = _json.Substring(start, _slots[at + 2] - start);
+			return decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+		}
+
+		/// <summary>
 		/// The value at <paramref name="node"/> as <see cref="Json.Deserialize(string)"/> gives it:
 		/// an <see cref="ArrayDict"/>, a list, a string, a <see cref="long"/>, a
-		/// <see cref="double"/>, a <see cref="bool"/> or null.
+		/// <see cref="ulong"/> (a whole number too large for a long), a <see cref="double"/>,
+		/// a <see cref="bool"/> or null.
 		/// </summary>
 		public object ToObject(int node)
 		{
@@ -728,8 +777,7 @@ namespace Beamable.Serialization.SmallerJSON
 				case JsonTapeKind.String:
 					return GetString(node, scratch);
 				case JsonTapeKind.Number:
-					TryGetNumber(node, out bool isWhole, out long whole, out double real);
-					return isWhole ? JsonNumber.Box(whole) : (object)real;
+					return NumberOf(node);
 				case JsonTapeKind.Array:
 					int count = CountOf(node);
 					var list = new System.Collections.Generic.List<object>(count);

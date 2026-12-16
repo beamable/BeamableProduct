@@ -484,6 +484,14 @@ public class TapeReadTests
 				Assert.That(isWholeToo, Is.False, json);
 				Assert.That(BitConverter.DoubleToInt64Bits(asDouble), Is.EqualTo(BitConverter.DoubleToInt64Bits(real)), json);
 				break;
+			case ulong large:
+				// a whole number too large for a long: the tape gives it as it is, and its
+				// nearest double where a double is asked for.
+				Assert.That(tape.ToObject(node), Is.TypeOf<ulong>().And.EqualTo(large), json);
+				Assert.That(tape.TryGetNumber(node, out bool isWholeHere, out _, out double nearest), Is.True, json);
+				Assert.That(isWholeHere, Is.False, json);
+				Assert.That(nearest, Is.EqualTo((double)large), json);
+				break;
 			case ArrayDict dictionary:
 				Assert.That(tape.KindOf(node), Is.EqualTo(JsonTapeKind.Object), json);
 				Assert.That(tape.CountOf(node), Is.EqualTo(dictionary.Count), json);

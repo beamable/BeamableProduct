@@ -604,9 +604,11 @@ namespace Beamable.Serialization
 						return false;
 					}
 
-					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					// a number that is not a long may be a whole number too large for one, which
+					// the tape gives as it is and a double does not hold.
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real) && isWhole)
 					{
-						target = isWhole ? Convert.ToUInt64(whole) : Convert.ToUInt64(real);
+						target = Convert.ToUInt64(whole);
 					}
 					else
 					{
@@ -635,9 +637,9 @@ namespace Beamable.Serialization
 						return false;
 					}
 
-					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real))
+					if (_tape.TryGetNumber(node, out bool isWhole, out long whole, out double real) && isWhole)
 					{
-						target = isWhole ? Convert.ToUInt64(whole) : Convert.ToUInt64(real);
+						target = Convert.ToUInt64(whole);
 						return true;
 					}
 

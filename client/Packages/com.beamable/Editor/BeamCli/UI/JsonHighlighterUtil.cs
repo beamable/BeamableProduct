@@ -118,7 +118,7 @@ namespace Beamable.Editor.BeamCli.UI
 
 			public void Value(object value)
 			{
-				if (value is int || value is float || value is long || value is double || value is bool)
+				if (value is int || value is float || value is long || value is ulong || value is double || value is bool)
 				{
 					sb.Append(BOOL_OPEN);
 					sb.Append(value.ToString().ToLowerInvariant());

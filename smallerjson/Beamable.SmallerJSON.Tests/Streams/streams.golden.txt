@@ -133,7 +133,7 @@ Dictionary<String,Object>{"v":UInt64(18446744073709551615)}  returned=True
 ### ulong max / ToSmallerJson
 {"v":18446744073709551615}
 ### ulong max / load
-THROWS OverflowException
+UInt64(18446744073709551615)  returned=True
 ### ulong? null / ToJson
 {"v":null}  returned=True
 ### ulong? null / Serialize

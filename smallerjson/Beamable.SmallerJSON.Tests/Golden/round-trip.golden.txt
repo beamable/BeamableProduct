@@ -29,9 +29,9 @@ null
 ### number long min
 -9223372036854775808
 ### number above long max
-9.223372036854776E+18
+9223372036854775808
 ### number ulong max
-1.8446744073709552E+19
+18446744073709551615
 ### number 30 digits
 1.2345678901234568E+29
 ### number decimal

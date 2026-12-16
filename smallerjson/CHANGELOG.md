@@ -52,6 +52,13 @@ This package is released together with the Beamable CLI and the other Beamable N
 
 ### Changed
 
+- A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read as a `ulong`: by `Json.Deserialize`, in the
+  tree of a `JsonSerializable` stream, and by `JsonTape.ToObject`. Before, it was read as a `double`, which holds 15
+  to 17 of its digits, so `9223372036854775809` came back as `9223372036854775808`. Every typed read is exact with
+  it, and writing the tree again gives the same digits. Code that takes a number of the tree with a cast, such as
+  `(double)tree["id"]`, throws `InvalidCastException` for such a number; `Convert.ToDouble` and `Convert.ToUInt64`
+  take every number. A number with a fraction or an exponent, one above `ulong.MaxValue` and one below
+  `long.MinValue` are a `double`, as before.
 - `Json.Serialize` and `Json.Deserialize<T>` no longer use reflection to list the fields of an object each time they
   see it. The list is built on the first use of a type and reused. The JSON that is written and the objects that are
   read are the same as before.
@@ -89,6 +96,13 @@ These change output, but only where the output was wrong before.
 - A document that starts with a byte order mark is read. Before, it gave `null`.
 - `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char`, which `Json.Serialize`
   writes. Before, it threw `InvalidOperationException`. A number for an enum is no longer cut to an `int` first.
+- A `ulong` is read back as the number that was written, up to `ulong.MaxValue`: by `Json.Deserialize<T>`,
+  `Json.Populate`, `Json.ConvertToType` and `JsonSerializable.FromJson`. Before, the stream readers gave a different
+  number above `long.MaxValue` and threw `OverflowException` for `ulong.MaxValue`.
+- `Json.Deserialize<T>` reads a `decimal` from the text of the number, with every digit. Before, it went through a
+  `double`, which keeps 15 to 17. `Json.Serialize` writes a `decimal` that a `double` does not hold exactly digit by
+  digit; every other `decimal` is written as before. A `decimal` that is read from a tree which was parsed first
+  (`Json.ConvertToType`, `Json.Populate`) still goes through the `double` of the tree.
 - `Json.Deserialize<T>` fills a class that is derived from `List<T>` or from `Dictionary<string, T>`, and reads a
   dictionary whose keys are numbers or enums from the names of the members. Before, such a dictionary was left empty
   and such a list threw `ArgumentException`.
@@ -135,5 +149,3 @@ In the stream serializers:
 - Reading a list of lists, or a dictionary of lists, gives an empty result and logs an error.
 - `NaN` and the infinities are written as `NaN` and `Infinity` by `ToJson`, for `float` and `double`. The document
   does not parse.
-- A `ulong` above `long.MaxValue` is read through a `double`, so it can come back as a different number, and
-  reading `ulong.MaxValue` throws `OverflowException`.

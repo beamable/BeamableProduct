@@ -369,4 +369,220 @@ public class TypedMappingTests
 			}
 		}
 	}
+
+	public enum Huge : ulong
+	{
+		None = 0,
+		AboveLong = 9223372036854775809,
+		Top = ulong.MaxValue
+	}
+
+	[Serializable]
+	public class BigNumbers
+	{
+		public ulong id;
+		public ulong? maybe;
+		public List<ulong> list;
+		public Dictionary<string, ulong> map;
+		public Huge huge;
+		public object anything;
+		public double asDouble;
+		public string asText;
+		public decimal asDecimal;
+	}
+
+	public sealed class BigNumbersStream : Beamable.Serialization.JsonSerializable.ISerializable
+	{
+		public ulong id;
+		public ulong? maybe;
+		public object anything;
+
+		public void Serialize(Beamable.Serialization.JsonSerializable.IStreamSerializer s)
+		{
+			s.Serialize("id", ref id);
+			s.Serialize("maybe", ref maybe);
+			if (s.isLoading)
+			{
+				anything = s.GetValue("anything");
+			}
+		}
+	}
+
+	[TestCase(9223372036854775807UL)]
+	[TestCase(9223372036854775808UL)]
+	[TestCase(9223372036854775809UL)]
+	[TestCase(12345678901234567890UL)]
+	[TestCase(18446744073709551615UL)]
+	public void A_whole_number_above_the_largest_long_is_read_exactly(ulong value)
+	{
+		string text = Json.Serialize(value, new StringBuilder());
+		Assert.That(text, Is.EqualTo(value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+		// read into the type, from the text and from the tree.
+		Assert.That(Json.Deserialize<ulong>(text), Is.EqualTo(value));
+		Assert.That(Json.Deserialize<ulong?>(text), Is.EqualTo(value));
+		Assert.That(Json.ConvertToType<ulong>(Json.Deserialize(text)), Is.EqualTo(value));
+
+		// the tree holds the number itself, from text and from bytes, and writes its digits back.
+		object untyped = Json.Deserialize(text);
+		Assert.That(untyped, Is.TypeOf(value > long.MaxValue ? typeof(ulong) : typeof(long)));
+		Assert.That(Convert.ToUInt64(untyped), Is.EqualTo(value));
+		object fromBytes = Json.Deserialize(Encoding.UTF8.GetBytes(text));
+		Assert.That(fromBytes, Is.TypeOf(untyped.GetType()).And.EqualTo(untyped));
+		Assert.That(Json.Serialize(untyped, new StringBuilder()), Is.EqualTo(text));
+		using (var tape = JsonTape.Parse(text))
+		{
+			Assert.That(tape.ToObject(JsonTape.Root), Is.TypeOf(untyped.GetType()).And.EqualTo(untyped));
+			Assert.That(tape.TryGetNumber(JsonTape.Root, out bool isWhole, out long whole, out double real), Is.True);
+			Assert.That(isWhole, Is.EqualTo(value <= long.MaxValue));
+			Assert.That(isWhole ? (double)whole : real, Is.EqualTo((double)value));
+		}
+
+		// as a field, in a list, in a dictionary, and into the fields that take any number.
+		string json = "{\"id\":" + text + ",\"maybe\":" + text + ",\"list\":[" + text + "],\"map\":{\"a\":" + text + "},\"anything\":" + text
+		              + ",\"asDouble\":" + text + ",\"asText\":" + text + ",\"asDecimal\":" + text + "}";
+		var populated = new BigNumbers();
+		Json.Populate(json, populated);
+		var populatedFromTree = new BigNumbers();
+		Json.Populate((IDictionary<string, object>)Json.Deserialize(json), populatedFromTree);
+		foreach (var read in new[] { Json.Deserialize<BigNumbers>(json), Json.ConvertToType<BigNumbers>(Json.Deserialize(json)), populated, populatedFromTree })
+		{
+			Assert.That(read.id, Is.EqualTo(value));
+			Assert.That(read.maybe, Is.EqualTo(value));
+			Assert.That(read.list, Is.EqualTo(new[] { value }));
+			Assert.That(read.map["a"], Is.EqualTo(value));
+			Assert.That(Convert.ToUInt64(read.anything), Is.EqualTo(value));
+			Assert.That(read.asDouble, Is.EqualTo((double)value));
+			Assert.That(read.asText, Is.EqualTo(text));
+			Assert.That(read.asDecimal, Is.EqualTo((decimal)value));
+		}
+
+		// and through a stream, from the tape and from the tree.
+		foreach (var read in new[]
+		         {
+			         Beamable.Serialization.JsonSerializable.FromJson<BigNumbersStream>(json),
+			         Beamable.Serialization.JsonSerializable.FromJsonViaTree<BigNumbersStream>(json)
+		         })
+		{
+			Assert.That(read.id, Is.EqualTo(value));
+			Assert.That(read.maybe, Is.EqualTo(value));
+			Assert.That(Convert.ToUInt64(read.anything), Is.EqualTo(value));
+			Assert.That(Beamable.Serialization.JsonSerializable.ToJson(read), Does.Contain("\"id\":" + text));
+		}
+	}
+
+	[Test]
+	public void An_enum_of_ulongs_keeps_a_value_above_the_largest_long()
+	{
+		Assert.That(Json.Deserialize<Huge>("9223372036854775809"), Is.EqualTo(Huge.AboveLong));
+		Assert.That(Json.ConvertToType<Huge>(Json.Deserialize("9223372036854775809")), Is.EqualTo(Huge.AboveLong));
+		Assert.That(Json.Deserialize<Huge>("18446744073709551615"), Is.EqualTo(Huge.Top));
+		Assert.That(Json.ConvertToType<Huge>(Json.Deserialize("18446744073709551615")), Is.EqualTo(Huge.Top));
+		Assert.That(Json.Deserialize<BigNumbers>("{\"huge\":18446744073709551615}").huge, Is.EqualTo(Huge.Top));
+		Assert.That(Json.ConvertToType<BigNumbers>(Json.Deserialize("{\"huge\":18446744073709551615}")).huge, Is.EqualTo(Huge.Top));
+	}
+
+	[Test]
+	public void A_number_that_no_whole_number_type_holds_is_still_a_double()
+	{
+		// one above the largest ulong, one below the smallest long, and digits with an exponent.
+		Assert.That(Json.Deserialize("18446744073709551616"), Is.TypeOf<double>().And.EqualTo(18446744073709551616d));
+		Assert.That(Json.Deserialize("-9223372036854775809"), Is.TypeOf<double>().And.EqualTo(-9223372036854775809d));
+		Assert.That(Json.Deserialize("1e19"), Is.TypeOf<double>().And.EqualTo(1e19));
+		Assert.That(Json.Deserialize("9223372036854775809.0"), Is.TypeOf<double>());
+
+		// and it is refused by a type it does not fit, as before, not changed to fit.
+		Assert.Throws<OverflowException>(() => Json.Deserialize<ulong>("18446744073709551616"));
+		Assert.Throws<OverflowException>(() => Json.ConvertToType<ulong>(Json.Deserialize("18446744073709551616")));
+		Assert.Throws<OverflowException>(() => Json.Deserialize<long>("9223372036854775809"));
+		Assert.Throws<OverflowException>(() => Json.ConvertToType<long>(Json.Deserialize("9223372036854775809")));
+		Assert.Throws<OverflowException>(() => Json.Deserialize<ulong>("-1"));
+	}
+
+	[TestCase("79228162514264337593543950335")]
+	[TestCase("-79228162514264337593543950335")]
+	[TestCase("0.1234567890123456789012345678")]
+	[TestCase("1234567890123456789.123456789")]
+	[TestCase("12345678901234567890")]
+	public void A_decimal_is_read_from_its_text_with_every_digit(string text)
+	{
+		decimal expected = decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+		Assert.That(Json.Deserialize<decimal>(text), Is.EqualTo(expected));
+		Assert.That(Json.Deserialize<decimal?>(text), Is.EqualTo(expected));
+		Assert.That(Json.Deserialize<BigNumbers>("{\"asDecimal\":" + text + "}").asDecimal, Is.EqualTo(expected));
+		Assert.That(Json.Deserialize<List<decimal>>("[" + text + "]")[0], Is.EqualTo(expected));
+
+		// and written with every digit, so what is written is read back.
+		Assert.That(Json.Serialize(expected, new StringBuilder()), Is.EqualTo(text));
+		Assert.That(Json.Deserialize<decimal>(Json.Serialize(expected, new StringBuilder())), Is.EqualTo(expected));
+	}
+
+	[TestCase("0")]
+	[TestCase("1")]
+	[TestCase("-1")]
+	[TestCase("1.0")]
+	[TestCase("1.50")]
+	[TestCase("0.1")]
+	[TestCase("-0.001")]
+	[TestCase("123456.789")]
+	[TestCase("1e2")]
+	[TestCase("1.5E-3")]
+	[TestCase("100")]
+	[TestCase("123456789012345")]
+	public void A_short_decimal_is_what_it_was_when_it_was_read_through_a_double(string text)
+	{
+		// the value and how it is written: the zeros at the end of the text are not kept.
+		decimal before = Convert.ToDecimal(double.Parse(text, System.Globalization.CultureInfo.InvariantCulture));
+		decimal read = Json.Deserialize<decimal>(text);
+
+		Assert.That(read, Is.EqualTo(before));
+		Assert.That(read.ToString(System.Globalization.CultureInfo.InvariantCulture), Is.EqualTo(before.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+		Assert.That(Json.ConvertToType<decimal>(Json.Deserialize(text)), Is.EqualTo(before));
+
+		// a decimal that a double holds is written as it always was.
+		Assert.That(Json.Serialize(read, new StringBuilder()),
+			Is.EqualTo(Convert.ToDouble(read).ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+	}
+
+	[Test]
+	public void Every_decimal_that_is_written_is_read_back()
+	{
+		var random = new Random(7);
+		var bits = new int[3];
+		for (int i = 0; i < 20000; i++)
+		{
+			// from a few digits to all 28, with every scale.
+			int digits = random.Next(1, 4);
+			for (int part = 0; part < 3; part++)
+			{
+				bits[part] = part < digits ? random.Next(int.MinValue, int.MaxValue) : 0;
+			}
+
+			if (i % 3 == 0)
+			{
+				bits[0] = random.Next(0, 100000);
+				bits[1] = 0;
+				bits[2] = 0;
+			}
+
+			var value = new decimal(bits[0], bits[1], bits[2], random.Next(2) == 0, (byte)random.Next(0, 29));
+			string written = Json.Serialize(value, new StringBuilder());
+
+			Assert.That(Json.Deserialize<decimal>(written), Is.EqualTo(value), written);
+			Assert.That(Json.Deserialize<BigNumbers>("{\"asDecimal\":" + written + "}").asDecimal, Is.EqualTo(value), written);
+		}
+
+		Assert.That(Json.Deserialize<decimal>(Json.Serialize(decimal.MaxValue, new StringBuilder())), Is.EqualTo(decimal.MaxValue));
+		Assert.That(Json.Deserialize<decimal>(Json.Serialize(decimal.MinValue, new StringBuilder())), Is.EqualTo(decimal.MinValue));
+	}
+
+	[Test]
+	public void A_decimal_that_is_too_large_or_not_a_number_is_refused_as_before()
+	{
+		Assert.Throws<OverflowException>(() => Json.Deserialize<decimal>("1e30"));
+		Assert.Throws<OverflowException>(() => Json.ConvertToType<decimal>(Json.Deserialize("1e30")));
+		Assert.That(Json.Deserialize<decimal>("true"), Is.EqualTo(1m));
+		Assert.That(Json.Deserialize<decimal>("1e-30"), Is.EqualTo(0m));
+	}
 }

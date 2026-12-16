@@ -41,6 +41,12 @@ public class NumberPathTests
 			return long.MinValue;
 		}
 
+		// a whole number that is too large for a long and fits a ulong is that number.
+		if (!negative && !floatingPoint && ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var large))
+		{
+			return large;
+		}
+
 		double.TryParse(digits, NumberStyles.Any, CultureInfo.InvariantCulture, out var fraction);
 		return negative ? -fraction : fraction;
 	}
