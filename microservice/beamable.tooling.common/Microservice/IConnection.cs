@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 
 
@@ -45,17 +44,6 @@ namespace Beamable.Server
 		IConnection OnMessage(Action<IConnection, JsonDocument, long> onMessage);
 		IConnection OnMessage(Action<IConnection, JsonDocument, long, Stopwatch> onMessage);
 
-		/// <summary>
-		/// Like <see cref="OnMessage(Action{IConnection, JsonDocument, long, Stopwatch})"/>, but the handler gets the
-		/// UTF-8 text of the message as it was received, not parsed and not checked. A connection that does not
-		/// implement this parses the message and hands over the text of the document, or, when the document was
-		/// parsed with options that allow more than JSON does (comments, trailing commas), the document written
-		/// out again.
-		/// </summary>
-		IConnection OnRawMessage(Action<IConnection, ReadOnlyMemory<byte>, long, Stopwatch> onMessage) =>
-			OnMessage((connection, document, messageNumber, sw) =>
-				onMessage(connection, ConnectionMessageText.StrictUtf8(document), messageNumber, sw));
-
 		WebSocketState State { get; }
 
 		/// <summary>
@@ -65,42 +53,28 @@ namespace Beamable.Server
 		void Abort(string reason) { }
 	}
 
-}
-
-namespace Beamable.Server
-{
-/// <summary>
-/// The text of a parsed message, for a handler that reads the text.
-/// </summary>
-internal static class ConnectionMessageText
-{
 	/// <summary>
-	/// The UTF-8 text of <paramref name="document"/> as JSON that a reader with default options reads. That is
-	/// the text the document was parsed from, unless that text has comments or trailing commas: then the document
-	/// is written out again.
+	/// A connection that can hand over a message as the UTF-8 text it received, for a handler that reads the text
+	/// itself and does not need a <see cref="JsonDocument"/> of the whole message. A connection that does not
+	/// implement this is given a handler of documents, with <see cref="IConnection.OnMessage(Action{IConnection, JsonDocument, long, Stopwatch})"/>.
 	/// </summary>
-	public static byte[] StrictUtf8(JsonDocument document)
+	public interface IRawMessageConnection : IConnection
 	{
-		var raw = JsonMarshal.GetRawUtf8Value(document.RootElement);
-		try
-		{
-			var reader = new Utf8JsonReader(raw);
-			while (reader.Read())
-			{
-			}
-
-			return raw.ToArray();
-		}
-		catch (JsonException)
-		{
-			using var stream = new MemoryStream(raw.Length);
-			using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
-			{
-				document.RootElement.WriteTo(writer);
-			}
-
-			return stream.ToArray();
-		}
+		/// <summary>
+		/// Set how a received message is read and what is done with it.
+		/// </summary>
+		/// <param name="read">
+		/// Called for each message with its UTF-8 text, as it was received and not checked. It is called where
+		/// the connection receives: for one message at a time, in the order they arrived, and before the next
+		/// message is received. An exception from it ends the connection, the way a message that is not JSON
+		/// always has, and no later message is read or handled. So it should throw only for a message that the
+		/// connection cannot go on after, and return quickly: nothing else is received while it runs.
+		/// The memory belongs to the handler from then on; the connection does not change or reuse it.
+		/// </param>
+		/// <param name="handle">
+		/// Called with what <paramref name="read"/> returned, on a task of its own, so a message that takes long
+		/// does not hold up the next one.
+		/// </param>
+		IConnection OnRawMessage<TRead>(Func<ReadOnlyMemory<byte>, TRead> read, Action<IConnection, TRead, long, Stopwatch> handle);
 	}
-}
 }

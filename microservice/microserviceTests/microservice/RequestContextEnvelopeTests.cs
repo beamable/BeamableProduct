@@ -179,68 +179,32 @@ public class RequestContextEnvelopeTests
     }
 
     /// <summary>
-    /// A connection that only knows documents, as one written before OnRawMessage existed.
+    /// The reviewer's case on beamable/BeamableProduct#5030: a connection parses with a depth limit of its own, and
+    /// the body is nested deeper than a reader with default options goes. The document is read as it is. How a
+    /// service reads such a connection is in WebsocketMessageReadTests.
     /// </summary>
-    private sealed class DocumentConnection : IConnection
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(100)]
+    public void ADocumentThatWasParsedWithADepthLimitOfItsOwnIsReadAsItIs(int depth)
     {
-        private Action<IConnection, JsonDocument, long, System.Diagnostics.Stopwatch> _onMessage;
+        string nested = new string('[', depth) + "1" + new string(']', depth);
+        string message = "{\"id\":7,\"from\":12,\"headers\":{\"a\":\"b\"},\"body\":{\"deep\":" + nested + "}}";
 
-        public void Receive(JsonDocument document) => _onMessage(this, document, 1, null);
+        using var document = JsonDocument.Parse(message, new JsonDocumentOptions { MaxDepth = 128 });
+        Assert.That(document.TryBuildRequestContext(Args, out var context), Is.True);
 
-        public IConnection OnMessage(Action<IConnection, JsonDocument, long, System.Diagnostics.Stopwatch> onMessage)
+        Assert.That(context.Id, Is.EqualTo(7));
+        Assert.That(context.UserId, Is.EqualTo(12));
+        Assert.That(context.Headers["a"], Is.EqualTo("b"));
+        var deep = context.BodyElement.GetProperty("deep");
+        for (int level = 0; level < depth; level++)
         {
-            _onMessage = onMessage;
-            return this;
+            Assert.That(deep.ValueKind, Is.EqualTo(JsonValueKind.Array));
+            deep = deep[0];
         }
 
-        public IConnection OnMessage(Action<IConnection, JsonDocument, long> onMessage) =>
-            OnMessage((connection, document, number, _) => onMessage(connection, document, number));
-
-        public IConnection Connect() => this;
-        public System.Threading.Tasks.Task Close() => System.Threading.Tasks.Task.CompletedTask;
-        public System.Threading.Tasks.Task SendMessage(string message, System.Diagnostics.Stopwatch sw = null) => System.Threading.Tasks.Task.CompletedTask;
-        public System.Threading.Tasks.Task SendBinaryMessage(byte[] data, System.Diagnostics.Stopwatch sw = null) => System.Threading.Tasks.Task.CompletedTask;
-        public IConnection OnConnect(Action<IConnection> onConnect) => this;
-        public IConnection OnDisconnect(Action<IConnection, bool> onDisconnect) => this;
-        public System.Net.WebSockets.WebSocketState State => System.Net.WebSockets.WebSocketState.Open;
-    }
-
-    [Test]
-    public void AConnectionThatOnlyKnowsDocumentsHandsOverTheTextItReceived()
-    {
-        const string message = "{\"id\":7,\"body\":{\"text\":\"a \\u00e9 \\/ \\\"q\\\"\",\"n\":1.50}}";
-        IConnection connection = new DocumentConnection();
-        byte[] received = null;
-        connection.OnRawMessage((_, text, _, _) => received = text.ToArray());
-
-        using (var document = JsonDocument.Parse(message))
-        {
-            ((DocumentConnection)connection).Receive(document);
-        }
-
-        // the text itself: the body reads exactly as it was sent.
-        Assert.That(Encoding.UTF8.GetString(received), Is.EqualTo(message));
-    }
-
-    [Test]
-    public void AConnectionThatParsesWithOptionsOfItsOwnStillGivesAMessageThatCanBeRead()
-    {
-        const string message = "{ // a comment\n \"id\": 7, \"from\": 12, \"body\": {\"n\": [1, 2,], \"name\": \"\u017c\u00f3\u0142w\"}, }";
-        var options = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-        IConnection connection = new DocumentConnection();
-        MicroserviceRequestContext fromText = null;
-        connection.OnRawMessage((_, text, _, _) => RequestContextExtensions.TryBuildRequestContext(text, Args, out fromText));
-
-        using var document = JsonDocument.Parse(message, options);
-        ((DocumentConnection)connection).Receive(document);
-        document.TryBuildRequestContext(Args, out var fromDocument);
-
-        Assert.That(fromText, Is.Not.Null);
-        Assert.That(fromText.Id, Is.EqualTo(7));
-        Assert.That(fromText.UserId, Is.EqualTo(12));
-        Assert.That(fromText.BodyElement.GetProperty("n").GetArrayLength(), Is.EqualTo(2));
-        Assert.That(fromText.BodyElement.GetProperty("name").GetString(), Is.EqualTo("\u017c\u00f3\u0142w"));
-        Assert.That(fromText.BodyElement.GetProperty("name").GetString(), Is.EqualTo(fromDocument.BodyElement.GetProperty("name").GetString()));
+        Assert.That(deep.GetInt32(), Is.EqualTo(1));
     }
 
     [Test]

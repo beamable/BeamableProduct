@@ -47,7 +47,7 @@ namespace Beamable.Server
 		public CancellationToken skipIfCancelled;
 	}
 
-	public class EasyWebSocket : IConnection
+	public class EasyWebSocket : IRawMessageConnection
 
 	{
 		/// <summary>How long a graceful close, or draining the send queue on shutdown, may take before the socket is aborted.</summary>
@@ -74,7 +74,9 @@ namespace Beamable.Server
 		private Action<EasyWebSocket> _onConnected;
 
 		private Action<EasyWebSocket, JsonDocument, long, Stopwatch> _onMessage;
-		private Action<EasyWebSocket, ReadOnlyMemory<byte>, long, Stopwatch> _onRawMessage;
+
+		// Reads a message on the receive loop, and gives what to run for that message on a task of its own.
+		private Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> _readRawMessage;
 
 		private Action<EasyWebSocket, bool> _onDisconnected;
 
@@ -400,12 +402,28 @@ namespace Beamable.Server
 		}
 
 		/// <summary>
-		/// Set the Action to call with the UTF-8 text of each received message. The text is not parsed here, so a
-		/// message that is not valid JSON reaches the Action.
+		/// Set how the UTF-8 text of each received message is read, and what is done with what was read.
+		/// <paramref name="read"/> runs on the receive loop, where <see cref="JsonDocument.Parse(ReadOnlyMemory{byte}, JsonDocumentOptions)"/>
+		/// runs for a handler of documents: one message at a time, in the order they arrived. When it throws, the
+		/// connection ends before the next message is received. <paramref name="handle"/> runs on a task of its own.
 		/// </summary>
-		public IConnection OnRawMessage(Action<IConnection, ReadOnlyMemory<byte>, long, Stopwatch> onMessage)
+		public IConnection OnRawMessage<TRead>(Func<ReadOnlyMemory<byte>, TRead> read, Action<IConnection, TRead, long, Stopwatch> handle)
 		{
-			_onRawMessage = onMessage;
+			if (read == null)
+			{
+				throw new ArgumentNullException(nameof(read));
+			}
+
+			if (handle == null)
+			{
+				throw new ArgumentNullException(nameof(handle));
+			}
+
+			_readRawMessage = message =>
+			{
+				var result = read(message);
+				return (connection, number, stopwatch) => handle(connection, result, number, stopwatch);
+			};
 			return this;
 		}
 
@@ -626,18 +644,30 @@ namespace Beamable.Server
 						message = Encoding.UTF8.GetBytes(decompressed);
 					}
 
-					// A handler that takes a document gets one, parsed here as before; a message that is not valid
-					// JSON then ends the connection, as before. A handler that takes the text checks it itself.
+					// The message is read here, before the next one is received. A handler of documents gets it
+					// parsed; a handler of raw messages reads it with a reader of its own. When either throws, as
+					// they do for text that is not JSON, the catch below ends the connection, and no message
+					// that came after this one is handed to anyone.
 					JsonDocument document = null;
-					if (byteCount > 0 && _onMessage != null)
+					Action<IConnection, long, Stopwatch> handleRaw = null;
+					if (byteCount > 0)
 					{
-						document = JsonDocument.Parse(message);
+						var readRaw = _readRawMessage;
+						if (readRaw != null)
+						{
+							handleRaw = readRaw(message);
+						}
+
+						if (_onMessage != null)
+						{
+							document = JsonDocument.Parse(message);
+						}
 					}
 					cpu.EndSample();
 
-					if (byteCount > 0)
+					if (handleRaw != null || document != null)
 					{
-						EmitMessage(message, document, sw);
+						EmitMessage(handleRaw, document, sw);
 					}
 				}
 			}
@@ -657,15 +687,14 @@ namespace Beamable.Server
 		}
 
 
-		private void EmitMessage(byte[] message, JsonDocument doc, Stopwatch stopwatch)
+		private void EmitMessage(Action<IConnection, long, Stopwatch> handleRaw, JsonDocument doc, Stopwatch stopwatch)
 		{
-			var onRawMessage = _onRawMessage;
 			var onMessage = doc != null ? _onMessage : null;
-			if (onRawMessage == null && onMessage == null) return;
+			if (handleRaw == null && onMessage == null) return;
 			var next = Interlocked.Increment(ref messageNumber);
 			Task.Factory.StartNew(() =>
 			{
-				onRawMessage?.Invoke(this, message, next, stopwatch);
+				handleRaw?.Invoke(this, next, stopwatch);
 				onMessage?.Invoke(this, doc, next, stopwatch);
 			}, TaskCreationOptions.PreferFairness);
 		}

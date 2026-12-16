@@ -662,12 +662,23 @@ namespace Beamable.Microservice.Tests.Socket
 
     }
 
-    public class TestSocket : IConnection
+    /// <summary>
+    /// A connection for tests. It hands over the text of a message, as the connection of a running service does,
+    /// so the service reads a test's message the way it reads a real one.
+    /// </summary>
+    public class TestSocket : IRawMessageConnection
     {
 	    public const int DEFAULT_FIRST_BEAMABLE_REQUEST = -6;
 	    
         private event Action<TestSocket> _onConnectionCallbacks;
         private Action<IConnection, JsonDocument, long, Stopwatch> _onMessageCallbacks = (s, m, id, sw) => { };
+        private Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> _readRawMessage;
+
+        /// <summary>
+        /// The exception from reading a message, which ended this connection, as it ends a real one. Null when
+        /// every message could be read.
+        /// </summary>
+        public Exception ReceiveFailure;
 
         public Action MockConnect;
         public Action<Action<TestSocket>> MockOnConnect;
@@ -964,8 +975,38 @@ namespace Beamable.Microservice.Tests.Socket
         public void SendToClient(string msg)
         {
             var next = Interlocked.Increment(ref id);
+            var readRaw = _readRawMessage;
+            if (readRaw != null)
+            {
+                // as the real connection does: the message is read where it arrives, and one that cannot be
+                // read ends the connection.
+                Action<IConnection, long, Stopwatch> handle;
+                try
+                {
+                    handle = readRaw(System.Text.Encoding.UTF8.GetBytes(msg));
+                }
+                catch (Exception ex)
+                {
+                    ReceiveFailure = ex;
+                    Fault();
+                    return;
+                }
+
+                handle(this, next, null);
+                return;
+            }
+
             var doc = JsonDocument.Parse(msg);
             _onMessageCallbacks(this, doc, next, null);
+        }
+
+        /// <summary>
+        /// Hands a document to the handlers of documents, as a connection that parses its messages itself does.
+        /// </summary>
+        public void SendToClient(JsonDocument document)
+        {
+            var next = Interlocked.Increment(ref id);
+            _onMessageCallbacks(this, document, next, null);
         }
 
         public void SendToClient<T>(T obj)
@@ -1045,6 +1086,20 @@ namespace Beamable.Microservice.Tests.Socket
 
         public IConnection OnMessage(Action<IConnection, JsonDocument, long> onMessage) =>
 	        OnMessage((c, msg, id, _) => onMessage(c, msg, id));
+
+        public IConnection OnRawMessage<TRead>(Func<ReadOnlyMemory<byte>, TRead> read, Action<IConnection, TRead, long, Stopwatch> handle)
+        {
+	        _readRawMessage = message =>
+	        {
+		        var result = read(message);
+		        return (connection, number, sw) => handle(connection, result, number, sw);
+	        };
+
+	        // MockOnMessage is how a test sees the service set its handler of messages, and holds it up there.
+	        // It still is: it gets a handler that does nothing, as the messages go to the one above.
+	        MockOnMessage?.Invoke((_, _, _, _) => { });
+	        return this;
+        }
 
 
         public bool AllMocksCalled()
