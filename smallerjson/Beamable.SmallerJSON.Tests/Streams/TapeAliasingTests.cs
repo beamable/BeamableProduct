@@ -357,6 +357,42 @@ public class TapeAliasingTests
 	}
 
 	[Test]
+	public void The_tape_says_which_values_a_dictionary_can_have_changed()
+	{
+		using var tape = JsonTape.Parse("{\"a\":{\"b\":{\"c\":1}},\"list\":[{\"d\":2}],\"z\":{\"e\":3}}");
+		int hint = 0;
+		int a = tape.FindMember(JsonTape.Root, "a", ref hint);
+		int list = tape.FindMember(JsonTape.Root, "list", ref hint);
+		int z = tape.FindMember(JsonTape.Root, "z", ref hint);
+		hint = 0;
+		int b = tape.FindMember(a, "b", ref hint);
+		hint = 0;
+		int c = tape.FindMember(b, "c", ref hint);
+
+		// a dictionary that was handed out and not read holds nothing that could be changed.
+		var inner = tape.GetDeferredObject(b);
+		foreach (int node in new[] { JsonTape.Root, a, b, c, list, z })
+		{
+			Assert.That(tape.MayHaveChanged(node), Is.False, "node " + node);
+		}
+
+		// once it has read itself: what is in it, and what is around it.
+		Assert.That(inner.Count, Is.EqualTo(1));
+		Assert.That(tape.MayHaveChanged(b), Is.True);
+		Assert.That(tape.MayHaveChanged(c), Is.True);
+		Assert.That(tape.MayHaveChanged(a), Is.True);
+		Assert.That(tape.MayHaveChanged(JsonTape.Root), Is.True);
+		Assert.That(tape.MayHaveChanged(list), Is.False);
+		Assert.That(tape.MayHaveChanged(z), Is.False);
+
+		// the dictionaries that have read themselves are one stretch of the text, so a value
+		// between two of them counts as well.
+		Assert.That(tape.GetDeferredObject(z).Count, Is.EqualTo(1));
+		Assert.That(tape.MayHaveChanged(z), Is.True);
+		Assert.That(tape.MayHaveChanged(list), Is.True);
+	}
+
+	[Test]
 	public void A_wide_object_read_backwards_still_has_one_dictionary_for_each_member()
 	{
 		var json = new StringBuilder("{");

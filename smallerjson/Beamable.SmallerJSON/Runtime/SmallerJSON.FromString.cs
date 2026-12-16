@@ -371,6 +371,11 @@ namespace Beamable.Serialization.SmallerJSON
 		/// Read the object the parser stands at, for the dictionary that was handed out for it.
 		/// The object itself is read; the objects inside it that have a dictionary are not.
 		/// </summary>
+		/// <summary>
+		/// Where in the text the parser stands.
+		/// </summary>
+		internal int Position => _pos;
+
 		internal IDictionary<string, object> ParseHandedOutObject()
 		{
 			Enter();

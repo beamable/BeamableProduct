@@ -195,6 +195,12 @@ namespace Beamable.Serialization
 					return false;
 				}
 
+				if (_tape.MayHaveChanged(node))
+				{
+					// somebody has a dictionary of this member and can have changed it.
+					return TryGetMember(key, out value);
+				}
+
 				value = _tape.ToObject(node);
 				return true;
 			}
@@ -272,7 +278,7 @@ namespace Beamable.Serialization
 					if (node < 0)
 						return false;
 
-					if (_tape.KindOf(node) == JsonTapeKind.Object && HasOnlyObjectValues(node))
+					if (_tape.KindOf(node) == JsonTapeKind.Object && !_tape.MayHaveChanged(node) && HasOnlyObjectValues(node))
 					{
 						ReadObjectDictionaryFromTape<TDict, T>(node, ref target);
 						return true;
@@ -1323,6 +1329,12 @@ namespace Beamable.Serialization
 
 			private bool CreateSerializableFromNode(Type elemType, int node, ref object target)
 			{
+				if (_tape.MayHaveChanged(node))
+				{
+					// the dictionary of the object says what it holds now.
+					return CreateElemType(elemType, _tape.GetDeferredObject(node), ref target);
+				}
+
 				// A partial object is not made: the tree path says so, and keeps nothing of the copy
 				// it is given here. An object that says it is not partial is read where it is.
 				int hint = 0;
