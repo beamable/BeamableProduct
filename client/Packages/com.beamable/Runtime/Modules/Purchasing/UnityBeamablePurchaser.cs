@@ -241,7 +241,7 @@ namespace Beamable.Purchasing
 				if (error != null) return Promise<Unit>.Failed(error);
 				purchase.PlayerId = playerId;
 				// On Apple devices, a retained order of this SKU is retried instead of charging the player again.
-				return TryResumeRetainedOrder(purchase) ? PromiseBase.SuccessfulUnit : BeginStorePurchase(purchase, listingSymbol);
+				return ResumeRetainedOrder(purchase, listingSymbol) ?? BeginStorePurchase(purchase, listingSymbol);
 			}).Error(err =>
 			{
 				if (!IsInFlight(purchase))
@@ -1604,33 +1604,80 @@ namespace Beamable.Purchasing
 
 		/// <summary>
 		/// On Apple devices, a StartPurchase of a SKU whose order failed fulfillment retries that order instead of
-		/// charging the player again. Returns false when there is no such order. The purchase must already be in
+		/// charging the player again. Returns null when there is no such order. The purchase must already be in
 		/// flight, with its player known.
+		/// <para>
+		/// An order that arrived without its Beamable transaction (the app restarted since the player paid, or the
+		/// store completed the payment after reporting it failed) first begins one for the listing the player chose:
+		/// the backend only completes a transaction it began, and rejects transaction 0 with InvalidTransactionError.
+		/// </para>
 		/// </summary>
-		private bool TryResumeRetainedOrder(ActivePurchase purchase)
+		private Promise<Unit> ResumeRetainedOrder(ActivePurchase purchase, string listingSymbol)
 		{
 			foreach (var fulfillment in RetainedAppleOrders(purchase.Sku))
 			{
 				if (fulfillment.Busy)
 				{
 					Fail(purchase, ClientError(409, "An Apple order of this product is being recovered; wait for it to finish."));
-					return true;
+					return PromiseBase.SuccessfulUnit;
 				}
 				if (!TryAdopt(fulfillment, purchase.PlayerId))
 				{
 					Fail(purchase, ClientError(409,
 						"An Apple order of this product from another account is pending recovery; it is recovered when that account signs in again."));
-					return true;
+					return PromiseBase.SuccessfulUnit;
 				}
 
-				purchase.Txid = fulfillment.Transaction.Txid;
-				purchase.StoreStarted = true;
-				fulfillment.Purchase = purchase;
-				fulfillment.RefreshAttempted = false;
-				ProcessAppleOrder(fulfillment, true);
-				return true;
+				if (fulfillment.Transaction.Txid != 0)
+				{
+					RetryRetainedOrder(purchase, fulfillment);
+					return PromiseBase.SuccessfulUnit;
+				}
+
+				// Busy while the transaction begins, so a redelivery of the order or RestorePurchases leaves it alone.
+				fulfillment.Busy = true;
+				var generation = _generation;
+				Func<bool> stillClaimed = () => fulfillment.Owner == this && fulfillment.Generation == generation;
+				// CheckCanBegin made sure this request is sent with purchase.Auth.
+				var begin = GetPaymentService().BeginPurchase(listingSymbol);
+				begin.Error(_ =>
+				{
+					if (stillClaimed()) fulfillment.Busy = false;
+				});
+				return begin.Map(rsp =>
+				{
+					var claimed = stillClaimed();
+					if (claimed) fulfillment.Busy = false;
+					if (!claimed || !IsInFlight(purchase))
+					{
+						// The purchase was retired, or the order was taken over, while the transaction began. Close the
+						// transaction; the order stays retained for the next recovery.
+						CloseTransaction(rsp.txid, purchase, false, purchase.Sku + ":PurchaseRetired");
+						Fail(purchase, ClientError(409, "The purchase was retired before its Apple order was recovered."));
+						return PromiseBase.Unit;
+					}
+
+					var previous = fulfillment.Transaction;
+					fulfillment.Transaction = new CompletedTransaction(rsp.txid, previous.Receipt, previous.PriceInLocalCurrency, previous.IsoCurrencySymbol);
+					InAppPurchaseLogger.Log($"Began a transaction to recover an Apple order: appleTx={GetStoreTransactionId(fulfillment.Order)}, beamTx={rsp.txid}.");
+					RetryRetainedOrder(purchase, fulfillment);
+					return PromiseBase.Unit;
+				});
 			}
-			return false;
+			return null;
+		}
+
+		/// <summary>
+		/// Fulfill a retained order for the purchase, with the order's Beamable transaction. The player started this,
+		/// so the receipt may be refreshed.
+		/// </summary>
+		private void RetryRetainedOrder(ActivePurchase purchase, OrderFulfillment fulfillment)
+		{
+			purchase.Txid = fulfillment.Transaction.Txid;
+			purchase.StoreStarted = true;
+			fulfillment.Purchase = purchase;
+			fulfillment.RefreshAttempted = false;
+			ProcessAppleOrder(fulfillment, true);
 		}
 
 		/// <summary>
@@ -1647,7 +1694,9 @@ namespace Beamable.Purchasing
 				var retrying = false;
 				foreach (var fulfillment in RetainedAppleOrders(null))
 				{
-					if (!TryAdopt(fulfillment, playerId)) continue;
+					// An order without a Beamable transaction needs a listing to begin one: it is recovered when the
+					// player buys its product again.
+					if (fulfillment.Transaction.Txid == 0 || !TryAdopt(fulfillment, playerId)) continue;
 					retrying = true;
 					fulfillment.RefreshAttempted = false;
 					ProcessAppleOrder(fulfillment, true);
@@ -1672,6 +1721,14 @@ namespace Beamable.Purchasing
 				// Rewards were granted, but confirming the order with the store failed; confirm it again.
 				ConfirmStoreOrder(fulfillment.Order, fulfillment.Transaction);
 				Succeed(fulfillment.Purchase, fulfillment.Transaction);
+				return;
+			}
+			if (fulfillment.Transaction.Txid == 0)
+			{
+				// The order arrived without its Beamable transaction, and the backend rejects transaction 0. The order
+				// is retained: ResumeRetainedOrder begins a transaction for it when the player buys the product again.
+				StopFulfillment(fulfillment.Order, fulfillment.Purchase, ClientError(400,
+					"The Apple order has no Beamable transaction. Retry this product to recover it; the player is not charged again."));
 				return;
 			}
 
@@ -1945,7 +2002,7 @@ namespace Beamable.Purchasing
 		/// <summary>
 		/// IAP 4 retains no orders, so there is no order to resume.
 		/// </summary>
-		private bool TryResumeRetainedOrder(ActivePurchase purchase) => false;
+		private Promise<Unit> ResumeRetainedOrder(ActivePurchase purchase, string listingSymbol) => null;
 
 		/// <summary>
 		/// IAP 4 retains no orders, so there is no order to retry.
