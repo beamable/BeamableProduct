@@ -277,6 +277,67 @@ public class LargeWholeNumberConsumerTests
 		Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
 	}
 
+	// 2^53 + 1 is the first whole number that a double cannot hold: a reader that takes a ulong through a
+	// double gives 2^53 for it.
+	private static readonly long[] NumbersThatFitALong =
+	{
+		0L, 1L, 5L, 9007199254740992L, 9007199254740993L, 4611686018427387905L, long.MaxValue
+	};
+
+	/// <summary>The outcome without the type of a number that is given back as it came: the number is what counts.</summary>
+	private static string WithoutTheTypeItCameAs(string outcome)
+	{
+		return outcome.StartsWith("UInt64 ") ? outcome.Substring(7) : outcome.StartsWith("Int64 ") ? outcome.Substring(6) : outcome;
+	}
+
+	/// <summary>
+	/// The parsers make a ulong only for a number above <see cref="long.MaxValue"/>, but a caller can put
+	/// any ulong into a dictionary or pass it to a reader. One that fits a long is the same number as that
+	/// long, and every reader gives the same for both: what is done for the large ones is not done to it.
+	/// </summary>
+	[Test]
+	public void A_reader_of_a_tree_gives_for_a_ulong_that_fits_a_long_what_it_gives_for_the_long()
+	{
+		var wrong = new List<string>();
+		int compared = 0;
+		foreach (long number in NumbersThatFitALong)
+		{
+			foreach (var reader in Readers())
+			{
+				if (reader.Name.Contains("from text"))
+				{
+					// the text of the number is the same, whatever type it had.
+					continue;
+				}
+
+				string forUlong = WithoutTheTypeItCameAs(Outcome(() => reader.Read((ulong)number)));
+				string forLong = WithoutTheTypeItCameAs(Outcome(() => reader.Read(number)));
+				++compared;
+				if (forUlong != forLong)
+				{
+					wrong.Add(reader.Name + " of " + number.ToString(CultureInfo.InvariantCulture) + ": " + forUlong + " for the ulong, " + forLong + " for the long");
+				}
+			}
+		}
+
+		Assert.That(compared, Is.GreaterThan(300), "the comparison ran");
+		Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
+	}
+
+	[Test]
+	public void A_ulong_that_fits_a_long_is_a_whole_number_to_the_getters_of_a_dictionary()
+	{
+		var held = new ArrayDict { { "num", 9007199254740993UL }, { "most", 9223372036854775807UL }, { "more", 9223372036854775808UL } };
+
+		Assert.That(held.TryGetLong("num", out long value), Is.True);
+		Assert.That(value, Is.EqualTo(9007199254740993L));
+		Assert.That(held.TryGetLong("most", out value), Is.True);
+		Assert.That(value, Is.EqualTo(long.MaxValue));
+		Assert.That(held.TryGetLong("more", out _), Is.False, "one more does not fit");
+		Assert.That(held.TryGetString("num", out string text), Is.True);
+		Assert.That(text, Is.EqualTo("9007199254740993"));
+	}
+
 	[Test]
 	public void The_case_of_the_review()
 	{

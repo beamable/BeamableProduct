@@ -881,6 +881,11 @@ namespace Test
 
 		// a whole number above long.MaxValue is a ulong in the tree, and goes to the number branch.
 		StringAssert.Contains("if (raw is ulong vULong_)     { target.DoubleValue = (double)vULong_; return; }", src);
+
+		// one that fits a long is taken by the integer branch, which comes first: a caller can put any ulong into the dictionary.
+		const string wholeLine = "if (raw is ulong vWhole_ && vWhole_ <= long.MaxValue) { target.IntValue = new OptionalLong((long)vWhole_); return; }";
+		StringAssert.Contains(wholeLine, src);
+		Assert.Less(src.IndexOf(wholeLine, System.StringComparison.Ordinal), src.IndexOf("if (raw is ulong vULong_)", System.StringComparison.Ordinal));
 	}
 
 	[Test]

@@ -1828,12 +1828,15 @@ public static class UnityHelper
 				case PrimitiveBranchKind.Integer:
 					sb.AppendLine($"            if (raw is long vLong_)       {{ target.{field} = new OptionalLong(vLong_); return; }}");
 					sb.AppendLine($"            if (raw is int vInt_)         {{ target.{field} = new OptionalLong(vInt_); return; }}");
+					// the parser makes a ulong only above long.MaxValue, but a caller can put any ulong into the dictionary. One that fits is a whole number like the others.
+					sb.AppendLine($"            if (raw is ulong vWhole_ && vWhole_ <= long.MaxValue) {{ target.{field} = new OptionalLong((long)vWhole_); return; }}");
 					break;
 				case PrimitiveBranchKind.Number:
 					// OptionalDouble has no parameterized ctor — use the implicit conversion operator.
 					sb.AppendLine($"            if (raw is double vDouble_)   {{ target.{field} = vDouble_; return; }}");
 					sb.AppendLine($"            if (raw is float vFloat_)     {{ target.{field} = (double)vFloat_; return; }}");
 					// a whole number above long.MaxValue is a ulong in the tree. It was a double before, and no integer branch holds it.
+					// One that fits a long was taken by the integer branch above, when the model has one.
 					sb.AppendLine($"            if (raw is ulong vULong_)     {{ target.{field} = (double)vULong_; return; }}");
 					break;
 			}

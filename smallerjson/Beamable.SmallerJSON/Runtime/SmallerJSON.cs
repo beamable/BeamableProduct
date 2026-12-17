@@ -1618,7 +1618,8 @@ namespace Beamable.Serialization.SmallerJSON
 					if (node is long l) return Enum.ToObject(targetType, l);
 					// a number above long.MaxValue is a value of an enum of ulongs only. For any other enum it
 					// is refused below, as it was when it was a double: cut to an int, it is another value.
-					if (node is ulong ul && Enum.GetUnderlyingType(targetType) == typeof(ulong)) return Enum.ToObject(targetType, ul);
+					// A ulong that fits a long is not made by the parser, but a caller can give one: it is taken as the long is.
+					if (node is ulong ul && (ul <= long.MaxValue || Enum.GetUnderlyingType(targetType) == typeof(ulong))) return Enum.ToObject(targetType, ul);
 				}
 
 				// Common scalars

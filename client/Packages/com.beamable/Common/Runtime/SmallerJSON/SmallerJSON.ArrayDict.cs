@@ -451,6 +451,15 @@ namespace Beamable.Serialization.SmallerJSON
 					case int small:
 						value = small;
 						return true;
+					case ulong large:
+						// the parser gives a ulong only for a number that does not fit. A caller can add any.
+						if (large <= long.MaxValue)
+						{
+							value = (long)large;
+							return true;
+						}
+
+						break;
 					case double fraction:
 						// 2^63 itself does not fit, and as a double it is the first value that does not.
 						if (fraction >= -9223372036854775808d && fraction < 9223372036854775808d && Math.Floor(fraction) == fraction)

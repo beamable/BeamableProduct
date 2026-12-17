@@ -206,10 +206,13 @@ namespace Beamable.Serialization
 		/// <see cref="long.MaxValue"/> is a value of an enum of ulongs only. For any other enum it is given
 		/// as the double it was before the parsers kept it whole, which <c>Enum.ToObject</c> refuses: given
 		/// the ulong, it would cut the number to another value of the enum and say nothing.
+		///
+		/// A ulong that fits a long is given as it is. The parsers make none, but a caller can put one into
+		/// the dictionary a stream reads from, and it is the value of an enum that the same long is.
 		/// </summary>
 		internal static object NumberForEnum(Type enumType, object number)
 		{
-			if (number is ulong large && Enum.GetUnderlyingType(enumType) != typeof(ulong))
+			if (number is ulong large && large > long.MaxValue && Enum.GetUnderlyingType(enumType) != typeof(ulong))
 			{
 				return (double)large;
 			}
