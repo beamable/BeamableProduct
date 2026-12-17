@@ -487,6 +487,7 @@ namespace Beamable.Microservice.Tests.Socket
         public string path;
         public object body;
         public long? from;
+        public Dictionary<string, string> headers;
     }
 
     public static class ClientRequest

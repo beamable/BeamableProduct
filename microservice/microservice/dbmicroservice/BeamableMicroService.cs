@@ -25,6 +25,7 @@ using System.Threading.Tasks;
 using Beamable.Common.Api.Content;
 using Beamable.Common.Reflection;
 using Beamable.Serialization;
+using Beamable.Server.Api.Leases;
 using Beamable.Server.Api.Logs;
 using Beamable.Server.Common;
 using Beamable.Server.Editor;
@@ -304,6 +305,9 @@ namespace Beamable.Server
       {
          IsShuttingDown = true;
          HealthMonitor?.Stop();
+
+         // tell lease holders before waiting for anything, so they can finish; nothing is released here.
+         Provider.GetService<LeaseShutdown>().Cancel();
 
          // need to wait for all tasks to complete...
          Log.Debug("Shutdown started... {runningTaskCount} tasks running.", _runningTaskTable.Count);
