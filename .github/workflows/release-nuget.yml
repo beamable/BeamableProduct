@@ -5,7 +5,7 @@ on:
     inputs:
       commit:
         type: string
-        description: Commit hash to deploy
+        description: Commit hash or branch to release. Real releases must be dispatched from main; pick the release branch here.
         default: main
       major:
         type: number
@@ -43,172 +43,55 @@ on:
         default: false
 
 run-name: Release Nuget (CLI) ${{ inputs.releaseType }} ${{ inputs.major }}.${{ inputs.minor }}.${{ inputs.patch }}.${{ inputs.rcNumber }} by @${{ github.actor }}
+
+# Building and pushing the NuGet packages happens in the shared nuget-publish.yml workflow.
+# See docs/nuget-trusted-publishing.md.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-nuget
+  cancel-in-progress: true
+
 jobs:
   nuget:
-    timeout-minutes: 60
+    uses: ./.github/workflows/nuget-publish.yml
+    permissions:
+      contents: read
+      id-token: write # used only by the publish job in nuget-publish.yml
+    with:
+      commit: ${{ inputs.commit }}
+      dryRun: ${{ inputs.dryRun }}
+      releaseType: ${{ inputs.releaseType }}
+      major: ${{ inputs.major }}
+      minor: ${{ inputs.minor }}
+      patch: ${{ inputs.patch }}
+      rcNumber: ${{ inputs.rcNumber }}
+      publishCollector: true
+    secrets:
+      AWS_KEY_ID: ${{ secrets.AWS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+  finalize:
+    needs: nuget
+    if: ${{ inputs.dryRun == false }}
+    timeout-minutes: 30
     runs-on: ubuntu-latest
-    concurrency:
-      group: release-nuget
-      cancel-in-progress: true
+    permissions:
+      contents: write # gh release create
     steps:
-      - name: review options
-        run: |
-          echo dryRun=${{ inputs.dryRun }}
-          echo commit=${{ inputs.commit }}
-          echo major=${{ inputs.major }}
-          echo minor=${{ inputs.minor }}
-          echo patch=${{ inputs.patch }}
-          echo rc=${{ inputs.rcNumber }}
-          echo releaseType=${{ inputs.releaseType }}
-          
       - uses: actions/checkout@v5
-        with: 
-          ref: ${{ github.event.inputs.commit }}
-
-      - name: Setup .NET Core SDK
-        uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '20.x'
-          registry-url: >-
-            ${{ fromJson('{
-              "nightly": "https://nexus.beamable.com/nexus/content/repositories/unity-dev",
-              "rc": "https://nexus.beamable.com/nexus/content/repositories/unity-preview",
-              "exp": "https://nexus.beamable.com/nexus/content/repositories/unity-preview",
-              "production": "https://nexus.beamable.com/nexus/content/repositories/unity"
-            }')[github.event.inputs.releaseType] }}
-        
-      - name: Install JQ
-        run: |
-          sudo apt-get update
-          sudo apt-get install jq
-          jq --version
-
-      - name: Install Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.24.1
-          cache-dependency-path: ./otel-collector/beamable-collector/go.sum
-
-      - name: Build Otel Collector
-        working-directory: ./otel-collector
-        run: |
-          OUTPUT_DIRECTORY="$(pwd)/../otel-bin" bash ./build.sh
-
-      - name: Add collector version
-        run: |
-            sh ./build/bin/set-collector-version-property.sh
-
-      # The CLI embeds its local web app (cli/local-web). Built here so a release without it fails instead of
-      # shipping a page that says it wasn't built.
-      - name: Build the CLI's local web app
-        working-directory: cli/local-web
-        env:
-          npm_config_registry: https://registry.npmjs.org/
-        run: |
-          npm install -g pnpm@10.8.0
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      - name: Install CLI
-        working-directory: ./
-        run: |
-          bash ./setup.sh
-          bash ./dev.sh
-        env:
-          PROJECT_DIR_OVERRIDE: ${{ github.workspace }}/NugetBuildDir/
-
-      - name: Check CLI
-        run: |
-          beam version
-          beam version construct 0 0 0 --nightly --logs v
-
-      - name: Get Version Number (Nightly)
-        if: ${{ inputs.releaseType == 'nightly' }} 
-        run: |
-          beam version construct 0 0 0 --nightly > version.txt
-      
-      - name: Get Version Number (RC)
-        if: ${{ inputs.releaseType == 'rc' }} 
-        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --rc ${{ inputs.rcNumber }} > version.txt
-      
-      - name: Get Version Number (Exp)
-        if: ${{ inputs.releaseType == 'exp' }} 
-        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --exp ${{ inputs.rcNumber }} > version.txt
-      
-      - name: Get Version Number (Prod)
-        if: ${{ inputs.releaseType == 'production' }} 
-        run: beam version construct ${{ inputs.major }} ${{ inputs.minor }} ${{ inputs.patch }} --prod > version.txt
-      
-      - name: Store version number as output
-        id: version
-        env: 
-          BUILD_ENV: >-
-            ${{ fromJson('{
-              "nightly": "dev",
-              "rc": "staging",
-              "exp": "staging",
-              "production": "prod"
-            }')[github.event.inputs.releaseType] }}
-        run: |
-          echo "VERSION=$(cat version.txt | jq -r .data.versionString)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_PREFIX=$(cat version.txt | jq -r .data.versionPrefix)" >> "$GITHUB_OUTPUT"
-          echo "VERSION_SUFFIX=$(cat version.txt | jq -r .data.versionSuffix)" >> "$GITHUB_OUTPUT"
-          echo "BUILD_ENV=$BUILD_ENV" >> "$GITHUB_OUTPUT"
-
-      - name: review version
-        run: |
-          echo version=${{ steps.version.outputs.VERSION }}
-          echo version prefix=${{ steps.version.outputs.VERSION_PREFIX }}
-          echo version suffix=${{ steps.version.outputs.VERSION_SUFFIX }}
-          echo build-env=${{steps.version.outputs.BUILD_ENV}}
-
-
-      - name: Compress Collector Files
-        working-directory: otel-bin
-        run: find . -type f ! -name '*.gz' -exec gzip -k -9 {} \;
-
-      # Push the collector builds to s3 so that they can be downloaded by distros later
-      - name: Upload Collector to S3
-        working-directory: otel-bin
-        run: |
-          AWS_ACCESS_KEY_ID=${{secrets.AWS_KEY_ID}} AWS_SECRET_ACCESS_KEY=${{secrets.AWS_SECRET_ACCESS_KEY}} AWS_REGION=us-west-2 aws s3 cp --recursive ./ s3://beamable-otel-collector-ch/version/${{ steps.version.outputs.VERSION }}  --exclude "*" --include "*.gz" --acl public-read
-      
-      # Invalidate the CDN for collector builds
-      - name: Prepare Cloudfront Invalidation 
-        run: |
-          CLOUD_DISTRO=E3S54OWVMS4PQH
-          CALLER_REFERENCE=$(date -u +"%Y%m%d%H%M%S")
-          echo '{"DistributionId":"'${CLOUD_DISTRO}'","InvalidationBatch":{"CallerReference":"'${CALLER_REFERENCE}'","Paths":{"Quantity":1,"Items":["/${{ steps.setTriggerContext.outputs.triggerContext }}/*"]}}}' >> cloudfront-invalidation.json
-      - name: Preview Cloudfront Invalidation 
-        run: |
-          cat cloudfront-invalidation.json
-      - name: Do Cloudfront Invalidation
-        run: AWS_ACCESS_KEY_ID=${{secrets.AWS_KEY_ID}} AWS_SECRET_ACCESS_KEY=${{secrets.AWS_SECRET_ACCESS_KEY}} AWS_REGION=us-west-2 aws cloudfront create-invalidation --cli-input-json file://cloudfront-invalidation.json
-
-
-      - name: Publish Nuget Packages
-        if: ${{ inputs.dryRun == false }} 
-        run: sh ./build/bin/release-nuget.sh
-        env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          VERSION_PREFIX: ${{ steps.version.outputs.VERSION_PREFIX }}
-          VERSION_SUFFIX: ${{ steps.version.outputs.VERSION_SUFFIX }}
-          DRY_RUN: ${{ inputs.dryRun }}
-          NUGET_TOOLS_KEY: ${{ secrets.NUGET_TOOLS_KEY }}
+          ref: ${{ needs.nuget.outputs.sha }}
 
       - name: Publish Changelog
         continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
-        if: ${{ inputs.dryRun == false }} 
         run: sh ./build/bin/upload-changelogs.sh
         env:
           COPY_UNITY_SDK: 'false'
           COPY_CLI: 'true'
           COPY_WEB_SDK: 'false'
-          VERSION: ${{ steps.version.outputs.VERSION }}
+          VERSION: ${{ needs.nuget.outputs.version }}
           GITHUB_USERNAME: ${{ secrets.GIT_CHANGELOGS_USERNAME }}
           GITHUB_PASSWORD: ${{ secrets.GIT_CHANGELOGS_PASSWORD }}
           BRANCH: >-
@@ -219,13 +102,15 @@ jobs:
               "production": "production"
             }')[github.event.inputs.releaseType] }}
 
+      # Tags the released SHA, not the main commit the workflow was dispatched from.
       - name: Create Release
-        if: ${{ inputs.dryRun == false }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.nuget.outputs.version }}
+          SHA: ${{ needs.nuget.outputs.sha }}
         run: |
-          gh release create "cli-${{ steps.version.outputs.VERSION }}" \
-            --target "${{ github.sha }}" \
-            --title "CLI ${{ steps.version.outputs.VERSION }}" \
-            --notes "CLI Release ${{ steps.version.outputs.VERSION }}" \
+          gh release create "cli-$VERSION" \
+            --target "$SHA" \
+            --title "CLI $VERSION" \
+            --notes "CLI Release $VERSION" \
             ${{ inputs.releaseType != 'production' && '--prerelease' || '' }}
