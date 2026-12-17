@@ -501,6 +501,30 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// Whether the dictionary of the object at <paramref name="node"/> has read itself from
+		/// the text. Only after that can a member of the object have been replaced, added or
+		/// taken away: nobody can change a dictionary without making it read itself first.
+		///
+		/// This is exact, where <see cref="MayHaveChanged"/> also says yes when only an object
+		/// inside this one, or next to it, was read.
+		/// </summary>
+		internal bool HasReadItself(int node)
+		{
+			int at = node * Slots;
+			if ((_slots[at] & HandedOut) == 0 && !_handedByReading)
+			{
+				// there is no dictionary of this object.
+				return false;
+			}
+
+			lock (Gate)
+			{
+				var known = FindHandedOut(_slots[at + 1]);
+				return known != null && !known.IsDeferred;
+			}
+		}
+
+		/// <summary>
 		/// What the value at <paramref name="node"/> is.
 		/// </summary>
 		public JsonTapeKind KindOf(int node)

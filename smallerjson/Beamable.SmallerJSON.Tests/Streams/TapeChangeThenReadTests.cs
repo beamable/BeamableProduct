@@ -52,6 +52,11 @@ public class TapeChangeThenReadTests
 
 		public void Serialize(JsonSerializable.IStreamSerializer s)
 		{
+			Visit(s);
+		}
+
+		public static void Visit(JsonSerializable.IStreamSerializer s)
+		{
 			int depth = _depth++;
 			try
 			{
@@ -61,6 +66,26 @@ public class TapeChangeThenReadTests
 			{
 				--_depth;
 			}
+		}
+	}
+
+	/// <summary><see cref="Scripted"/> for a linked list of pooled models.</summary>
+	public sealed class PooledScripted : ClassPool<PooledScripted>, JsonSerializable.ISerializable
+	{
+		public void Serialize(JsonSerializable.IStreamSerializer s)
+		{
+			Scripted.Visit(s);
+		}
+	}
+
+	/// <summary><see cref="Scripted"/> for a list whose elements are matched by their id.</summary>
+	public sealed class IdentifiedScripted : JsonSerializable.ISerializeIdentifiable
+	{
+		public long SerializationID => 3;
+
+		public void Serialize(JsonSerializable.IStreamSerializer s)
+		{
+			Scripted.Visit(s);
 		}
 	}
 
@@ -456,7 +481,7 @@ public class TapeChangeThenReadTests
 	/// <summary>
 	/// One reading of <see cref="Document"/> in which <paramref name="script"/> runs, and what it noted.
 	/// </summary>
-	private static string Run(bool fromTape, bool withFactory, Action<JsonSerializable.LoadStream, int, int, StringBuilder> script)
+	private static string Run(bool fromTape, bool withFactory, Action<JsonSerializable.LoadStream, int, int, StringBuilder> script, string document = Document)
 	{
 		var noted = new StringBuilder();
 		Scripted.visits = new int[8];
@@ -467,11 +492,11 @@ public class TapeChangeThenReadTests
 		{
 			if (fromTape)
 			{
-				JsonSerializable.FromJson<Scripted>(Document, factories);
+				JsonSerializable.FromJson<Scripted>(document, factories);
 			}
 			else
 			{
-				JsonSerializable.FromJsonViaTree<Scripted>(Document, factories);
+				JsonSerializable.FromJsonViaTree<Scripted>(document, factories);
 			}
 		}
 		catch (Exception exception)
@@ -636,6 +661,417 @@ public class TapeChangeThenReadTests
 		}
 
 		Assert.That(differences, Is.Empty, string.Join("\n", differences));
+	}
+
+	// ---- a change that is made while the member is being read
+	//
+	// The model of the document keeps a dictionary or a list of a member and then reads the member into
+	// models. The model of one element changes what was kept: an element that is still to come, one that
+	// was read already, or the element itself. With the whole tree made first, the read goes over the very
+	// container that is changed, so it sees every change from where it is. A stream on a tape has to as well.
+
+	private const string WalkDocument =
+		"{\"nodes\":{\"a\":{\"n\":1},\"b\":{\"n\":2},\"c\":{\"n\":3},\"d\":{\"n\":4}},"
+		+ "\"list\":[{\"n\":1},{\"n\":2,\"id\":3},{\"n\":3},{\"n\":4,\"id\":9}],"
+		+ "\"twice\":{\"a\":{\"n\":1},\"a\":{\"n\":2},\"b\":{\"n\":3},\"c\":{\"n\":4},\"d\":{\"n\":5}},"
+		+ "\"deep\":{\"a\":{\"n\":1,\"inner\":{\"k\":1}},\"b\":{\"n\":2},\"c\":{\"n\":3,\"inner\":{\"k\":3}}}}";
+
+	private static readonly string[] WalkKeys = { "nodes", "list", "twice", "deep" };
+
+	private const int Holds = 7;
+
+	/// <summary>
+	/// The dictionary of the document, which was not looked at yet, and the member that is read. The
+	/// dictionary or the list of the member is taken from it when the change is made.
+	/// </summary>
+	private sealed class NotLookedAtYet
+	{
+		public IDictionary<string, object> document;
+		public string key;
+	}
+
+	/// <summary>
+	/// What the model of the document keeps of the member before it reads it.
+	/// </summary>
+	private static object Hold(int way, JsonSerializable.LoadStream s, string key)
+	{
+		switch (way)
+		{
+			case 0:
+				// kept and not looked at: a dictionary from here has not read itself from the text yet.
+				return s.GetValue(key);
+			case 1:
+			{
+				IDictionary<string, object> raw = null;
+				s.Serialize(key, ref raw);
+				return raw;
+			}
+			case 2:
+			{
+				// kept and looked at.
+				object held = s.GetValue(key);
+				int count = (held as ICollection)?.Count ?? 0;
+				return count >= 0 ? held : null;
+			}
+			case 3:
+				return s.curDict[key];
+			case 4:
+				// the dictionary of an object in the member: the last one, which is read last.
+				return LastContainerIn(s.GetValue(key));
+			case 5:
+			{
+				// the dictionary that the model of the last object was given in an earlier read. Nothing
+				// of the document has read itself from the text then.
+				if (s.GetValue(key) is IList)
+				{
+					List<TapeAliasingTests.Node> list = null;
+					s.SerializeList(key, ref list);
+					return list.Last().dictionary;
+				}
+
+				Dictionary<string, TapeAliasingTests.Node> map = null;
+				s.SerializeDictionary(key, ref map);
+				return map.Values.Last().dictionary;
+			}
+			case 6:
+				return new NotLookedAtYet { document = s.curDict, key = key };
+		}
+
+		return null;
+	}
+
+	private static object LastContainerIn(object container)
+	{
+		if (container is IDictionary<string, object> dictionary)
+		{
+			return dictionary.Values.LastOrDefault(value => value is IDictionary<string, object>);
+		}
+
+		return (container as IList)?.Cast<object>().LastOrDefault(value => value is IDictionary<string, object>);
+	}
+
+	private static ArrayDict MadeNode(long n)
+	{
+		var made = new ArrayDict();
+		made["n"] = n;
+		return made;
+	}
+
+	private const int ChangesDuringAWalk = 12;
+
+	/// <summary>
+	/// Change what was kept. False when this kind of change does not apply to it.
+	/// </summary>
+	private static bool ChangeDuringAWalk(int kind, object held)
+	{
+		if (held is NotLookedAtYet later)
+		{
+			switch (kind)
+			{
+				case 10:
+					// the member itself gets another value. The read goes on in the one it began with.
+					later.document[later.key] = later.document[later.key] is IList
+						? (object)new List<object> { MadeNode(50), MadeNode(51), MadeNode(52), MadeNode(53), MadeNode(54) }
+						: new ArrayDict { { "a", MadeNode(50) }, { "b", MadeNode(51) }, { "c", MadeNode(52) }, { "d", MadeNode(53) }, { "e", MadeNode(54) } };
+					return true;
+				case 11:
+					return later.document.Remove(later.key);
+				default:
+					return later.document.TryGetValue(later.key, out object member) && ChangeDuringAWalk(kind, member);
+			}
+		}
+
+		if (held is IDictionary<string, object> dictionary)
+		{
+			switch (kind)
+			{
+				case 0:
+					if (!dictionary.ContainsKey("c")) return false;
+					dictionary["c"] = MadeNode(99);
+					return true;
+				case 1:
+					if (!dictionary.ContainsKey("a")) return false;
+					dictionary["a"] = MadeNode(98);
+					return true;
+				case 2:
+					dictionary["e"] = MadeNode(5);
+					return true;
+				case 3:
+					return dictionary.Remove("c");
+				case 4:
+					return dictionary.Remove("a");
+				case 5:
+					if (!(dictionary.TryGetValue("c", out object inner) && inner is IDictionary<string, object> innerDictionary)) return false;
+					innerDictionary["n"] = 77L;
+					return true;
+				case 6:
+					dictionary.Clear();
+					return true;
+				case 7:
+					if (!dictionary.ContainsKey("c")) return false;
+					dictionary["c"] = 5L;
+					return true;
+				case 8:
+				{
+					if (!dictionary.TryGetValue("d", out object value)) return false;
+					dictionary.Remove("d");
+					dictionary["z"] = value;
+					return true;
+				}
+				case 9:
+					// what was kept is one object of the member: a field of it.
+					dictionary["n"] = 55L;
+					return true;
+			}
+		}
+		else if (held is IList list)
+		{
+			switch (kind)
+			{
+				case 0:
+					if (list.Count < 3) return false;
+					list[2] = MadeNode(99);
+					return true;
+				case 1:
+					if (list.Count < 1) return false;
+					list[0] = MadeNode(98);
+					return true;
+				case 2:
+					list.Add(MadeNode(5));
+					return true;
+				case 3:
+					if (list.Count < 3) return false;
+					list.RemoveAt(2);
+					return true;
+				case 4:
+					if (list.Count < 1) return false;
+					list.RemoveAt(0);
+					return true;
+				case 5:
+					if (list.Count < 3 || !(list[2] is IDictionary<string, object> inner)) return false;
+					inner["n"] = 77L;
+					return true;
+				case 6:
+					list.Clear();
+					return true;
+				case 7:
+					if (list.Count < 3) return false;
+					list[2] = 5L;
+					return true;
+				case 8:
+					list.Insert(0, MadeNode(0));
+					return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The reads of a member whose elements are models, which is what makes a read a walk.</summary>
+	private static readonly Func<JsonSerializable.LoadStream, string, object>[] Walks =
+	{
+		(s, key) => { Dictionary<string, Scripted> v = null; s.SerializeDictionary(key, ref v); return v?.Keys.ToList(); },
+		(s, key) => { SortedDictionary<string, Scripted> v = null; s.SerializeDictionary<SortedDictionary<string, Scripted>, Scripted>(key, ref v); return v?.Keys.ToList(); },
+		(s, key) => { var v = new Dictionary<string, Scripted> { { "c", new Scripted() }, { "x", new Scripted() } }; s.SerializeDictionary(key, ref v); return v.Keys.ToList(); },
+		(s, key) => { List<Scripted> v = null; s.SerializeList(key, ref v); return v?.Count; },
+		(s, key) => { List<Scripted> v = null; s.SerializeKnownList(key, ref v); return v?.Count; },
+		(s, key) => { var v = new List<Scripted> { new Scripted() }; s.SerializeList(key, ref v); return v.Count; },
+		(s, key) => { Scripted[] v = null; s.SerializeArray(key, ref v); return v?.Length; },
+		(s, key) => { var v = new Scripted[2]; s.SerializeArray(key, ref v); return v.Length; },
+		(s, key) => { var v = new LinkedList<PooledScripted>(); s.SerializeILL(key, ref v); return v.Count; },
+		(s, key) => InMode(s, JsonSerializable.ListMode.kMerge, () => { var v = new List<IdentifiedScripted> { new IdentifiedScripted() }; s.SerializeList(key, ref v); return v.Count; }),
+		(s, key) => InMode(s, JsonSerializable.ListMode.kSoftReplace, () => { var v = new List<IdentifiedScripted> { new IdentifiedScripted() }; s.SerializeList(key, ref v); return v.Count; }),
+		(s, key) => InMode(s, JsonSerializable.ListMode.kMerge, () => { var v = new Dictionary<string, Scripted> { { "c", new Scripted() } }; s.SerializeDictionary(key, ref v); return v.Keys.ToList(); }),
+	};
+
+	private static object InMode(JsonSerializable.LoadStream s, JsonSerializable.ListMode mode, Func<object> read)
+	{
+		var before = s.mode;
+		s.mode = mode;
+		try
+		{
+			return read();
+		}
+		finally
+		{
+			s.mode = before;
+		}
+	}
+
+	private static string Walk(int which, JsonSerializable.LoadStream s, string key)
+	{
+		try
+		{
+			return Render(Walks[which](s, key));
+		}
+		catch (Exception exception)
+		{
+			return "throws " + exception.GetType().Name;
+		}
+	}
+
+	private static Action<JsonSerializable.LoadStream, int, int, StringBuilder> ChangedDuringTheWalk(string key, int hold, int walk, int change, int when)
+	{
+		object held = null;
+		return (s, depth, visit, noted) =>
+		{
+			if (depth == 0)
+			{
+				held = Hold(hold, s, key);
+				if (held == null)
+				{
+					noted.Append("does not apply");
+					return;
+				}
+
+				noted.Append(" -> ").Append(Walk(walk, s, key));
+				noted.Append(" | then what was kept is ").Append(Render(held));
+				noted.Append(" | read again:");
+				noted.Append(" -> ").Append(Walk(walk, s, key));
+				noted.Append(" | then the document is ").Append(Render(s.curDict));
+			}
+			else if (depth == 1)
+			{
+				// what the model of an element sees of itself, before and after the change it may make.
+				int n = -1;
+				s.Serialize("n", ref n);
+				noted.Append('[').Append(n);
+				if (visit == when)
+				{
+					noted.Append(ChangeDuringAWalk(change, held) ? " changes" : " changes nothing");
+				}
+
+				int again = -1;
+				s.Serialize("n", ref again);
+				noted.Append(' ').Append(again).Append(']');
+			}
+		};
+	}
+
+	[Test]
+	public void A_change_that_is_made_while_a_member_is_read_is_seen_from_where_the_read_is()
+	{
+		var differences = new List<string>();
+		int cells = 0;
+		int changed = 0;
+		int failed = 0;
+		foreach (string key in WalkKeys)
+		{
+			for (int hold = 0; hold < Holds; hold++)
+			{
+				for (int walk = 0; walk < Walks.Length; walk++)
+				{
+					for (int change = 0; change < ChangesDuringAWalk; change++)
+					{
+						if (IsTheOneKnownDifference(key, hold, walk, change))
+						{
+							continue;
+						}
+
+						for (int when = 0; when < 9; when++)
+						{
+							string fromTree = Run(false, false, ChangedDuringTheWalk(key, hold, walk, change, when), WalkDocument);
+							if (fromTree.StartsWith("does not apply"))
+							{
+								continue;
+							}
+
+							string fromTape = Run(true, false, ChangedDuringTheWalk(key, hold, walk, change, when), WalkDocument);
+							++cells;
+							if (fromTree.Contains(" changes "))
+							{
+								++changed;
+							}
+
+							if (fromTape != fromTree)
+							{
+								++failed;
+							}
+
+							if (fromTape != fromTree && differences.Count < 10)
+							{
+								differences.Add($"member {key}, kept by way {hold}, walk {walk}, change {change} at visit {when}:\n   tree: {fromTree}\n   tape: {fromTape}");
+							}
+						}
+					}
+				}
+			}
+		}
+
+		Assert.That(cells, Is.GreaterThan(20000), "the comparison ran");
+		Assert.That(changed, Is.GreaterThan(8000), "and the changes were made");
+		Assert.That(differences, Is.Empty, $"{failed} of {cells} differ\n" + string.Join("\n", differences));
+	}
+
+	/// <summary>
+	/// The member is a list, and while its elements are read the dictionary of the document is given
+	/// another list in its place. With the whole tree made first the read goes on in the list it began
+	/// with. A read from the tape has no such list: the tree's list is made when the dictionary reads
+	/// itself, and by the time the read asks, the dictionary no longer holds it. So it goes on in the
+	/// list that is there now. See <see cref="A_list_that_is_replaced_as_a_whole_while_it_is_read_is_read_on_in_the_new_list"/>.
+	/// </summary>
+	private static bool IsTheOneKnownDifference(string key, int hold, int walk, int change)
+	{
+		bool readsAList = walk >= 3 && walk <= 10;
+		return key == "list" && hold == 6 && change == 10 && readsAList;
+	}
+
+	[Test]
+	public void A_list_that_is_replaced_as_a_whole_while_it_is_read_is_read_on_in_the_new_list()
+	{
+		// the one cell of the comparison above that differs, written out so that it is a known answer.
+		int listOfModels = 3;
+		string fromTree = Run(false, false, ChangedDuringTheWalk("list", 6, listOfModels, 10, 1), WalkDocument);
+		string fromTape = Run(true, false, ChangedDuringTheWalk("list", 6, listOfModels, 10, 1), WalkDocument);
+
+		Assert.That(fromTree, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4]4 Int32"), "the tree reads on in the list it began with");
+		Assert.That(fromTape, Does.StartWith(" -> [1 1][2 changes 2][52 52][53 53][54 54]5 Int32"), "the tape reads on in the list that took its place");
+
+		// a dictionary that is replaced as a whole is read on in the one the read began with, from either.
+		int dictionaryOfModels = 0;
+		fromTree = Run(false, false, ChangedDuringTheWalk("nodes", 6, dictionaryOfModels, 10, 1), WalkDocument);
+		fromTape = Run(true, false, ChangedDuringTheWalk("nodes", 6, dictionaryOfModels, 10, 1), WalkDocument);
+		Assert.That(fromTree, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4][\"a\",\"b\",\"c\",\"d\",]"));
+		Assert.That(fromTape, Is.EqualTo(fromTree));
+	}
+
+	private sealed class ReplacesALaterEntryWhileItIsRead : JsonSerializable.ISerializable
+	{
+		[ThreadStatic] public static IDictionary<string, object> kept;
+		public Dictionary<string, Entry> nodes;
+
+		public void Serialize(JsonSerializable.IStreamSerializer s)
+		{
+			kept = (IDictionary<string, object>)s.GetValue("nodes");
+			s.SerializeDictionary("nodes", ref nodes);
+		}
+
+		public sealed class Entry : JsonSerializable.ISerializable
+		{
+			public int value;
+
+			public void Serialize(JsonSerializable.IStreamSerializer s)
+			{
+				s.Serialize("value", ref value);
+				if (value == 1)
+				{
+					// the first entry replaces the second one, which has not been read yet.
+					var replacement = new ArrayDict();
+					replacement["value"] = 99L;
+					kept["second"] = replacement;
+				}
+			}
+		}
+	}
+
+	[Test]
+	public void An_entry_that_is_replaced_by_the_model_of_an_earlier_one_is_read_as_it_is_now()
+	{
+		// the case of the review.
+		const string json = "{\"nodes\":{\"first\":{\"value\":1},\"second\":{\"value\":2}}}";
+
+		Assert.That(JsonSerializable.FromJsonViaTree<ReplacesALaterEntryWhileItIsRead>(json).nodes["second"].value, Is.EqualTo(99));
+		Assert.That(JsonSerializable.FromJson<ReplacesALaterEntryWhileItIsRead>(json).nodes["second"].value, Is.EqualTo(99));
 	}
 
 	private sealed class ChangesThenReadsNumbers : JsonSerializable.ISerializable
