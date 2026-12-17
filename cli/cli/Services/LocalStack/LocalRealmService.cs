@@ -372,9 +372,28 @@ public static class LocalStackTargets
 	/// it's easy to be on the wrong one. Without a terminal there is nobody to ask, so a new login fails with what to do.
 	/// </summary>
 	public static async Task<LocalStackTargetLogin> EnsureRemote(string workspaceRoot, string name, LocalStackTarget target,
-		bool canAsk, CancellationToken token)
+		bool canAsk, CancellationToken token, LocalStackTargetLogin workspace = null)
 	{
 		var saved = await Saved(workspaceRoot, name, target.host, token);
+		if (IsStaleOrg(saved, workspace, target))
+		{
+			try
+			{
+				var switched = await Refresh(target.host, new LocalStackTargetLogin
+				{
+					host = target.host, cid = workspace.cid, pid = workspace.pid, refreshToken = workspace.refreshToken
+				}, token);
+				Save(workspaceRoot, name, switched);
+				Log.Information($"The stack's {name} login was on org {saved.cid}, but this workspace is on org {switched.cid}: using the workspace's login (realm {switched.pid}).");
+				saved = switched;
+			}
+			catch (Exception e)
+			{
+				// Never fall back to the old org: log in again as if nothing were saved.
+				Log.Verbose($"The workspace's {name} login could not be refreshed: {e.Message}");
+				saved = null;
+			}
+		}
 		if (saved != null && (string.IsNullOrEmpty(target.pid) || saved.pid == target.pid))
 		{
 			if (!canAsk || !string.IsNullOrEmpty(target.pid)) return saved;
@@ -416,6 +435,19 @@ public static class LocalStackTargets
 		Save(workspaceRoot, name, login);
 		return login;
 	}
+
+	/// <summary>
+	/// True when the stack's saved login for a target is on another org than this workspace, which is logged in to the
+	/// same host: <c>beam init</c> moved the workspace, and the stack would otherwise keep running on the old org. A
+	/// target that names its org or realm is left alone, and so is another realm of the same org, which the stack may
+	/// pick on purpose.
+	/// </summary>
+	public static bool IsStaleOrg(LocalStackTargetLogin saved, LocalStackTargetLogin workspace, LocalStackTarget target) =>
+		saved != null && workspace != null
+		&& string.IsNullOrWhiteSpace(target.cid) && string.IsNullOrWhiteSpace(target.pid)
+		&& !string.IsNullOrEmpty(workspace.cid) && workspace.cid.All(char.IsDigit) && !string.IsNullOrEmpty(workspace.pid) && !string.IsNullOrEmpty(workspace.refreshToken)
+		&& string.Equals(workspace.host?.TrimEnd('/'), target.host?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+		&& saved.cid != workspace.cid;
 
 	/// <summary>Asks which realm a stack uses, <paramref name="first"/> (the current one, or a dev realm) offered first.</summary>
 	private static RealmView PickRealm(List<RealmView> realms, RealmView first, string name)

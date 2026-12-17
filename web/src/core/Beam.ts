@@ -73,6 +73,7 @@ export class Beam extends ClientServicesMixin(BeamBase) {
       tokenStorage: this.tokenStorage,
       useSignedRequest: false,
       pid: this.pid,
+      cid: this.cid,
     });
   }
 
