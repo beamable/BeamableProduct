@@ -1,5 +1,6 @@
 ﻿
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Net.WebSockets;
 using System.Text;
@@ -46,7 +47,7 @@ namespace Beamable.Server
 		public CancellationToken skipIfCancelled;
 	}
 
-	public class EasyWebSocket : IConnection
+	public class EasyWebSocket : IRawMessageConnection
 
 	{
 		/// <summary>How long a graceful close, or draining the send queue on shutdown, may take before the socket is aborted.</summary>
@@ -73,6 +74,9 @@ namespace Beamable.Server
 		private Action<EasyWebSocket> _onConnected;
 
 		private Action<EasyWebSocket, JsonDocument, long, Stopwatch> _onMessage;
+
+		// Reads a message on the receive loop, and gives what to run for that message on a task of its own.
+		private Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> _readRawMessage;
 
 		private Action<EasyWebSocket, bool> _onDisconnected;
 
@@ -397,6 +401,32 @@ namespace Beamable.Server
 			return this;
 		}
 
+		/// <summary>
+		/// Set how the UTF-8 text of each received message is read, and what is done with what was read.
+		/// <paramref name="read"/> runs on the receive loop, where <see cref="JsonDocument.Parse(ReadOnlyMemory{byte}, JsonDocumentOptions)"/>
+		/// runs for a handler of documents: one message at a time, in the order they arrived. When it throws, the
+		/// connection ends before the next message is received. <paramref name="handle"/> runs on a task of its own.
+		/// </summary>
+		public IConnection OnRawMessage<TRead>(Func<ReadOnlyMemory<byte>, TRead> read, Action<IConnection, TRead, long, Stopwatch> handle)
+		{
+			if (read == null)
+			{
+				throw new ArgumentNullException(nameof(read));
+			}
+
+			if (handle == null)
+			{
+				throw new ArgumentNullException(nameof(handle));
+			}
+
+			_readRawMessage = message =>
+			{
+				var result = read(message);
+				return (connection, number, stopwatch) => handle(connection, result, number, stopwatch);
+			};
+			return this;
+		}
+
 
 		/// <summary>
 		/// Send a message to the WebSocket server.
@@ -538,30 +568,68 @@ namespace Beamable.Server
 					var sw = new Stopwatch();
 					var readCount = 0;
 
-					MemoryStream stream = new MemoryStream();
+					// The message ends up in an array of its exact size, which its handler keeps. A message that
+					// takes more than one read is collected in a pooled array first.
+					byte[] message = null;
+					byte[] collected = null;
 					cpu.StartSample();
 					var byteCount = 0;
 					WebSocketMessageType? receivedMessageType = null;
-					do
+					try
 					{
-						var segment = new ArraySegment<byte>(readSegment.Array);
-						result = await _ws.ReceiveAsync(segment, _cancellationToken);
-
-						readCount++;
-						receivedMessageType ??= result.MessageType;
-
-						if (result.MessageType == WebSocketMessageType.Close)
+						do
 						{
-							// Recover first: the close handshake needs the send direction, which may be blocked.
-							Teardown("peer_closed", "the gateway closed the connection", wasClean: true, abort: false, LogLevel.Debug);
-							await CloseGracefully(WebSocketCloseStatus.NormalClosure, string.Empty);
-						}
-						else
+							var segment = new ArraySegment<byte>(readSegment.Array);
+							result = await _ws.ReceiveAsync(segment, _cancellationToken);
+
+							readCount++;
+							receivedMessageType ??= result.MessageType;
+
+							if (result.MessageType == WebSocketMessageType.Close)
+							{
+								// Recover first: the close handshake needs the send direction, which may be blocked.
+								Teardown("peer_closed", "the gateway closed the connection", wasClean: true, abort: false, LogLevel.Debug);
+								await CloseGracefully(WebSocketCloseStatus.NormalClosure, string.Empty);
+							}
+							else if (result.EndOfMessage && collected == null)
+							{
+								message = new byte[result.Count];
+								Buffer.BlockCopy(readSegment.Array, 0, message, 0, result.Count);
+								byteCount = result.Count;
+							}
+							else
+							{
+								var needed = byteCount + result.Count;
+								if (collected == null || collected.Length < needed)
+								{
+									var larger = ArrayPool<byte>.Shared.Rent(Math.Max(needed, Math.Max(2 * byteCount, 2 * ReceiveChunkSize)));
+									if (collected != null)
+									{
+										Buffer.BlockCopy(collected, 0, larger, 0, byteCount);
+										ArrayPool<byte>.Shared.Return(collected);
+									}
+
+									collected = larger;
+								}
+
+								Buffer.BlockCopy(readSegment.Array, 0, collected, byteCount, result.Count);
+								byteCount = needed;
+							}
+						} while (!result.EndOfMessage);
+
+						if (message == null && byteCount > 0)
 						{
-							byteCount += result.Count;
-							await stream.WriteAsync(readSegment.Array, 0, result.Count);
+							message = new byte[byteCount];
+							Buffer.BlockCopy(collected, 0, message, 0, byteCount);
 						}
-					} while (!result.EndOfMessage);
+					}
+					finally
+					{
+						if (collected != null)
+						{
+							ArrayPool<byte>.Shared.Return(collected);
+						}
+					}
 
 					var payloadSize = ReceiveChunkSize * readCount;
 					if (payloadSize > LargeObjectHeapAllocationLimit) // LOH allocation
@@ -572,26 +640,24 @@ namespace Beamable.Server
 					// Handle binary messages by decompressing them
 					if (receivedMessageType == WebSocketMessageType.Binary && byteCount > 0)
 					{
-						var compressedData = stream.ToArray();
-						var decompressed = SocketCompression.Decompress(compressedData);
-						var decompressedBytes = Encoding.UTF8.GetBytes(decompressed);
-						stream = new MemoryStream(decompressedBytes);
-					}
-					else
-					{
-						stream.Seek(0, SeekOrigin.Begin);
+						var decompressed = SocketCompression.Decompress(message);
+						message = Encoding.UTF8.GetBytes(decompressed);
 					}
 
+					// The message is read here, before the next one is received. When that throws, as it does
+					// for text that is not JSON, the catch below ends the connection, and no message that came
+					// after this one is handed to anyone. A frame without a byte is not a message.
 					JsonDocument document = null;
+					Action<IConnection, long, Stopwatch> handleRaw = null;
 					if (byteCount > 0)
 					{
-						document = await JsonDocument.ParseAsync(stream);
+						ReadReceived(message, _readRawMessage, _onMessage != null, out handleRaw, out document);
 					}
 					cpu.EndSample();
 
-					if (document != null)
+					if (handleRaw != null || document != null)
 					{
-						EmitMessage(document, sw);
+						EmitMessage(handleRaw, document, sw);
 					}
 				}
 			}
@@ -611,11 +677,65 @@ namespace Beamable.Server
 		}
 
 
-		private void EmitMessage(JsonDocument doc, Stopwatch stopwatch)
+		/// <summary>
+		/// Reads a message that was received, for whoever handles messages at this moment.
+		///
+		/// Which text ends the connection does not depend on who handles messages, or on whether anybody
+		/// does. It is the text that <see cref="JsonDocument.ParseAsync"/> refuses when it is given the message
+		/// as a stream, which is how every message was read before there were handlers of raw messages:
+		/// text that is not JSON, and a message without any text, which is what a compressed frame of
+		/// nothing is. A byte order mark in front of the text is skipped, as a stream skips it.
+		/// </summary>
+		/// <param name="received">the bytes of the message, after a binary frame was decompressed</param>
+		/// <param name="readRaw">the reader of the handler of raw messages, or null. It throws
+		/// <see cref="JsonException"/> for exactly the text a document parser refuses.</param>
+		/// <param name="hasDocumentHandler">whether a handler of documents is there</param>
+		/// <param name="handleRaw">what to run for the message, when there is a handler of raw messages</param>
+		/// <param name="document">the message, when there is a handler of documents</param>
+		/// <exception cref="JsonException">the message is not JSON. The connection ends.</exception>
+		internal static void ReadReceived(byte[] received,
+			Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> readRaw, bool hasDocumentHandler,
+			out Action<IConnection, long, Stopwatch> handleRaw, out JsonDocument document)
 		{
-			if (_onMessage == null) return;
+			handleRaw = null;
+			document = null;
+
+			ReadOnlyMemory<byte> message = received;
+			if (received.Length >= 3 && received[0] == 0xEF && received[1] == 0xBB && received[2] == 0xBF)
+			{
+				message = message.Slice(3);
+			}
+
+			if (message.IsEmpty || (readRaw == null && !hasDocumentHandler))
+			{
+				// Nobody is given this message: there is nothing in it, or no handler was registered yet.
+				// It is parsed all the same, and thrown away, so that text that is not JSON ends the
+				// connection now as it does a moment later. Without any text the parser throws.
+				JsonDocument.Parse(message).Dispose();
+				return;
+			}
+
+			if (readRaw != null)
+			{
+				handleRaw = readRaw(message);
+			}
+
+			if (hasDocumentHandler)
+			{
+				document = JsonDocument.Parse(message);
+			}
+		}
+
+		private void EmitMessage(Action<IConnection, long, Stopwatch> handleRaw, JsonDocument doc, Stopwatch stopwatch)
+		{
+			var onMessage = doc != null ? _onMessage : null;
+			if (handleRaw == null && onMessage == null) return;
 			var next = Interlocked.Increment(ref messageNumber);
-			Task.Factory.StartNew(() => _onMessage(this, doc, next, stopwatch), TaskCreationOptions.PreferFairness);
+			Task.Factory.StartNew(() =>
+			{
+				handleRaw?.Invoke(this, next, stopwatch);
+				onMessage?.Invoke(this, doc, next, stopwatch);
+			}, TaskCreationOptions.PreferFairness);
 		}
 
 
