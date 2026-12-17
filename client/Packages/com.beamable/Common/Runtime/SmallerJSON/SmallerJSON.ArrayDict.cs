@@ -485,6 +485,10 @@ namespace Beamable.Serialization.SmallerJSON
 					case long whole:
 						value = whole;
 						return true;
+					case ulong large:
+						// a whole number above long.MaxValue. It was a double here before the parser kept it whole.
+						value = large;
+						return true;
 					case int small:
 						value = small;
 						return true;

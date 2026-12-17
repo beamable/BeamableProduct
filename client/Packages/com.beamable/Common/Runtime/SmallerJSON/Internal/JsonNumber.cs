@@ -374,6 +374,22 @@ namespace Beamable.Serialization.SmallerJSON
 #endif
 
 		/// <summary>
+		/// The number an enum is made of with <see cref="Enum.ToObject(Type, object)"/>. A whole number above
+		/// <see cref="long.MaxValue"/> is a value of an enum of ulongs only. For any other enum it is given
+		/// as the double it was before the parsers kept it whole, which <c>Enum.ToObject</c> refuses: given
+		/// the ulong, it would cut the number to another value of the enum and say nothing.
+		/// </summary>
+		public static object ForEnum(System.Type enumType, object number)
+		{
+			if (number is ulong large && System.Enum.GetUnderlyingType(enumType) != typeof(ulong))
+			{
+				return (double)large;
+			}
+
+			return number;
+		}
+
+		/// <summary>
 		/// <paramref name="digits"/> times ten to the power of <paramref name="powerOfTen"/>, when
 		/// that can be worked out without a rounding error on the way.
 		/// </summary>

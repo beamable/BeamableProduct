@@ -504,6 +504,30 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
+		/// Whether the dictionary of the object at <paramref name="node"/> has read itself from
+		/// the text. Only after that can a member of the object have been replaced, added or
+		/// taken away: nobody can change a dictionary without making it read itself first.
+		///
+		/// This is exact, where <see cref="MayHaveChanged"/> also says yes when only an object
+		/// inside this one, or next to it, was read.
+		/// </summary>
+		internal bool HasReadItself(int node)
+		{
+			int at = node * Slots;
+			if ((_slots[at] & HandedOut) == 0 && !_handedByReading)
+			{
+				// there is no dictionary of this object.
+				return false;
+			}
+
+			lock (Gate)
+			{
+				var known = FindHandedOut(_slots[at + 1]);
+				return known != null && !known.IsDeferred;
+			}
+		}
+
+		/// <summary>
 		/// What the value at <paramref name="node"/> is.
 		/// </summary>
 		public JsonTapeKind KindOf(int node)
@@ -723,25 +747,6 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 
 			return JsonNumber.ReadSlow(_json, start, end, negative, (_slots[at] & Fraction) != 0);
-		}
-
-		/// <summary>
-		/// The number at <paramref name="node"/> as a <see cref="decimal"/>, read from its text:
-		/// every digit counts, where a <see cref="double"/> keeps 15 to 17 of them. False when
-		/// the node is not a number, or the number does not fit a decimal.
-		/// </summary>
-		public bool TryGetDecimal(int node, out decimal value)
-		{
-			int at = node * Slots;
-			if ((_slots[at] & KindMask) != (int)JsonTapeKind.Number)
-			{
-				value = 0;
-				return false;
-			}
-
-			int start = _slots[at + 1];
-			string text = _json.Substring(start, _slots[at + 2] - start);
-			return decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
 		}
 
 		/// <summary>

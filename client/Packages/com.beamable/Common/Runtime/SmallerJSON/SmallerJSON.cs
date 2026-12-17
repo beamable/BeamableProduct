@@ -1570,27 +1570,7 @@ namespace Beamable.Serialization.SmallerJSON
 					}
 				}
 
-				if (kind == JsonTapeKind.Number && IsDecimal(targetType) && tape.TryGetDecimal(node, out decimal exact))
-				{
-					// the zeros at the end of the text are not kept, as they are not through a double.
-					return exact / 1.0000000000000000000000000000m;
-				}
-
 				return ConvertToType(tape.ToObject(node), targetType, 0);
-			}
-
-			/// <summary>
-			/// Whether a number is read into <paramref name="targetType"/> as a decimal, and by
-			/// this class: a converter that is registered for decimal reads it its own way.
-			/// </summary>
-			private static bool IsDecimal(Type targetType)
-			{
-				if (targetType != typeof(decimal) && targetType != typeof(decimal?))
-				{
-					return false;
-				}
-
-				return Converters.ConverterCount == 0 || !Converters.TryGetConverter(typeof(decimal), out _);
 			}
 
 			public static object ConvertToType(object node, Type targetType)
@@ -1639,7 +1619,9 @@ namespace Beamable.Serialization.SmallerJSON
 					if (node is string s) return Enum.Parse(targetType, s, ignoreCase: true);
 					// the number is taken as the type under the enum has it, so an enum of longs keeps a large value.
 					if (node is long l) return Enum.ToObject(targetType, l);
-					if (node is ulong ul) return Enum.ToObject(targetType, ul);
+					// a number above long.MaxValue is a value of an enum of ulongs only. For any other enum it
+					// is refused below, as it was when it was a double: cut to an int, it is another value.
+					if (node is ulong ul && Enum.GetUnderlyingType(targetType) == typeof(ulong)) return Enum.ToObject(targetType, ul);
 				}
 
 				// Common scalars

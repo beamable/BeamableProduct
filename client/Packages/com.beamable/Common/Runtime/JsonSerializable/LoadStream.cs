@@ -218,11 +218,11 @@ namespace Beamable.Serialization
 			}
 
 			/// <summary>
-			/// A list for the array at <paramref name="arrayNode"/> that is used to read from and
-			/// then forgotten. The objects in it are the dictionaries the tape has for them; a list
-			/// inside it is a copy of its own.
+			/// A list for the array at <paramref name="arrayNode"/>, the member <paramref name="key"/>,
+			/// that is used to read from and then forgotten. The objects in it are the dictionaries
+			/// the tape has for them; a list inside it is a copy of its own.
 			/// </summary>
-			private List<object> ListToReadFrom(int arrayNode)
+			private IList ListToReadFrom(int arrayNode, string key)
 			{
 				int count = _tape.CountOf(arrayNode);
 				var list = new List<object>(count);
@@ -233,7 +233,128 @@ namespace Beamable.Serialization
 					node = _tape.Next(node);
 				}
 
-				return list;
+				return new ListReadFromTape(this, arrayNode, key, list);
+			}
+
+			/// <summary>
+			/// The list of the member <paramref name="key"/> as the tree holds it, when it can have
+			/// been changed since the stream began to read the array at <paramref name="arrayNode"/>
+			/// from the tape. Null when it cannot have been, which is the usual answer.
+			///
+			/// The list of the tree is made when the dictionary of the object around it reads itself
+			/// from the text. The model of an element can make that happen while the elements are
+			/// read, through a dictionary it was given earlier, and can then change the list: put
+			/// another element in a place that was not read yet, add one, take one away. With the
+			/// whole tree made first, the elements are read from that very list, so the rest of
+			/// them is read as it is then. A reader of the tape asks here before every element, and
+			/// goes on in the list it is given.
+			///
+			/// When the member is no longer a list, or is gone, nothing is given: the list that the
+			/// text describes is then out of reach, and it is what the tape still says.
+			/// </summary>
+			private IList ListIfChanged(int arrayNode, string key)
+			{
+				if (!_tape.MayHaveChanged(arrayNode) || UsesTape)
+				{
+					return null;
+				}
+
+				object now;
+				return curDict.TryGetValue(key, out now) ? now as IList : null;
+			}
+
+			/// <summary>
+			/// The list that <see cref="ListToReadFrom"/> gives. It is the elements of the tape
+			/// until the list of the tree can have been changed, and that list from then on: see
+			/// <see cref="ListIfChanged"/>. It is asked while the stream reads the object that the
+			/// member belongs to, which is so for a reader that walks it.
+			/// </summary>
+			private sealed class ListReadFromTape : IList
+			{
+				private readonly LoadStream _stream;
+				private readonly int _arrayNode;
+				private readonly string _key;
+				private readonly List<object> _fromTape;
+				private IList _changed;
+
+				public ListReadFromTape(LoadStream stream, int arrayNode, string key, List<object> fromTape)
+				{
+					_stream = stream;
+					_arrayNode = arrayNode;
+					_key = key;
+					_fromTape = fromTape;
+				}
+
+				private IList Now
+				{
+					get
+					{
+						if (_changed == null)
+						{
+							_changed = _stream.ListIfChanged(_arrayNode, _key);
+						}
+
+						return _changed ?? _fromTape;
+					}
+				}
+
+				public int Count { get { return Now.Count; } }
+
+				public object this[int index]
+				{
+					get { return Now[index]; }
+					set { Now[index] = value; }
+				}
+
+				public bool IsFixedSize { get { return false; } }
+				public bool IsReadOnly { get { return false; } }
+				public bool IsSynchronized { get { return false; } }
+				public object SyncRoot { get { return _fromTape; } }
+
+				public int Add(object value)
+				{
+					return Now.Add(value);
+				}
+
+				public void Clear()
+				{
+					Now.Clear();
+				}
+
+				public bool Contains(object value)
+				{
+					return Now.Contains(value);
+				}
+
+				public int IndexOf(object value)
+				{
+					return Now.IndexOf(value);
+				}
+
+				public void Insert(int index, object value)
+				{
+					Now.Insert(index, value);
+				}
+
+				public void Remove(object value)
+				{
+					Now.Remove(value);
+				}
+
+				public void RemoveAt(int index)
+				{
+					Now.RemoveAt(index);
+				}
+
+				public void CopyTo(Array array, int index)
+				{
+					Now.CopyTo(array, index);
+				}
+
+				public IEnumerator GetEnumerator()
+				{
+					return Now.GetEnumerator();
+				}
 			}
 
 			public void RegisterISerializableFactory(ISerializableFactory factory)
@@ -312,62 +433,80 @@ namespace Beamable.Serialization
 					if (this.mode != ListMode.kMerge)
 						target.Clear();
 
-					var iter = asDict.GetEnumerator();
-					while (iter.MoveNext())
-					{
-						var key = iter.Current.Key;
-						var value = iter.Current.Value;
-						if (value == null)
-						{
-							// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
-							target[key] = default(T);
-							continue;
-						}
-
-						var valueType = value.GetType();
-
-						if (typeof(T) == valueType)
-						{
-							target[key] = (T)value;
-						}
-						else if (typeof(T).IsPrimitive && valueType.IsPrimitive)
-						{
-							target[key] = (T)Convert.ChangeType(value, typeof(T));
-						}
-						else
-						{
-							T elem;
-							if (!target.TryGetValue(key, out elem))
-							{
-								object objElem = null;
-								if (CreateElemType(typeof(T), value, ref objElem))
-								{
-									elem = (T)objElem;
-									target[key] = elem;
-								}
-							}
-							else
-							{
-								// It does exist, just deserialize
-								IDictionary<string, object> d = curDict;
-								int node = _node;
-								curDict = asDict;
-								_node = NoNode;
-								try
-								{
-									InternalSerializeObject(iter.Current.Key, elem, typeof(T));
-								}
-								finally
-								{
-									curDict = d;
-									_node = node;
-								}
-							}
-						}
-					}
+					ReadDictionaryEntries<TDict, T>(asDict, 0, target);
 					return true;
 				}
 				return false;
+			}
+
+			/// <summary>
+			/// Read the entries of <paramref name="asDict"/> into <paramref name="target"/>, without
+			/// the first <paramref name="from"/> of them.
+			/// </summary>
+			private void ReadDictionaryEntries<TDict, T>(IDictionary<string, object> asDict, int from, TDict target)
+				where TDict : IDictionary<string, T>
+			{
+				var iter = asDict.GetEnumerator();
+				for (int i = 0; i < from; ++i)
+				{
+					if (!iter.MoveNext())
+					{
+						return;
+					}
+				}
+
+				while (iter.MoveNext())
+				{
+					var key = iter.Current.Key;
+					var value = iter.Current.Value;
+					if (value == null)
+					{
+						// a null in the JSON: null for a type that can hold it, and the zero value for one that cannot.
+						target[key] = default(T);
+						continue;
+					}
+
+					var valueType = value.GetType();
+
+					if (typeof(T) == valueType)
+					{
+						target[key] = (T)value;
+					}
+					else if (typeof(T).IsPrimitive && valueType.IsPrimitive)
+					{
+						target[key] = (T)Convert.ChangeType(value, typeof(T));
+					}
+					else
+					{
+						T elem;
+						if (!target.TryGetValue(key, out elem))
+						{
+							object objElem = null;
+							if (CreateElemType(typeof(T), value, ref objElem))
+							{
+								elem = (T)objElem;
+								target[key] = elem;
+							}
+						}
+						else
+						{
+							// It does exist, just deserialize
+							IDictionary<string, object> d = curDict;
+							int node = _node;
+							curDict = asDict;
+							_node = NoNode;
+							try
+							{
+								InternalSerializeObject(iter.Current.Key, elem, typeof(T));
+							}
+							finally
+							{
+								curDict = d;
+								_node = node;
+							}
+						}
+					}
+				}
 			}
 
 			public bool SerializeDictionary<T>(string parentKey, ref Dictionary<string, T> target)
@@ -401,8 +540,28 @@ namespace Beamable.Serialization
 
 				int name = _tape.FirstChild(dictionaryNode);
 				var valueType = typeof(T);
-				for (int i = 0, count = _tape.CountOf(dictionaryNode); i < count; i++)
+				int count = _tape.CountOf(dictionaryNode);
+				for (int i = 0; ; i++)
 				{
+					// The model of an entry can make the dictionary of this object read itself from
+					// the text, through a dictionary it was given earlier, and can then change it:
+					// put another object under a name that was not read yet, add a name, take one
+					// away. With the whole tree made first, the entries are read from that very
+					// dictionary, so the rest of them is read as it is then. Here it is asked before
+					// every entry, and after the last one, and the rest is read from the dictionary
+					// with the code that reads a tree. The entries of the dictionary are in the
+					// order of the text until it is changed, so the place in it is known.
+					if (_tape.MayHaveChanged(dictionaryNode) && _tape.HasReadItself(dictionaryNode))
+					{
+						ReadDictionaryEntries<TDict, T>(_tape.GetDeferredObject(dictionaryNode), i, target);
+						return;
+					}
+
+					if (i >= count)
+					{
+						return;
+					}
+
 					string key = _tape.GetString(name);
 					int value = name + 1;
 					if (target.TryGetValue(key, out var existing))
@@ -1153,7 +1312,7 @@ namespace Beamable.Serialization
 
 					if (_tape.KindOf(node) == JsonTapeKind.Array)
 					{
-						return ListToReadFrom(node);
+						return ListToReadFrom(node, key);
 					}
 
 					// anything else is an error, which the code below reports.
@@ -1359,7 +1518,8 @@ namespace Beamable.Serialization
 			/// <summary>
 			/// Read the array at <paramref name="arrayNode"/> of the tape into <paramref name="target"/>.
 			/// </summary>
-			internal void SerializeArrayNode<T>(int arrayNode, ref T[] target)
+			/// <param name="key">the member the array is, or null when it is the whole document.</param>
+			internal void SerializeArrayNode<T>(int arrayNode, ref T[] target, string key = null)
 			{
 				int count = _tape.CountOf(arrayNode);
 
@@ -1370,8 +1530,27 @@ namespace Beamable.Serialization
 				}
 
 				int node = _tape.FirstChild(arrayNode);
-				for (int i = 0; i < count; ++i)
+				for (int i = 0; ; ++i)
 				{
+					// nobody has the list of a whole document. For a member see ListIfChanged.
+					IList changed = key == null ? null : ListIfChanged(arrayNode, key);
+					if (changed != null)
+					{
+						for (; i < changed.Count; ++i)
+						{
+							object fromList = null;
+							CreateElemType(typeof(T), changed[i], ref fromList);
+							target[i] = fromList == null ? default(T) : (T)fromList;
+						}
+
+						return;
+					}
+
+					if (i >= count)
+					{
+						return;
+					}
+
 					object elem = null;
 					CreateElemFromNode(typeof(T), node, ref elem);
 
@@ -1541,8 +1720,28 @@ namespace Beamable.Serialization
 						filled.Clear();
 						int count = _tape.CountOf(arrayNode);
 						int node = _tape.FirstChild(arrayNode);
-						for (int j = 0; j < count; ++j)
+						for (int j = 0; ; ++j)
 						{
+							IList changed = ListIfChanged(arrayNode, key);
+							if (changed != null)
+							{
+								for (; j < changed.Count; ++j)
+								{
+									object fromList = null;
+									if (CreateElemType(elemType, changed[j], ref fromList))
+									{
+										filled.Add(fromList);
+									}
+								}
+
+								break;
+							}
+
+							if (j >= count)
+							{
+								break;
+							}
+
 							object elem = null;
 							if (CreateElemFromNode(elemType, node, ref elem))
 							{
@@ -1584,7 +1783,7 @@ namespace Beamable.Serialization
 
 					if (_tape.KindOf(arrayNode) == JsonTapeKind.Array && KeepsNoList(typeof(T)))
 					{
-						SerializeArrayNode(arrayNode, ref target);
+						SerializeArrayNode(arrayNode, ref target, key);
 						return true;
 					}
 
@@ -1744,7 +1943,7 @@ namespace Beamable.Serialization
 				{
 					if (dataType.IsPrimitive)
 					{
-						target = Enum.ToObject(elemType, data);
+						target = Enum.ToObject(elemType, JsonNumber.ForEnum(elemType, data));
 					}
 					else
 					{
