@@ -86,7 +86,7 @@ public class ContentSerializerGoldenTests
 
 		var cache = new ContentTypeReflectionCache();
 		cache.OnSetupForCacheGeneration();
-		cache.OnBaseTypeOfInterestFound(cache.BaseTypesOfInterest[0], new[] { typeof(GoldenContent), typeof(GoldenSmallContent), typeof(GoldenTwinContent), typeof(GoldenTwinHolderContent) });
+		cache.OnBaseTypeOfInterestFound(cache.BaseTypesOfInterest[0], new[] { typeof(GoldenContent), typeof(GoldenSmallContent), typeof(GoldenTwinContent), typeof(GoldenTwinHolderContent), typeof(GoldenLargeNumberContent) });
 		_probe = new Probe();
 
 		_previousDebug = Debug.Instance;
@@ -204,6 +204,55 @@ public class ContentSerializerGoldenTests
 		var content = new GoldenContent();
 		content.SetIdAndVersion("goldenSerializer.empty", null);
 		return content;
+	}
+
+	// ---- whole numbers above long.MaxValue. The parser gives one as a ulong, where it gave a double.
+
+	[TestCase(9223372036854775808UL)]
+	[TestCase(9223372036854775809UL)]
+	[TestCase(15000000000000000000UL)]
+	[TestCase(18446744073709551615UL)]
+	public void A_ulong_above_the_largest_long_survives_a_round_trip(ulong value)
+	{
+		var content = new GoldenLargeNumberContent
+		{
+			unsignedId = value,
+			ids = new List<ulong> { value, 1 },
+			part = new GoldenLargeNumbers { unsignedId = value, ids = new List<ulong> { 2, value } },
+			parts = new List<GoldenLargeNumbers> { new GoldenLargeNumbers { unsignedId = value } }
+		};
+		content.SetIdAndVersion("goldenLargeNumbers.sample", "1");
+
+		var written = ClientContentSerializer.SerializeContent(content);
+		Assert.That(written, Does.Contain(value.ToString(CultureInfo.InvariantCulture)), "the number is written with its digits");
+
+		var read = ClientContentSerializer.DeserializeContent<GoldenLargeNumberContent>(written);
+		Assert.That(read.ContentException, Is.Null);
+		Assert.That(read.unsignedId, Is.EqualTo(value));
+		Assert.That(read.ids, Is.EqualTo(new[] { value, 1UL }));
+		Assert.That(read.part.unsignedId, Is.EqualTo(value), "in an object of the content");
+		Assert.That(read.part.ids, Is.EqualTo(new[] { 2UL, value }));
+		Assert.That(read.parts[0].unsignedId, Is.EqualTo(value), "in an object of a list");
+		Assert.That(ClientContentSerializer.SerializeContent(read), Is.EqualTo(written));
+	}
+
+	[TestCase("9223372036854775808", 9223372036854775808d)]
+	[TestCase("15000000000000000000", 15000000000000000000d)]
+	[TestCase("18446744073709551615", 18446744073709551615d)]
+	public void A_double_field_takes_a_whole_number_above_the_largest_long(string number, double expected)
+	{
+		// the case of the Play Mode tests: the field is a double and the JSON has no fraction.
+		var json = "{\"id\":\"goldenLargeNumbers.read\",\"version\":\"1\",\"properties\":{\"big\":{\"data\":" + number + "},"
+		           + "\"part\":{\"data\":{\"big\":" + number + ",\"unsignedId\":" + number + "}},"
+		           + "\"parts\":{\"data\":[{\"big\":" + number + "}]}}}";
+
+		var read = ClientContentSerializer.DeserializeContent<GoldenLargeNumberContent>(json);
+
+		Assert.That(read.ContentException, Is.Null);
+		Assert.That(read.big, Is.EqualTo(expected));
+		Assert.That(read.part.big, Is.EqualTo(expected), "in an object of the content");
+		Assert.That(read.part.unsignedId, Is.EqualTo(ulong.Parse(number, CultureInfo.InvariantCulture)));
+		Assert.That(read.parts[0].big, Is.EqualTo(expected), "in an object of a list");
 	}
 
 	// ---- writing

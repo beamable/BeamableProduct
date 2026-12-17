@@ -878,6 +878,9 @@ namespace Test
 		StringAssert.Contains("public OptionalArrayOfStatsValue ArrayValue", src);
 		StringAssert.Contains("public string ToJson()", src);
 		StringAssert.Contains("public void SerializeAt(", src);
+
+		// a whole number above long.MaxValue is a ulong in the tree, and goes to the number branch.
+		StringAssert.Contains("if (raw is ulong vULong_)     { target.DoubleValue = (double)vULong_; return; }", src);
 	}
 
 	[Test]

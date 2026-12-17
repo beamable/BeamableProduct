@@ -505,7 +505,7 @@ namespace Beamable.Serialization
 					}
 					else
 					{
-						value = (T)Enum.ToObject(typeof(T), current);
+						value = (T)Enum.ToObject(typeof(T), JsonNumber.ForEnum(typeof(T), current));
 					}
 				}
 			}

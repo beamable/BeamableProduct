@@ -57,8 +57,9 @@ This package is released together with the Beamable CLI and the other Beamable N
   to 17 of its digits, so `9223372036854775809` came back as `9223372036854775808`. Every typed read is exact with
   it, and writing the tree again gives the same digits. Code that takes a number of the tree with a cast, such as
   `(double)tree["id"]`, throws `InvalidCastException` for such a number; `Convert.ToDouble` and `Convert.ToUInt64`
-  take every number. A number with a fraction or an exponent, one above `ulong.MaxValue` and one below
-  `long.MinValue` are a `double`, as before.
+  take every number, and so do `ArrayDict.TryGetDouble` and `TryGetString`. Apart from being exact, such a number
+  is read as it was when it was a `double`: an enum that is not an enum of ulongs refuses it. A number with a
+  fraction or an exponent, one above `ulong.MaxValue` and one below `long.MinValue` are a `double`, as before.
 - `Json.Serialize` and `Json.Deserialize<T>` no longer use reflection to list the fields of an object each time they
   see it. The list is built on the first use of a type and reused. The JSON that is written and the objects that are
   read are the same as before.

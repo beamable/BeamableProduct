@@ -261,3 +261,24 @@ public class GoldenTwinHolderContent : ContentObject
 	public GoldenTwins twins;
 	public List<GoldenTwinsWithOptional> list;
 }
+
+/// <summary>
+/// Whole numbers above <see cref="long.MaxValue"/>, at the top of a content object and inside an object of it.
+/// </summary>
+[Serializable]
+public class GoldenLargeNumbers
+{
+	public ulong unsignedId;
+	public double big;
+	public List<ulong> ids;
+}
+
+[ContentType("goldenLargeNumbers")]
+public class GoldenLargeNumberContent : ContentObject
+{
+	public ulong unsignedId;
+	public double big;
+	public List<ulong> ids;
+	public GoldenLargeNumbers part;
+	public List<GoldenLargeNumbers> parts;
+}

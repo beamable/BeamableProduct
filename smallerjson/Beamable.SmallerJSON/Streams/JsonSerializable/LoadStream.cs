@@ -1741,7 +1741,7 @@ namespace Beamable.Serialization
 				{
 					if (dataType.IsPrimitive)
 					{
-						target = Enum.ToObject(elemType, data);
+						target = Enum.ToObject(elemType, JsonNumber.ForEnum(elemType, data));
 					}
 					else
 					{
