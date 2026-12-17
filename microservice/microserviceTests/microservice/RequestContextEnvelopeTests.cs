@@ -356,12 +356,12 @@ public class RequestContextEnvelopeTests
     public void TheEnvelopeReaderRefusesExactlyWhatTheDocumentParserRefuses()
     {
         int checkedCount = 0;
-        void Check(byte[] message, string what)
+        foreach (var (message, what) in EveryWholeMessageCutAndChanged())
         {
             if (message.Length == 0)
             {
                 // the connection does not hand over an empty message.
-                return;
+                continue;
             }
 
             checkedCount++;
@@ -369,13 +369,23 @@ public class RequestContextEnvelopeTests
                 what + ": " + Encoding.UTF8.GetString(message) + " [" + BitConverter.ToString(message) + "]");
         }
 
+        Assert.That(checkedCount, Is.GreaterThan(9000));
+    }
+
+    /// <summary>
+    /// Every one of <see cref="WholeMessages"/>: cut short at every place, with every byte changed to each of
+    /// the bytes that mean something in JSON, with every byte removed, with text after it, twice, and with a
+    /// byte order mark in front.
+    /// </summary>
+    internal static IEnumerable<(byte[] message, string what)> EveryWholeMessageCutAndChanged()
+    {
         byte[] replacements = Encoding.ASCII.GetBytes("{}[]\",:\\ 0-.eEtn/x\u0001");
         foreach (var whole in WholeMessages)
         {
             var bytes = Encoding.UTF8.GetBytes(whole);
             for (int length = 0; length <= bytes.Length; length++)
             {
-                Check(bytes.AsSpan(0, length).ToArray(), "cut at " + length);
+                yield return (bytes.AsSpan(0, length).ToArray(), "cut at " + length);
             }
 
             for (int at = 0; at < bytes.Length; at++)
@@ -384,19 +394,103 @@ public class RequestContextEnvelopeTests
                 {
                     var changed = (byte[])bytes.Clone();
                     changed[at] = replacement;
-                    Check(changed, "byte " + at + " changed");
+                    yield return (changed, "byte " + at + " changed");
                 }
 
                 var without = bytes.Take(at).Concat(bytes.Skip(at + 1)).ToArray();
-                Check(without, "byte " + at + " removed");
+                yield return (without, "byte " + at + " removed");
             }
 
-            Check(bytes.Concat(Encoding.ASCII.GetBytes(" x")).ToArray(), "text after");
-            Check(bytes.Concat(bytes).ToArray(), "twice");
-            Check(new byte[] { 0xEF, 0xBB, 0xBF }.Concat(bytes).ToArray(), "byte order mark");
+            yield return (bytes.Concat(Encoding.ASCII.GetBytes(" x")).ToArray(), "text after");
+            yield return (bytes.Concat(bytes).ToArray(), "twice");
+            yield return (new byte[] { 0xEF, 0xBB, 0xBF }.Concat(bytes).ToArray(), "byte order mark");
+        }
+    }
+
+    /// <summary>
+    /// What the connection did with a message before there were handlers of raw messages: it gave the bytes
+    /// to <see cref="JsonDocument.ParseAsync"/> as a stream, and ended when that threw.
+    /// </summary>
+    internal static bool ParsingItAsAStreamThrows(byte[] message)
+    {
+        try
+        {
+            using var stream = new System.IO.MemoryStream(message);
+            using var document = JsonDocument.ParseAsync(stream).GetAwaiter().GetResult();
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>The reader of raw messages of the service: text that is not JSON throws, anything else wrong with a message is kept.</summary>
+    internal static Action<IConnection, long, System.Diagnostics.Stopwatch> ReadAsTheServiceDoes(ReadOnlyMemory<byte> message)
+    {
+        try
+        {
+            RequestContextExtensions.TryBuildRequestContext(message, Args, out _);
+        }
+        catch (JsonException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // kept, and thrown where the message is handled.
         }
 
-        Assert.That(checkedCount, Is.GreaterThan(9000));
+        return (_, _, _) => { };
+    }
+
+    private static bool ReceivingItThrows(byte[] message, bool rawHandler, bool documentHandler)
+    {
+        try
+        {
+            EasyWebSocket.ReadReceived(message, rawHandler ? ReadAsTheServiceDoes : null, documentHandler, out var handleRaw, out var document);
+            Assert.That(handleRaw != null, Is.EqualTo(rawHandler), "a handler of raw messages gets every message that is JSON");
+            Assert.That(document != null, Is.EqualTo(documentHandler), "and so does a handler of documents");
+            document?.Dispose();
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The connection ends on the messages it ended on before, whoever handles messages, and also when nobody
+    /// does yet. Every message of the comparison above, each also with a byte order mark in front, and the
+    /// messages without any text.
+    /// </summary>
+    [Test]
+    public void AReceivedMessageEndsTheConnectionExactlyWhenParsingItAsAStreamDid()
+    {
+        var mark = new byte[] { 0xEF, 0xBB, 0xBF };
+        var messages = EveryWholeMessageCutAndChanged().ToList();
+        messages.AddRange(OddText().Select(odd => ((byte[])odd.Arguments[0], odd.TestName)));
+        messages.Add((mark, "only a byte order mark"));
+        messages.Add((mark.Concat(mark).ToArray(), "two byte order marks"));
+        messages.Add((mark.Concat(Encoding.ASCII.GetBytes("  ")).ToArray(), "a byte order mark and spaces"));
+
+        int checkedCount = 0;
+        foreach (var (message, what) in messages)
+        {
+            foreach (var received in new[] { message, mark.Concat(message).ToArray() })
+            {
+                bool before = ParsingItAsAStreamThrows(received);
+                string described = what + ": " + Encoding.UTF8.GetString(received) + " [" + BitConverter.ToString(received) + "]";
+                Assert.That(ReceivingItThrows(received, rawHandler: true, documentHandler: false), Is.EqualTo(before), "a handler of raw messages, " + described);
+                Assert.That(ReceivingItThrows(received, rawHandler: false, documentHandler: true), Is.EqualTo(before), "a handler of documents, " + described);
+                Assert.That(ReceivingItThrows(received, rawHandler: true, documentHandler: true), Is.EqualTo(before), "both handlers, " + described);
+                Assert.That(ReceivingItThrows(received, rawHandler: false, documentHandler: false), Is.EqualTo(before), "no handler yet, " + described);
+                checkedCount++;
+            }
+        }
+
+        Assert.That(checkedCount, Is.GreaterThan(18000));
     }
 
     private static IEnumerable<TestCaseData> OddText()

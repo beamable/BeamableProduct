@@ -644,24 +644,14 @@ namespace Beamable.Server
 						message = Encoding.UTF8.GetBytes(decompressed);
 					}
 
-					// The message is read here, before the next one is received. A handler of documents gets it
-					// parsed; a handler of raw messages reads it with a reader of its own. When either throws, as
-					// they do for text that is not JSON, the catch below ends the connection, and no message
-					// that came after this one is handed to anyone.
+					// The message is read here, before the next one is received. When that throws, as it does
+					// for text that is not JSON, the catch below ends the connection, and no message that came
+					// after this one is handed to anyone. A frame without a byte is not a message.
 					JsonDocument document = null;
 					Action<IConnection, long, Stopwatch> handleRaw = null;
 					if (byteCount > 0)
 					{
-						var readRaw = _readRawMessage;
-						if (readRaw != null)
-						{
-							handleRaw = readRaw(message);
-						}
-
-						if (_onMessage != null)
-						{
-							document = JsonDocument.Parse(message);
-						}
+						ReadReceived(message, _readRawMessage, _onMessage != null, out handleRaw, out document);
 					}
 					cpu.EndSample();
 
@@ -686,6 +676,55 @@ namespace Beamable.Server
 			}
 		}
 
+
+		/// <summary>
+		/// Reads a message that was received, for whoever handles messages at this moment.
+		///
+		/// Which text ends the connection does not depend on who handles messages, or on whether anybody
+		/// does. It is the text that <see cref="JsonDocument.ParseAsync"/> refuses when it is given the message
+		/// as a stream, which is how every message was read before there were handlers of raw messages:
+		/// text that is not JSON, and a message without any text, which is what a compressed frame of
+		/// nothing is. A byte order mark in front of the text is skipped, as a stream skips it.
+		/// </summary>
+		/// <param name="received">the bytes of the message, after a binary frame was decompressed</param>
+		/// <param name="readRaw">the reader of the handler of raw messages, or null. It throws
+		/// <see cref="JsonException"/> for exactly the text a document parser refuses.</param>
+		/// <param name="hasDocumentHandler">whether a handler of documents is there</param>
+		/// <param name="handleRaw">what to run for the message, when there is a handler of raw messages</param>
+		/// <param name="document">the message, when there is a handler of documents</param>
+		/// <exception cref="JsonException">the message is not JSON. The connection ends.</exception>
+		internal static void ReadReceived(byte[] received,
+			Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> readRaw, bool hasDocumentHandler,
+			out Action<IConnection, long, Stopwatch> handleRaw, out JsonDocument document)
+		{
+			handleRaw = null;
+			document = null;
+
+			ReadOnlyMemory<byte> message = received;
+			if (received.Length >= 3 && received[0] == 0xEF && received[1] == 0xBB && received[2] == 0xBF)
+			{
+				message = message.Slice(3);
+			}
+
+			if (message.IsEmpty || (readRaw == null && !hasDocumentHandler))
+			{
+				// Nobody is given this message: there is nothing in it, or no handler was registered yet.
+				// It is parsed all the same, and thrown away, so that text that is not JSON ends the
+				// connection now as it does a moment later. Without any text the parser throws.
+				JsonDocument.Parse(message).Dispose();
+				return;
+			}
+
+			if (readRaw != null)
+			{
+				handleRaw = readRaw(message);
+			}
+
+			if (hasDocumentHandler)
+			{
+				document = JsonDocument.Parse(message);
+			}
+		}
 
 		private void EmitMessage(Action<IConnection, long, Stopwatch> handleRaw, JsonDocument doc, Stopwatch stopwatch)
 		{
