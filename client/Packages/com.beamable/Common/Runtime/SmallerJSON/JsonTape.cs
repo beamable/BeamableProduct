@@ -100,8 +100,12 @@ namespace Beamable.Serialization.SmallerJSON
 		// the dictionaries that the one that is reading itself has made so far. They join the
 		// others when it is done: nothing looks for them before that, and the list of the others
 		// stays sorted while it is searched.
-		private ArrayDict[] _parsed;
-		private int _parsedCount;
+		// They are kept for the thread and not for the tape: a thread has one dictionary reading itself
+		// at a time, and a tape, which is made for every document, is no larger for it.
+		[ThreadStatic]
+		private static ArrayDict[] _parsed;
+		[ThreadStatic]
+		private static int _parsedCount;
 
 		// the part of the text that dictionaries have read themselves from, as one stretch from
 		// the first of them to the end of the last. A dictionary can only be changed after it has
