@@ -106,6 +106,22 @@ namespace Beamable.Serialization.SmallerJSON
 		private int _readLow = int.MaxValue;
 		private int _readHigh;
 
+		// the members that a reader is in the middle of, innermost last. See Watch.
+		private Watched[] _watches;
+		private int _watchCount;
+
+		// the array of the last tape that was given back on this thread, as _cachedSlots is.
+		[ThreadStatic]
+		private static Watched[] _cachedWatches;
+
+		private struct Watched
+		{
+			public ArrayDict Owner;
+			public string Key;
+			public object Value;
+			public bool Read;
+		}
+
 		private JsonTape() { }
 
 		/// <summary>
@@ -168,6 +184,19 @@ namespace Beamable.Serialization.SmallerJSON
 			if (slots.Length <= MaxRetainedSlots && _cachedSlots == null)
 			{
 				_cachedSlots = slots;
+			}
+
+			var watches = _watches;
+			if (watches != null)
+			{
+				// a reader that was left by an exception did not take its own back.
+				Array.Clear(watches, 0, _watchCount);
+				_watches = null;
+				_watchCount = 0;
+				if (_cachedWatches == null)
+				{
+					_cachedWatches = watches;
+				}
 			}
 		}
 
@@ -442,6 +471,18 @@ namespace Beamable.Serialization.SmallerJSON
 						_readLow = Math.Min(_readLow, start);
 						_readHigh = Math.Max(_readHigh, Math.Max(parser.Position, start + 1));
 						dictionary.Fill(parsed);
+
+						// before the dictionary can be used, and so before a member of it can be replaced.
+						for (int i = 0; i < _watchCount; i++)
+						{
+							if (ReferenceEquals(_watches[i].Owner, dictionary) && !_watches[i].Read)
+							{
+								object held;
+								dictionary.TryGetValue(_watches[i].Key, out held);
+								_watches[i].Value = held;
+								_watches[i].Read = true;
+							}
+						}
 					}
 
 					for (int i = 0; i < _parsedCount; i++)
@@ -488,6 +529,81 @@ namespace Beamable.Serialization.SmallerJSON
 			// the value ends before the node after it starts.
 			int after = _slots[at + 3];
 			return after >= _count || _slots[after * Slots + 1] > _readLow;
+		}
+
+		/// <summary>
+		/// Say that a member of an object is about to be read from the tape, piece by piece: the elements
+		/// of the list that is the member <paramref name="key"/> of the object that <paramref name="owner"/>
+		/// is the dictionary of, which has not read itself from the text.
+		///
+		/// The list of the tree does not exist then. It is made when the dictionary reads itself, which
+		/// the model of an element can cause in the middle of the read, and which the same model can
+		/// follow by putting another value in the place of the list. A reader of a whole tree took the
+		/// list once, before any of that, and goes on in it whatever happens to the dictionary. For a
+		/// reader of the tape to do the same, the tape keeps what the dictionary held for the key at the
+		/// moment it read itself: <see cref="TryGetWatched"/> gives it.
+		///
+		/// Reads are nested, and end in the order they began in reverse: <see cref="Unwatch"/> ends this
+		/// one, and with it any that began after it and was left without ending.
+		/// </summary>
+		/// <returns>what <see cref="TryGetWatched"/> and <see cref="Unwatch"/> are given.</returns>
+		public int Watch(System.Collections.Generic.IDictionary<string, object> owner, string key)
+		{
+			var watches = _watches;
+			int at = _watchCount;
+			if (watches == null)
+			{
+				watches = _cachedWatches ?? new Watched[8];
+				_cachedWatches = null;
+				_watches = watches;
+			}
+			else if (at == watches.Length)
+			{
+				Array.Resize(ref _watches, at * 2);
+				watches = _watches;
+			}
+
+			watches[at].Owner = owner as ArrayDict;
+			watches[at].Key = key;
+			_watchCount = at + 1;
+			return at;
+		}
+
+		/// <summary>
+		/// What the dictionary held for the member of <paramref name="watch"/> when it read itself from the
+		/// text. False while it has not: the member is then still what the tape says, apart from what
+		/// <see cref="MayHaveChanged"/> tells of the objects in it.
+		/// </summary>
+		public bool TryGetWatched(int watch, out object value)
+		{
+			if ((uint)watch < (uint)_watchCount && _watches[watch].Read)
+			{
+				value = _watches[watch].Value;
+				return true;
+			}
+
+			value = null;
+			return false;
+		}
+
+		/// <summary>
+		/// End the read that <see cref="Watch"/> began. Nothing is kept of it.
+		/// </summary>
+		public void Unwatch(int watch)
+		{
+			int count = _watchCount;
+			if ((uint)watch >= (uint)count)
+			{
+				return;
+			}
+
+			var watches = _watches;
+			for (int i = count - 1; i >= watch; --i)
+			{
+				watches[i] = default(Watched);
+			}
+
+			_watchCount = watch;
 		}
 
 		/// <summary>

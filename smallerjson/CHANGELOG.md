@@ -74,9 +74,9 @@ This package is released together with the Beamable CLI and the other Beamable N
   in whatever order, so a change made through one reference is seen through every other. A serializer that reads
   from `curDict` directly costs a second parse of that object.
   A change that a serializer makes to such a dictionary, or to a list in it, is seen by every later read, also by a
-  read of a dictionary, list or array that is under way when the change is made. One case differs from a read of a
-  tree that was made first: when the member that is being read is a list, and the dictionary is given another list in
-  its place while the elements are read, the read goes on in the new list and not in the one it began with.
+  read of a dictionary, list or array that is under way when the change is made. Such a read goes on in the
+  dictionary or list it began with, as a read of a tree that was made first does: when the member is given another
+  value while its elements are read, that value is what the next read of the member finds.
 
 ### Fixed
 

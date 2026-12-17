@@ -218,6 +218,8 @@ namespace Beamable.Serialization
 			/// A list for the array at <paramref name="arrayNode"/>, the member <paramref name="key"/>,
 			/// that is used to read from and then forgotten. The objects in it are the dictionaries
 			/// the tape has for them; a list inside it is a copy of its own.
+			///
+			/// Whoever gets it says when the read is over, with <see cref="DoneReadingFrom"/>.
 			/// </summary>
 			private IList ListToReadFrom(int arrayNode, string key)
 			{
@@ -230,68 +232,82 @@ namespace Beamable.Serialization
 					node = _tape.Next(node);
 				}
 
-				return new ListReadFromTape(this, arrayNode, key, list);
+				return new ListReadFromTape(_tape, arrayNode, _tape.Watch(curDict, key), list);
 			}
 
 			/// <summary>
-			/// The list of the member <paramref name="key"/> as the tree holds it, when it can have
-			/// been changed since the stream began to read the array at <paramref name="arrayNode"/>
-			/// from the tape. Null when it cannot have been, which is the usual answer.
-			///
-			/// The list of the tree is made when the dictionary of the object around it reads itself
-			/// from the text. The model of an element can make that happen while the elements are
-			/// read, through a dictionary it was given earlier, and can then change the list: put
-			/// another element in a place that was not read yet, add one, take one away. With the
-			/// whole tree made first, the elements are read from that very list, so the rest of
-			/// them is read as it is then. A reader of the tape asks here before every element, and
-			/// goes on in the list it is given.
-			///
-			/// When the member is no longer a list, or is gone, nothing is given: the list that the
-			/// text describes is then out of reach, and it is what the tape still says.
+			/// The read from a list that <see cref="ExtractList"/> gave is over.
 			/// </summary>
-			private IList ListIfChanged(int arrayNode, string key)
+			private static void DoneReadingFrom(IList list)
 			{
-				if (!_tape.MayHaveChanged(arrayNode) || UsesTape)
-				{
-					return null;
-				}
-
-				object now;
-				return curDict.TryGetValue(key, out now) ? now as IList : null;
+				(list as ListReadFromTape)?.Done();
 			}
+
+			// How a list is read from the tape when its elements are models.
+			//
+			// The list of the tree is made when the dictionary of the object around it reads itself
+			// from the text. The model of an element can make that happen while the elements are
+			// read, through a dictionary it was given earlier, and can then change the list: put
+			// another element in a place that was not read yet, add one, take one away. It can also
+			// put another list in the place of that one, or take the member away.
+			//
+			// With the whole tree made first, the list is taken once and its elements are read from
+			// that very list: the rest of them is read as that list is then, and a list that took its
+			// place in the dictionary is not looked at. A reader of the tape does the same. It tells
+			// the tape which member it reads (JsonTape.Watch), asks before every element whether the
+			// dictionary has read itself, and goes on in the list that the dictionary held at that
+			// moment, which the tape kept for it.
 
 			/// <summary>
 			/// The list that <see cref="ListToReadFrom"/> gives. It is the elements of the tape
-			/// until the list of the tree can have been changed, and that list from then on: see
-			/// <see cref="ListIfChanged"/>. It is asked while the stream reads the object that the
-			/// member belongs to, which is so for a reader that walks it.
+			/// until the dictionary around the member has read itself from the text, and the list
+			/// that was made for the member then from there on, whatever the dictionary holds
+			/// for the member later. It is asked while the stream reads the object that the member
+			/// belongs to, which is so for a reader that walks it.
 			/// </summary>
 			private sealed class ListReadFromTape : IList
 			{
-				private readonly LoadStream _stream;
+				private readonly JsonTape _tape;
 				private readonly int _arrayNode;
-				private readonly string _key;
 				private readonly List<object> _fromTape;
-				private IList _changed;
+				private int _watch;
+				private IList _inTree;
 
-				public ListReadFromTape(LoadStream stream, int arrayNode, string key, List<object> fromTape)
+				public ListReadFromTape(JsonTape tape, int arrayNode, int watch, List<object> fromTape)
 				{
-					_stream = stream;
+					_tape = tape;
 					_arrayNode = arrayNode;
-					_key = key;
+					_watch = watch;
 					_fromTape = fromTape;
+				}
+
+				/// <summary>The read is over: the tape keeps nothing for it any longer.</summary>
+				public void Done()
+				{
+					if (_watch >= 0)
+					{
+						// asked once more, so that a list that is still used after this stays the same one.
+						IList last = Now;
+						_tape.Unwatch(_watch);
+						_watch = -1;
+						_inTree = last;
+					}
 				}
 
 				private IList Now
 				{
 					get
 					{
-						if (_changed == null)
+						if (_inTree == null && _watch >= 0 && _tape.MayHaveChanged(_arrayNode))
 						{
-							_changed = _stream.ListIfChanged(_arrayNode, _key);
+							object held;
+							if (_tape.TryGetWatched(_watch, out held))
+							{
+								_inTree = held as IList;
+							}
 						}
 
-						return _changed ?? _fromTape;
+						return _inTree ?? _fromTape;
 					}
 				}
 
@@ -1326,7 +1342,15 @@ namespace Beamable.Serialization
 					return false;
 				}
 
-				InternalSerializeILList<T>(list, ill);
+				try
+				{
+					InternalSerializeILList<T>(list, ill);
+				}
+				finally
+				{
+					DoneReadingFrom(list);
+				}
+
 				return true;
 			}
 
@@ -1526,34 +1550,46 @@ namespace Beamable.Serialization
 					target = new T[count];
 				}
 
-				int node = _tape.FirstChild(arrayNode);
-				for (int i = 0; ; ++i)
+				// nobody has the list of a whole document. For a member see ListReadFromTape.
+				JsonTape tape = _tape;
+				int watch = key != null ? tape.Watch(curDict, key) : -1;
+				try
 				{
-					// nobody has the list of a whole document. For a member see ListIfChanged.
-					IList changed = key != null && _tape.MayHaveChanged(arrayNode) ? ListIfChanged(arrayNode, key) : null;
-					if (changed != null)
+					int node = tape.FirstChild(arrayNode);
+					for (int i = 0; ; ++i)
 					{
-						for (; i < changed.Count; ++i)
+						// one comparison for every element while no dictionary has read itself.
+						object held;
+						if (watch >= 0 && tape.MayHaveChanged(arrayNode) && tape.TryGetWatched(watch, out held) && held is IList inTree)
 						{
-							object fromList = null;
-							CreateElemType(typeof(T), changed[i], ref fromList);
-							target[i] = fromList == null ? default(T) : (T)fromList;
+							// the array has the length the list had when the read began. A list that has
+							// grown since does not fit, which is an error here as it is from a tree.
+							for (; i < inTree.Count; ++i)
+							{
+								object fromList = null;
+								CreateElemType(typeof(T), inTree[i], ref fromList);
+								target[i] = fromList == null ? default(T) : (T)fromList;
+							}
+
+							return;
 						}
 
-						return;
+						if (i >= count)
+						{
+							return;
+						}
+
+						object elem = null;
+						CreateElemFromNode(typeof(T), node, ref elem);
+
+						// an element that could not be made was reported, and is left empty.
+						target[i] = elem == null ? default(T) : (T)elem;
+						node = tape.Next(node);
 					}
-
-					if (i >= count)
-					{
-						return;
-					}
-
-					object elem = null;
-					CreateElemFromNode(typeof(T), node, ref elem);
-
-					// an element that could not be made was reported, and is left empty.
-					target[i] = elem == null ? default(T) : (T)elem;
-					node = _tape.Next(node);
+				}
+				finally
+				{
+					tape.Unwatch(watch);
 				}
 			}
 
@@ -1715,38 +1751,47 @@ namespace Beamable.Serialization
 						// replace or merge with no id
 						var filled = value != null ? value : new TList();
 						filled.Clear();
-						int count = _tape.CountOf(arrayNode);
-						int node = _tape.FirstChild(arrayNode);
-						for (int j = 0; ; ++j)
+						JsonTape tape = _tape;
+						int count = tape.CountOf(arrayNode);
+						int node = tape.FirstChild(arrayNode);
+						int watch = tape.Watch(curDict, key);
+						try
 						{
-							// one comparison for every element while no dictionary has read itself.
-							IList changed = _tape.MayHaveChanged(arrayNode) ? ListIfChanged(arrayNode, key) : null;
-							if (changed != null)
+							for (int j = 0; ; ++j)
 							{
-								for (; j < changed.Count; ++j)
+								// one comparison for every element while no dictionary has read itself.
+								object held;
+								if (tape.MayHaveChanged(arrayNode) && tape.TryGetWatched(watch, out held) && held is IList inTree)
 								{
-									object fromList = null;
-									if (CreateElemType(elemType, changed[j], ref fromList))
+									for (; j < inTree.Count; ++j)
 									{
-										filled.Add(fromList);
+										object fromList = null;
+										if (CreateElemType(elemType, inTree[j], ref fromList))
+										{
+											filled.Add(fromList);
+										}
 									}
+
+									break;
 								}
 
-								break;
-							}
+								if (j >= count)
+								{
+									break;
+								}
 
-							if (j >= count)
-							{
-								break;
-							}
+								object elem = null;
+								if (CreateElemFromNode(elemType, node, ref elem))
+								{
+									filled.Add(elem);
+								}
 
-							object elem = null;
-							if (CreateElemFromNode(elemType, node, ref elem))
-							{
-								filled.Add(elem);
+								node = tape.Next(node);
 							}
-
-							node = _tape.Next(node);
+						}
+						finally
+						{
+							tape.Unwatch(watch);
 						}
 
 						value = filled;
@@ -1764,7 +1809,15 @@ namespace Beamable.Serialization
 				}
 
 				var target = value != null ? value : new TList();
-				InternalSerializeList<TList>(list, target);
+				try
+				{
+					InternalSerializeList<TList>(list, target);
+				}
+				finally
+				{
+					DoneReadingFrom(list);
+				}
+
 				value = target;
 				return true;
 			}

@@ -757,7 +757,30 @@ public class TapeChangeThenReadTests
 		return made;
 	}
 
-	private const int ChangesDuringAWalk = 12;
+	/// <summary>Another value for a member: a list, or a dictionary, of <paramref name="count"/> nodes that the text does not have.</summary>
+	private static object Another(object old, int count)
+	{
+		if (old is IList)
+		{
+			var list = new List<object>();
+			for (int i = 0; i < count; i++)
+			{
+				list.Add(MadeNode(50 + i));
+			}
+
+			return list;
+		}
+
+		var dictionary = new ArrayDict();
+		for (int i = 0; i < count; i++)
+		{
+			dictionary[((char)('a' + i)).ToString()] = MadeNode(50 + i);
+		}
+
+		return dictionary;
+	}
+
+	private const int ChangesDuringAWalk = 20;
 
 	/// <summary>
 	/// Change what was kept. False when this kind of change does not apply to it.
@@ -776,6 +799,52 @@ public class TapeChangeThenReadTests
 					return true;
 				case 11:
 					return later.document.Remove(later.key);
+
+				// the member gets another value of every size: shorter than what is read, as long, longer.
+				case 12:
+					later.document[later.key] = Another(later.document[later.key], 1);
+					return true;
+				case 13:
+					later.document[later.key] = Another(later.document[later.key], 3);
+					return true;
+				case 14:
+					later.document[later.key] = Another(later.document[later.key], ((ICollection)later.document[later.key]).Count);
+					return true;
+				case 15:
+					// and a value that is not a container at all.
+					later.document[later.key] = 5L;
+					return true;
+				case 16:
+				{
+					// what is read is changed first, and then another value takes its place.
+					object old = later.document[later.key];
+					ChangeDuringAWalk(2, old);
+					later.document[later.key] = Another(old, 1);
+					return true;
+				}
+				case 17:
+				{
+					// another value takes its place, and what is read is changed after that, by who kept it.
+					object old = later.document[later.key];
+					later.document[later.key] = Another(old, 3);
+					ChangeDuringAWalk(0, old);
+					ChangeDuringAWalk(2, old);
+					return true;
+				}
+				case 18:
+				{
+					object old = later.document[later.key];
+					later.document[later.key] = Another(old, 5);
+					later.document[later.key] = Another(old, 1);
+					return true;
+				}
+				case 19:
+				{
+					object old = later.document[later.key];
+					ChangeDuringAWalk(3, old);
+					later.document.Remove(later.key);
+					return true;
+				}
 				default:
 					return later.document.TryGetValue(later.key, out object member) && ChangeDuringAWalk(kind, member);
 			}
@@ -963,11 +1032,7 @@ public class TapeChangeThenReadTests
 				{
 					for (int change = 0; change < ChangesDuringAWalk; change++)
 					{
-						if (IsTheOneKnownDifference(key, hold, walk, change))
-						{
-							continue;
-						}
-
+						// every cell is compared: there is no kind of change that the tape is let off.
 						for (int when = 0; when < 9; when++)
 						{
 							string fromTree = Run(false, false, ChangedDuringTheWalk(key, hold, walk, change, when), WalkDocument);
@@ -1006,32 +1071,166 @@ public class TapeChangeThenReadTests
 	/// <summary>
 	/// The member is a list, and while its elements are read the dictionary of the document is given
 	/// another list in its place. With the whole tree made first the read goes on in the list it began
-	/// with. A read from the tape has no such list: the tree's list is made when the dictionary reads
-	/// itself, and by the time the read asks, the dictionary no longer holds it. So it goes on in the
-	/// list that is there now. See <see cref="A_list_that_is_replaced_as_a_whole_while_it_is_read_is_read_on_in_the_new_list"/>.
+	/// with: it took that list once. On a tape that list is made when the dictionary reads itself, which is
+	/// inside the very call that then puts another in its place, so the tape keeps it for the read: see
+	/// <see cref="JsonTape.Watch"/>. The read from the tape goes on in it too, whatever is done after.
 	/// </summary>
-	private static bool IsTheOneKnownDifference(string key, int hold, int walk, int change)
-	{
-		bool readsAList = walk >= 3 && walk <= 10;
-		return key == "list" && hold == 6 && change == 10 && readsAList;
-	}
-
 	[Test]
-	public void A_list_that_is_replaced_as_a_whole_while_it_is_read_is_read_on_in_the_new_list()
+	public void A_list_that_is_replaced_as_a_whole_while_it_is_read_is_read_on_in_the_list_it_began_with()
 	{
-		// the one cell of the comparison above that differs, written out so that it is a known answer.
-		int listOfModels = 3;
-		string fromTree = Run(false, false, ChangedDuringTheWalk("list", 6, listOfModels, 10, 1), WalkDocument);
-		string fromTape = Run(true, false, ChangedDuringTheWalk("list", 6, listOfModels, 10, 1), WalkDocument);
+		const int document = 6;
+		foreach (int replacedBy in new[] { 10, 12, 13, 14, 18 })
+		{
+			for (int walk = 3; walk <= 10; walk++)
+			{
+				string fromTree = Run(false, false, ChangedDuringTheWalk("list", document, walk, replacedBy, 1), WalkDocument);
+				string fromTape = Run(true, false, ChangedDuringTheWalk("list", document, walk, replacedBy, 1), WalkDocument);
 
-		Assert.That(fromTree, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4]4 Int32"), "the tree reads on in the list it began with");
-		Assert.That(fromTape, Does.StartWith(" -> [1 1][2 changes 2][52 52][53 53][54 54]5 Int32"), "the tape reads on in the list that took its place");
+				Assert.That(fromTree, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4]"), $"walk {walk}, change {replacedBy}: the tree reads on in the list it began with");
+				Assert.That(fromTape, Is.EqualTo(fromTree), $"walk {walk}, change {replacedBy}");
+			}
+		}
 
 		// a dictionary that is replaced as a whole is read on in the one the read began with, from either.
 		int dictionaryOfModels = 0;
-		fromTree = Run(false, false, ChangedDuringTheWalk("nodes", 6, dictionaryOfModels, 10, 1), WalkDocument);
-		fromTape = Run(true, false, ChangedDuringTheWalk("nodes", 6, dictionaryOfModels, 10, 1), WalkDocument);
-		Assert.That(fromTree, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4][\"a\",\"b\",\"c\",\"d\",]"));
+		string treeOfNodes = Run(false, false, ChangedDuringTheWalk("nodes", document, dictionaryOfModels, 10, 1), WalkDocument);
+		string tapeOfNodes = Run(true, false, ChangedDuringTheWalk("nodes", document, dictionaryOfModels, 10, 1), WalkDocument);
+		Assert.That(treeOfNodes, Does.StartWith(" -> [1 1][2 changes 2][3 3][4 4][\"a\",\"b\",\"c\",\"d\",]"));
+		Assert.That(tapeOfNodes, Is.EqualTo(treeOfNodes));
+	}
+
+	/// <summary>
+	/// The case of the review: the model of the first element puts another list in the place of the one
+	/// that is being read into an array.
+	/// </summary>
+	public sealed class ReplacesTheListItIsIn : JsonSerializable.ISerializable
+	{
+		[ThreadStatic] public static int replaceWith;
+		[ThreadStatic] public static bool intoAList;
+		[ThreadStatic] private static IDictionary<string, object> _parent;
+
+		public Element[] array;
+		public List<Element> list;
+
+		public void Serialize(JsonSerializable.IStreamSerializer s)
+		{
+			_parent = ((JsonSerializable.LoadStream)s).curDict;
+			if (intoAList)
+			{
+				s.SerializeList("nodes", ref list);
+			}
+			else
+			{
+				s.SerializeArray("nodes", ref array);
+			}
+		}
+
+		public IEnumerable<int> Read => (intoAList ? (IEnumerable<Element>)list : array).Select(element => element == null ? -1 : element.n);
+
+		public sealed class Element : JsonSerializable.ISerializable
+		{
+			public int n;
+
+			public void Serialize(JsonSerializable.IStreamSerializer s)
+			{
+				s.Serialize("n", ref n);
+				if (n == 1)
+				{
+					_parent["nodes"] = Another(new List<object>(), replaceWith);
+				}
+			}
+		}
+	}
+
+	[TestCase(3, false)]
+	[TestCase(1, false)]
+	[TestCase(2, false)]
+	[TestCase(0, false)]
+	[TestCase(3, true)]
+	[TestCase(1, true)]
+	[TestCase(0, true)]
+	public void A_list_that_the_model_of_its_first_element_replaces_is_read_as_it_was(int replaceWith, bool intoAList)
+	{
+		const string document = "{\"nodes\":[{\"n\":1},{\"n\":2}]}";
+		ReplacesTheListItIsIn.replaceWith = replaceWith;
+		ReplacesTheListItIsIn.intoAList = intoAList;
+
+		// three in the place of two threw IndexOutOfRangeException from the tape, and one gave [1, null].
+		var fromTree = JsonSerializable.FromJsonViaTree<ReplacesTheListItIsIn>(document);
+		var fromTape = JsonSerializable.FromJson<ReplacesTheListItIsIn>(document);
+
+		Assert.That(fromTree.Read, Is.EqualTo(new[] { 1, 2 }));
+		Assert.That(fromTape.Read, Is.EqualTo(new[] { 1, 2 }));
+	}
+
+	/// <summary>
+	/// A read that ends with an exception inside an element, which the model of the document catches. The
+	/// reads after it are what they are from a tree: nothing of the read that failed is left behind.
+	/// </summary>
+	public sealed class ReadsOnAfterAFailure : JsonSerializable.ISerializable
+	{
+		[ThreadStatic] public static int pass;
+		[ThreadStatic] private static IDictionary<string, object> _parent;
+
+		public string noted = "";
+
+		public void Serialize(JsonSerializable.IStreamSerializer s)
+		{
+			_parent = ((JsonSerializable.LoadStream)s).curDict;
+			for (pass = 0; pass < 4; pass++)
+			{
+				try
+				{
+					if (pass % 2 == 0)
+					{
+						Element[] array = null;
+						s.SerializeArray("nodes", ref array);
+						noted += "array " + string.Join(",", array.Select(element => element.n)) + ";";
+					}
+					else
+					{
+						List<Element> list = null;
+						s.SerializeList("other", ref list);
+						noted += "list " + string.Join(",", list.Select(element => element.n)) + ";";
+					}
+				}
+				catch (InvalidOperationException)
+				{
+					noted += "failed;";
+				}
+			}
+		}
+
+		public sealed class Element : JsonSerializable.ISerializable
+		{
+			public int n;
+
+			public void Serialize(JsonSerializable.IStreamSerializer s)
+			{
+				s.Serialize("n", ref n);
+				if (pass < 2 && n % 10 == 2)
+				{
+					throw new InvalidOperationException("the second element of the first two reads fails");
+				}
+
+				if (pass == 2 && n == 1)
+				{
+					_parent["nodes"] = Another(new List<object>(), 3);
+					_parent["other"] = Another(new List<object>(), 1);
+				}
+			}
+		}
+	}
+
+	[Test]
+	public void A_read_that_failed_in_an_element_leaves_the_reads_after_it_as_they_are_from_a_tree()
+	{
+		const string document = "{\"nodes\":[{\"n\":1},{\"n\":2},{\"n\":3}],\"other\":[{\"n\":11},{\"n\":12}]}";
+
+		string fromTree = JsonSerializable.FromJsonViaTree<ReadsOnAfterAFailure>(document).noted;
+		string fromTape = JsonSerializable.FromJson<ReadsOnAfterAFailure>(document).noted;
+
+		Assert.That(fromTree, Is.EqualTo("failed;failed;array 1,2,3;list 50;"));
 		Assert.That(fromTape, Is.EqualTo(fromTree));
 	}
 
