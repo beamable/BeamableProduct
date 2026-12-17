@@ -25,7 +25,13 @@ namespace Beamable.Tests.Runtime
 
 	public class MockBeamContext : BeamContext
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Action<IDependencyBuilder> _mutateDependencies;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Action<MockBeamContext> _onInit;
 
 		public const string ACCESS_TOKEN = "access_test";

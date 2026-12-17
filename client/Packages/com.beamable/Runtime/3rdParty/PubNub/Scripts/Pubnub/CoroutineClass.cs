@@ -75,6 +75,9 @@ namespace PubNubMessaging.Core
 	//Dispose of www leads to random unhandled exceptions.
 	//Generic methods dont work in StartCoroutine when the called with the string param name StartCoroutine("method", param)
 	//StopCoroutine only works when the coroutine is started with string overload.
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	class CoroutineClass : MonoBehaviour
 	{
 		#region "IL2CPP workarounds"

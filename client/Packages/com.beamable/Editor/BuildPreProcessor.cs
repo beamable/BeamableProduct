@@ -20,6 +20,9 @@ namespace Beamable.Editor
 		/// Dictionary where key represents define symbol
 		/// and value is list of proguard rules required by that define symbol
 		/// </summary>
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<string, string[]> RulesPerDefineSymbol = new Dictionary<string, string[]>
 		{
 			{"BEAMABLE_GPGS", new[] {"com.beamable.googlesignin.**", "com.google.unity.**"}}

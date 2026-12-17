@@ -35,6 +35,9 @@ namespace Beamable.Common.Spew
       }
 #endif
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static string filter = "";
 
 		public static void DoSimpleSpew(string s)

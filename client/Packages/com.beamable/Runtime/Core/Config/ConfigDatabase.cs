@@ -6,9 +6,16 @@ using UnityEngine;
 namespace Beamable.Config
 {
 	[Obsolete(nameof(ConfigDatabase) + " will be removed soon.")]
-	public static class ConfigDatabase
+	public static partial class ConfigDatabase
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<string, string> database = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<string, string> sessionOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		private const string ConfigFileKey = "config_file_key";
 

@@ -29,6 +29,10 @@ namespace Beamable.Common.Content
 		public string Name;
 	}
 
+#if UNITY_6000_7_OR_NEWER
+	// The static constructor builds the descriptors used by the reflection cache.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class ContentTypeReflectionCache : IReflectionSystem
 	{
 		private static readonly BaseTypeOfInterest ICONTENT_OBJECT_BASE_TYPE;

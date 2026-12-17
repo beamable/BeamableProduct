@@ -7,6 +7,9 @@ using UnityEngine;
 
 namespace Beamable.Editor.Accounts
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class AccountWindow : EditorWindow //BeamEditorWindow<AccountWindow>
 	{
 		private static Action _onQuitAction;

@@ -53,6 +53,9 @@ namespace PubNubMessaging.Core
 	[BeamContextSystem]
 	public sealed class Subscription
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static object syncRoot = new Object();
 
 		[RegisterBeamableDependencies(Constants.SYSTEM_DEPENDENCY_ORDER)]

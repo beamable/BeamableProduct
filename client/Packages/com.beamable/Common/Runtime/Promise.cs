@@ -84,6 +84,10 @@ namespace Beamable.Common
 		/// </summary>
 		public bool IsFailed => done && err != null;
 
+#if UNITY_6000_7_OR_NEWER
+		// Beam registers the default handler once in its static constructor.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static event PromiseEvent OnPotentialUncaughtError;
 
 		public static bool HasUncaughtErrorHandler => OnPotentialUncaughtError != null;
@@ -507,6 +511,9 @@ namespace Beamable.Common
 
 	}
 
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class ExceptionUtilities
 	{
 		private static readonly FieldInfo STACK_TRACE_STRING_FI = typeof(Exception).GetField("_stackTraceString", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -690,6 +697,9 @@ namespace Beamable.Common
 	[AsyncMethodBuilder(typeof(PromiseAsyncMethodBuilder))]
 	public class Promise : Promise<Unit>
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Promise Success { get; } = new Promise { done = true };
 
 		public void CompleteSuccess() => CompleteSuccess(PromiseBase.Unit);

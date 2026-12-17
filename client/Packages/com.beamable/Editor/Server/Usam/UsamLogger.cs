@@ -6,6 +6,9 @@ using System.Linq;
 namespace Beamable.Server.Editor.Usam
 {
 	[SpewLogger]
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class UsamLogger
 	{
 		private static long _previousStopWatchSeconds;

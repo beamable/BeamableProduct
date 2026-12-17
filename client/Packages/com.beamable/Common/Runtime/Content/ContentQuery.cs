@@ -16,6 +16,9 @@ namespace Beamable.Common.Content
 		/// <summary>
 		/// A <see cref="ContentQuery"/> that selects every piece of content.
 		/// </summary>
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static readonly ContentQuery Unit = new ContentQuery();
 
 		/// <summary>
@@ -92,6 +95,9 @@ namespace Beamable.Common.Content
 			query.TagConstraints = new HashSet<string>(tags);
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		protected static readonly Dictionary<string, DefaultQueryParser.ApplyParseRule<ContentQuery>> StandardRules = new Dictionary<string, DefaultQueryParser.ApplyParseRule<ContentQuery>>
 	  {
 		 {"t", ApplyTypeParse},
@@ -99,6 +105,9 @@ namespace Beamable.Common.Content
 		 {"tag", ApplyTagParse},
 	  };
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		protected static readonly List<DefaultQueryParser.SerializeRule<ContentQuery>> StandardSerializeRules = new List<DefaultQueryParser.SerializeRule<ContentQuery>>
 	  {
 		 SerializeTagRule, SerializeTypeRule, SerializeIdRule

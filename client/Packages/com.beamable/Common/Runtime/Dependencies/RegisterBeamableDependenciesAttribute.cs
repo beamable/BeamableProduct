@@ -34,6 +34,9 @@ namespace Beamable.Common.Dependencies
 		/// <summary>
 		/// Valid signatures on top of which you can place <see cref="RegisterBeamableDependenciesAttribute"/>s.
 		/// </summary>
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static readonly SignatureOfInterest[] ValidSignatures = new[]
 		{
 			new SignatureOfInterest(true, typeof(void), new[] {new ParameterOfInterest(typeof(IDependencyBuilder), false, false, false)})

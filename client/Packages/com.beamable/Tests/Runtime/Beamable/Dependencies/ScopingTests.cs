@@ -201,6 +201,9 @@ namespace Beamable.Tests.Runtime.Dependencies
 
 		public class A : Counter
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			public static int instanceCount = 0;
 
 			public A()
@@ -212,6 +215,9 @@ namespace Beamable.Tests.Runtime.Dependencies
 		public class B : Counter
 		{
 			public A A { get; }
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			public static int instanceCount = 0;
 
 			public B(A a)
@@ -223,6 +229,9 @@ namespace Beamable.Tests.Runtime.Dependencies
 		}
 		public class C : Counter
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			public static int instanceCount = 0;
 
 			public C()

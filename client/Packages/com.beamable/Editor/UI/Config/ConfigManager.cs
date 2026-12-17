@@ -18,6 +18,9 @@ namespace Beamable.Editor.Config
 		public Func<BaseModuleConfigurationObject> Getter;
 		public Type ConfigType;
 	}
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class ConfigManager
 	{
 

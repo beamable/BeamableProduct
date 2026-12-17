@@ -16,6 +16,9 @@ namespace Beamable.Editor.Environment
 		public const string BeamablePackageName = "com.beamable";
 		public const string ServerPackageName = "com.beamable.server";
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static List<string> CliPathsToIgnore = new List<string>()
 		{
 			"Packages/" + BeamablePackageName,

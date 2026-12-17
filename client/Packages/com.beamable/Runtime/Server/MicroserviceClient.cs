@@ -94,6 +94,9 @@ namespace Beamable.Server
 			public string payload;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static readonly StringBuilder _builder = new StringBuilder();
 
 		public static string SerializeArgument(object arg)

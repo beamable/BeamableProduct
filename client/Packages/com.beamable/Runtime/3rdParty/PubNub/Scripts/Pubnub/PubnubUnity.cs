@@ -56,6 +56,9 @@ namespace PubNubMessaging.Core
 		private long lastSubscribeTimetoken = 0;
 		private long lastSubscribeTimetokenForNewMultiplex = 0;
 		private const string build = "3.7.2";
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static string pnsdkVersion = "PubNub-CSharp-Unity5/3.7.2";
 
 		private int pubnubWebRequestCallbackIntervalInSeconds = 310;
@@ -297,6 +300,9 @@ namespace PubNubMessaging.Core
 			}
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static IJsonPluggableLibrary jsonPluggableLibrary = null;
 
 		public static IJsonPluggableLibrary JsonPluggableLibrary

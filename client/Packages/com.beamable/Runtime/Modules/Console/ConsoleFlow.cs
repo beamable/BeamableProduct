@@ -12,9 +12,15 @@ using static Beamable.Common.Constants.URLs;
 namespace Beamable.Console
 {
 	[HelpURL(Documentations.URL_DOC_ADMIN_FLOW)]
-	public class ConsoleFlow : MonoBehaviour
+	public partial class ConsoleFlow : MonoBehaviour
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static ConsoleFlow Instance;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static readonly WaitForSeconds WaitForSeconds = new WaitForSeconds(0.2f);
 
 		// plrCode goes to a dictionary of command->callback.

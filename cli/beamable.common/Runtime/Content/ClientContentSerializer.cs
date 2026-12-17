@@ -7,6 +7,9 @@ namespace Beamable.Common.Content.Serialization
 {
 	public class ClientContentSerializer : ContentSerializer<ContentObject>
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static ClientContentSerializer _instance;
 
 		private static ContentSerializer<ContentObject> Instance => _instance ?? (_instance = new ClientContentSerializer());

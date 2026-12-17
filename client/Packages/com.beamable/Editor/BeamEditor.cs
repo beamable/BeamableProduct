@@ -59,6 +59,9 @@ namespace Beamable
 	[BeamContextSystem]
 	public static class BeamEditorDependencies
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static IDependencyBuilder DependencyBuilder;
 
 
@@ -155,6 +158,9 @@ namespace Beamable
 	}
 
 	[InitializeOnLoad, BeamContextSystem]
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class BeamEditor
 	{
 		public static CoreConfiguration CoreConfiguration { get; private set; }
@@ -469,6 +475,9 @@ namespace Beamable
 
 	public delegate bool BeamEditorInitializedDelayClause();
 
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class BeamEditorContext
 	{
 		public const string EDITOR_PLAYER_CODE_TEMPLATE = "editor.{0}.";

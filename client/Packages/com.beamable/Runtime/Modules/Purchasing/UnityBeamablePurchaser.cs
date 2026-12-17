@@ -39,6 +39,10 @@ namespace Beamable.Purchasing
 	/// <summary>
 	/// Implementation of Unity IAP for Beamable purchasing.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	// ResetStaticState must detach store handlers before releasing the controller.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class UnityBeamablePurchaser : IBeamablePurchaser, IBeamableDisposable
 
 #if !UNITY_PURCHASING_5_OR_NEWER // v5 removed the listener interfaces in favor of StoreController events.

@@ -26,8 +26,6 @@ namespace Beamable.ConsoleCommands
 		public event OnConsoleExecute OnExecute;
 		public event OnCommandRegistered OnCommandRegistered;
 
-		private static BeamableConsole commandInstance;
-		private bool asyncCommandInProcess = false;
 		public string scriptCommandReturn = String.Empty;
 
 		private Dictionary<string, string> _commandOrigin = new Dictionary<string, string>();
@@ -36,13 +34,6 @@ namespace Beamable.ConsoleCommands
 		private List<Type> _commandProviderTypes = new List<Type>();
 
 		private bool loadedCommands = false;
-
-		[Obsolete("This field will be deleted.")]
-		public static bool AsyncCommandInProcess
-		{
-			get => commandInstance.asyncCommandInProcess;
-			set => commandInstance.asyncCommandInProcess = value;
-		}
 
 		[RegisterBeamableDependencies]
 		public static void RegisterServices(IDependencyBuilder builder)
@@ -61,7 +52,6 @@ namespace Beamable.ConsoleCommands
 				}
 			});
 
-			commandInstance = this;
 			_commandOrigin = new Dictionary<string, string>();
 		}
 
