@@ -217,7 +217,8 @@ public class LocalStackLogsCommand
 /// <summary>
 /// Follows every log file of the stack running here, those of steps a restart starts later too, and sends each line
 /// to an OTLP/HTTP collector as a log record, with the stack, workspace, step and kind as attributes (Loki indexes
-/// them). Lines while the collector is away are dropped; the files still have them.
+/// them). Lines while the collector is away are dropped. A step's lines past <see cref="MaxLinesPerStep"/> in one pass
+/// wait for the next, and past <see cref="MaxWaitingPerStep"/> waiting they are dropped; the files still have them.
 /// </summary>
 public static class LogForwarder
 {
@@ -229,9 +230,59 @@ public static class LogForwarder
 	/// <summary>A JSON line's own level field: the C# hosts' "l", Serilog's "@l", "level", "severity".</summary>
 	private static readonly Regex JsonLevel = new Regex(@"""(?:@?l|level|severity)""\s*:\s*""(\w+)""", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+	/// <summary>How many lines of one step a pass (a second) forwards. A step that logs in a loop writes thousands a
+	/// second, which fills the collector and Loki and takes the machine's memory with them.</summary>
+	public const int MaxLinesPerStep = 500;
+
+	/// <summary>How many lines of one step wait for a later pass. A burst (a build's output, a log file first read
+	/// from its start) is forwarded over the next passes; a step that keeps writing past this loses its oldest.</summary>
+	public const int MaxWaitingPerStep = 5000;
+
+	/// <summary>
+	/// Adds <paramref name="lines"/> to what each step has in <paramref name="waiting"/>, and takes each step's first
+	/// <paramref name="maxPerStep"/> out of it, in order. What stays waits for the next pass; past
+	/// <paramref name="maxWaiting"/> a step's oldest are left out, with one WARN line saying how many.
+	/// </summary>
+	public static List<(string step, string line)> Cap(IEnumerable<(string step, string line)> lines, Dictionary<string, Queue<string>> waiting,
+		int maxPerStep = MaxLinesPerStep, int maxWaiting = MaxWaitingPerStep)
+	{
+		foreach (var (step, line) in lines)
+		{
+			if (!waiting.TryGetValue(step, out var queue))
+			{
+				waiting[step] = queue = new Queue<string>();
+			}
+
+			queue.Enqueue(line);
+		}
+
+		var kept = new List<(string step, string line)>();
+		foreach (var (step, queue) in waiting)
+		{
+			for (var i = 0; i < maxPerStep && queue.Count > 0; i++)
+			{
+				kept.Add((step, queue.Dequeue()));
+			}
+
+			var over = queue.Count - maxWaiting;
+			if (over > 0)
+			{
+				for (var i = 0; i < over; i++)
+				{
+					queue.Dequeue();
+				}
+
+				kept.Add((step, $"WARN beam local: {over} lines from this step were not forwarded (it writes more than {maxPerStep} a pass); its log file has them."));
+			}
+		}
+
+		return kept;
+	}
+
 	public static async Task Run(string runStatePath, string workspace, string endpoint, CancellationToken token)
 	{
 		var followed = new Dictionary<string, (string step, LineTailer tailer)>(StringComparer.OrdinalIgnoreCase);
+		var waiting = new Dictionary<string, Queue<string>>();
 		using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 		var url = endpoint.TrimEnd('/') + "/v1/logs";
 		var lastScan = DateTime.MinValue;
@@ -256,6 +307,7 @@ public static class LogForwarder
 				var lines = new List<(string step, string line)>();
 				foreach (var (step, tailer) in followed.Values)
 					lines.AddRange(tailer.ReadAvailableLines().Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => (step, l)));
+				lines = Cap(lines, waiting);
 
 				if (lines.Count > 0)
 				{

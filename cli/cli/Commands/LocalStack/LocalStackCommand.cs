@@ -133,6 +133,9 @@ public class LocalStackCommand : CommandGroup, IStandaloneCommand, ISkipManifest
 	/// <inheritdoc cref="ApiRepoName"/>
 	public const string ProductRepoName = "BeamableProduct";
 
+	/// <inheritdoc cref="ApiRepoName"/>
+	public const string BackstageRepoName = "BeamableBackstage";
+
 	/// <summary>
 	/// Looks for a folder named <paramref name="name"/> in <paramref name="startDir"/> and its ancestors (up to
 	/// <paramref name="maxLevels"/> levels up), returning the first match — used to auto-fill the repo paths
@@ -169,7 +172,7 @@ public class LocalStackCommand : CommandGroup, IStandaloneCommand, ISkipManifest
 	/// </summary>
 	public static string FindRepoSuffix(string path)
 	{
-		string[] repos = { ApiRepoName, ScalaRepoName, PortalRepoName, ProductRepoName };
+		string[] repos = { ApiRepoName, ScalaRepoName, PortalRepoName, ProductRepoName, BackstageRepoName };
 		for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
 		{
 			foreach (var repo in repos)

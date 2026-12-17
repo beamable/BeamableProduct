@@ -106,6 +106,15 @@ public static class LocalStackPorts
 			}
 		}
 
+		if (moved.TryGetValue(LocalStackTemplate.BackstageStepName, out var backstagePort))
+		{
+			// Its --port is in the arguments, which the URL rewrite above doesn't match.
+			foreach (var backstage in Named(n => n == LocalStackTemplate.BackstageStepName))
+			{
+				backstage.arguments = LocalStackTemplate.BackstageArguments(backstagePort);
+			}
+		}
+
 		if (moved.TryGetValue(LocalStackDependencies.GatewayStep, out var gatewayPort))
 		{
 			var url = $"http://localhost:{gatewayPort}";

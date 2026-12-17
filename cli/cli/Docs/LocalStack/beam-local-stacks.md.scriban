@@ -14,8 +14,8 @@ it up; `beam local ps`, `logs` and `stop` manage it from any terminal.
 
 ## Prerequisites
 - A `.beamable` workspace (the portal repository, for the full stack) with the sibling repositories cloned:
-  `BeamableAPI`, `BeamableBackend`, `BeamableProduct`. Setup finds `<Repo>_<suffix>` siblings next to a
-  `<workspace>_<suffix>` folder first.
+  `BeamableAPI`, `BeamableBackend`, `BeamableProduct`, and `BeamableBackstage` for the stacks that run Backstage.
+  Setup finds `<Repo>_<suffix>` siblings next to a `<workspace>_<suffix>` folder first.
 - Docker running.
 - `beam local setup` done once on this machine (see **Setting up a machine**).
 
@@ -33,9 +33,9 @@ beam local ps --json                   # what is running now
 
 | Built-in stack | Runs | Backend |
 |---|---|---|
-| `full` | Docker deps, C# hosts, every Scala service, the portal, microservices, extensions, log forwarding | local |
+| `full` | Docker deps, C# hosts, every Scala service, the portal, Backstage, microservices, extensions, log forwarding | local |
 | `backend` | Docker deps, C# hosts, every Scala service, log forwarding | local |
-| `csharp-portal` | Docker deps, C# hosts, the Scala services they call and the ones login needs, the portal, microservices, extensions, log forwarding | local |
+| `csharp-portal` | Docker deps, C# hosts, the Scala services they call and the ones login needs, the portal, Backstage, microservices, extensions, log forwarding | local |
 | `portal-extensions` | The portal, microservices and extensions | dev |
 | `web-dev` | The local package registry, the portal, microservices and extensions (`:non-publish`: build the packages only) | dev |
 | `remote` | This workspace's microservices and extensions, used from the hosted portal | dev |
@@ -61,6 +61,12 @@ changed files); otherwise the board says Up to date and why.
 ### Backends
 One stack has one backend; beam steps get `BEAM_HOST/CID/PID` and tokens through the environment, the portal gets
 `VITE_API_BASE`. The workspace's own login (`.beamable/config.beam.json`) is never changed.
+
+Backstage (`http://localhost:5173`) gets the stack's gateway and its local key from BeamableAPI's
+`appsettings.Local.json`, and signs in by itself as the Backstage checkout's `git config user.email`, on the Local
+environment only. Nothing in its checkout is written; Google sign-in isn't needed. Without a `BeamableBackstage`
+checkout the stack runs without it (`--dry-run` says so); against a backend that isn't on this machine it starts on
+its own settings.
 
 | Target | Backend |
 |---|---|
@@ -104,9 +110,9 @@ States: Waiting, Building, Up to date, Starting, Restarting, Ready, Running, Deg
 step doesn't stop the stack; steps that need it report "can't start: X failed". A restart rebuilds first when the
 step's sources changed.
 
-Steps are named by kind: `docker: …`, `build: …`, `c# …`, `scala: …`, `portal frontend`, `microservice: <Name>`,
+Steps are named by kind: `docker: …`, `build: …`, `c# …`, `scala: …`, `portal frontend`, `backstage`, `microservice: <Name>`,
 `portal extension: <Name>`, `web: …`, `logs: forward`. Tags select groups of them: `docker`, `csharp`, `scala`,
-`scala-core` (what login needs), `scala-csharp` (the Scala the C# hosts call), `portal`, `microservices`,
+`scala-core` (what login needs), `scala-csharp` (the Scala the C# hosts call), `portal`, `backstage`, `microservices`,
 `extensions`, `web-registry`, `observability`, `custom`.
 {{ if commands["local ps"] }}
 #### `beam local ps` options
