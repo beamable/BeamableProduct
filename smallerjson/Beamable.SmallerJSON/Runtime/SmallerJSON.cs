@@ -1567,27 +1567,7 @@ namespace Beamable.Serialization.SmallerJSON
 					}
 				}
 
-				if (kind == JsonTapeKind.Number && IsDecimal(targetType) && tape.TryGetDecimal(node, out decimal exact))
-				{
-					// the zeros at the end of the text are not kept, as they are not through a double.
-					return exact / 1.0000000000000000000000000000m;
-				}
-
 				return ConvertToType(tape.ToObject(node), targetType, 0);
-			}
-
-			/// <summary>
-			/// Whether a number is read into <paramref name="targetType"/> as a decimal, and by
-			/// this class: a converter that is registered for decimal reads it its own way.
-			/// </summary>
-			private static bool IsDecimal(Type targetType)
-			{
-				if (targetType != typeof(decimal) && targetType != typeof(decimal?))
-				{
-					return false;
-				}
-
-				return Converters.ConverterCount == 0 || !Converters.TryGetConverter(typeof(decimal), out _);
 			}
 
 			public static object ConvertToType(object node, Type targetType)

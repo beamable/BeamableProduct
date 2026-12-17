@@ -723,25 +723,6 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 
 		/// <summary>
-		/// The number at <paramref name="node"/> as a <see cref="decimal"/>, read from its text:
-		/// every digit counts, where a <see cref="double"/> keeps 15 to 17 of them. False when
-		/// the node is not a number, or the number does not fit a decimal.
-		/// </summary>
-		public bool TryGetDecimal(int node, out decimal value)
-		{
-			int at = node * Slots;
-			if ((_slots[at] & KindMask) != (int)JsonTapeKind.Number)
-			{
-				value = 0;
-				return false;
-			}
-
-			int start = _slots[at + 1];
-			string text = _json.Substring(start, _slots[at + 2] - start);
-			return decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
-		}
-
-		/// <summary>
 		/// The value at <paramref name="node"/> as <see cref="Json.Deserialize(string)"/> gives it:
 		/// an <see cref="ArrayDict"/>, a list, a string, a <see cref="long"/>, a
 		/// <see cref="ulong"/> (a whole number too large for a long), a <see cref="double"/>,

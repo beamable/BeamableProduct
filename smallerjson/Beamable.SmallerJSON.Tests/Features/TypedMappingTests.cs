@@ -499,19 +499,174 @@ public class TypedMappingTests
 		Assert.Throws<OverflowException>(() => Json.Deserialize<ulong>("-1"));
 	}
 
-	[TestCase("79228162514264337593543950335")]
-	[TestCase("-79228162514264337593543950335")]
+	// What main gives for a decimal that is written and read back, taken from a run of this loop on main
+	// (857908c64 and 9fb9d41fe give the same). A decimal is written as the double nearest to it and read
+	// through a double, which keeps 15 digits: that loses digits, and it also brings back a value like the
+	// first one, whose text has a digit too many.
+	private static readonly string[,] DecimalsWrittenAndReadBackOnMain =
+	{
+		{ "1.2300000000000000000000000000", "1.23" },
+		{ "1.23", "1.23" },
+		{ "1.50", "1.5" },
+		{ "1.10", "1.1" },
+		{ "0.1", "0.1" },
+		{ "0.3", "0.3" },
+		{ "100", "100" },
+		{ "100.00", "100" },
+		{ "0", "0" },
+		{ "0.0", "0" },
+		{ "0.1234567890123456789012345678", "0.123456789012346" },
+		{ "1234567890123456789.123456789", "1234567890123460000" },
+		{ "123456789.123456789", "123456789.123457" },
+		{ "12345678901234567890", "12345678901234600000" },
+		{ "9223372036854775807", "9223372036854780000" },
+		{ "9223372036854775808", "9223372036854780000" },
+		{ "18446744073709551615", "18446744073709600000" },
+		{ "79228162514264337593543950335", "THROWS OverflowException" },
+		{ "-79228162514264337593543950335", "THROWS OverflowException" },
+		{ "0.0000000000000000000000000001", "0.0000000000000000000000000001" },
+		{ "-1.5", "-1.5" },
+		{ "7.9228162514264337593543950335", "7.92281625142644" },
+		{ "0.30000000000000000000000000", "0.3" },
+		{ "2.5000000000000000000000000000", "2.5" },
+		{ "123456789012345.67", "123456789012346" },
+		{ "0.0000001", "0.0000001" },
+		{ "33.33333333333333333333333333", "33.3333333333333" },
+		{ "-180.99300737853540078543483641", "-180.993007378535" },
+		{ "37017.5267", "37017.5267" },
+		{ "8860951660.144743902", "8860951660.14474" },
+		{ "-0.00708597731", "-0.00708597731" },
+		{ "761857377.8551105735044885934", "761857377.85511" },
+		{ "0.00001932943266", "0.00001932943266" },
+		{ "-899.2376362280750323", "-899.237636228075" },
+		{ "0.000000598039469", "0.000000598039469" },
+		{ "308199466268.83420377766963999", "308199466268.834" },
+		{ "-0.00000840596526", "-0.00000840596526" },
+		{ "867057336015.3262170", "867057336015.326" },
+		{ "0.00000000000753342049", "0.00000000000753342049" },
+		{ "-949477315770113477699366.1495", "-949477315770114000000000" },
+		{ "1884.398656", "1884.398656" },
+		{ "0.0008760216847288459260", "0.000876021684728846" },
+		{ "-0.000000885990365", "-0.000000885990365" },
+		{ "3153083503.772221647952867444", "3153083503.77222" },
+		{ "0.0000000000475572799", "0.0000000000475572799" },
+		{ "-62.38982410337380045", "-62.3898241033738" },
+		{ "0.01565438451", "0.01565438451" },
+		{ "23034031950598789239740865.991", "23034031950598800000000000" },
+		{ "-0.0000000000001226382886", "-0.0000000000001226382886" },
+		{ "34638181.27671390644", "34638181.2767139" },
+		{ "17585056.3", "17585056.3" },
+		{ "-28072816105438980.920353057753", "-28072816105438984" },
+		{ "0.00000001627492363", "0.00000001627492363" },
+		{ "7.117366005987381775", "7.11736600598738" },
+		{ "-1087591.167", "-1087591.167" },
+		{ "11733688461925.165648689101046", "11733688461925.2" },
+		{ "16.36166995", "16.36166995" },
+		{ "-232.4466242766388807", "-232.446624276639" },
+		{ "0.0000000000000000001581920486", "0.0000000000000000001581920486" },
+		{ "181071637319.6723123926725661", "181071637319.672" },
+		{ "-0.0000000001609459340", "-0.000000000160945934" },
+		{ "57041180.07704558400", "57041180.0770456" },
+		{ "0.000030501578", "0.000030501578" },
+		{ "-59.14181694334685841038625749", "-59.1418169433469" },
+		{ "0.00000000000000001673525066", "0.00000000000000001673525066" },
+		{ "0.000000811702789949607895", "0.000000811702789949608" },
+		{ "-0.0000000000000000225277905", "-0.0000000000000000225277905" },
+	};
+
+	private static string DecimalOutcome(Func<object> read)
+	{
+		try
+		{
+			return Convert.ToString(read(), System.Globalization.CultureInfo.InvariantCulture);
+		}
+		catch (Exception e)
+		{
+			return "THROWS " + e.GetType().Name;
+		}
+	}
+
+	[Test]
+	public void A_decimal_that_is_written_comes_back_as_it_does_on_main()
+	{
+		for (int i = 0; i < DecimalsWrittenAndReadBackOnMain.GetLength(0); i++)
+		{
+			// the text of the value keeps the zeros at its end, and so does the decimal that is made of it.
+			decimal value = decimal.Parse(DecimalsWrittenAndReadBackOnMain[i, 0], System.Globalization.CultureInfo.InvariantCulture);
+			string expected = DecimalsWrittenAndReadBackOnMain[i, 1];
+			string written = Json.Serialize(value, new StringBuilder());
+
+			Assert.That(DecimalOutcome(() => Json.Deserialize<decimal>(written)), Is.EqualTo(expected), written);
+			Assert.That(DecimalOutcome(() => Json.Deserialize<BigNumbers>("{\"asDecimal\":" + written + "}").asDecimal), Is.EqualTo(expected), written);
+			Assert.That(DecimalOutcome(() => Json.Deserialize<List<decimal>>("[" + written + "]")[0]), Is.EqualTo(expected), written);
+			Assert.That(DecimalOutcome(() => Json.ConvertToType<decimal>(Json.Deserialize(written))), Is.EqualTo(expected), written);
+		}
+	}
+
+	[Serializable]
+	public class DecimalHolder
+	{
+		public decimal d;
+		public decimal? n;
+	}
+
+	[TestCase("0")]
+	[TestCase("-0.0")]
+	[TestCase("1.50")]
+	[TestCase("0.1")]
+	[TestCase("1e2")]
+	[TestCase("1.5E-3")]
+	[TestCase("123456789012345")]
 	[TestCase("0.1234567890123456789012345678")]
 	[TestCase("1234567890123456789.123456789")]
+	[TestCase("1.2300000000000002")]
+	[TestCase("9223372036854775807")]
+	[TestCase("9223372036854775808")]
 	[TestCase("12345678901234567890")]
-	public void A_decimal_is_read_from_its_text_with_every_digit(string text)
+	[TestCase("18446744073709551615")]
+	[TestCase("18446744073709551616")]
+	[TestCase("79228162514264337593543950335")]
+	[TestCase("-79228162514264337593543950335")]
+	[TestCase("7.9228162514264338E+28")]
+	[TestCase("1e30")]
+	[TestCase("1e-30")]
+	[TestCase("true")]
+	[TestCase("\"1.5\"")]
+	public void A_decimal_is_one_value_whatever_way_it_is_read(string text)
 	{
-		decimal expected = decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+		// what the tree gives is what every other way has to give: the digits do not depend on the
+		// type of a key, or on whether the text was parsed first.
+		string expected = DecimalOutcome(() => Json.ConvertToType<decimal>(Json.Deserialize(text)));
 
-		Assert.That(Json.Deserialize<decimal>(text), Is.EqualTo(expected));
-		Assert.That(Json.Deserialize<decimal?>(text), Is.EqualTo(expected));
-		Assert.That(Json.Deserialize<BigNumbers>("{\"asDecimal\":" + text + "}").asDecimal, Is.EqualTo(expected));
-		Assert.That(Json.Deserialize<List<decimal>>("[" + text + "]")[0], Is.EqualTo(expected));
+		Assert.That(DecimalOutcome(() => Json.Deserialize<decimal>(text)), Is.EqualTo(expected), "direct");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<decimal?>(text)), Is.EqualTo(expected), "nullable");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<DecimalHolder>("{\"d\":" + text + "}").d), Is.EqualTo(expected), "field");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<DecimalHolder>("{\"n\":" + text + "}").n), Is.EqualTo(expected), "nullable field");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<List<decimal>>("[" + text + "]")[0]), Is.EqualTo(expected), "list");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<decimal[]>("[" + text + "]")[0]), Is.EqualTo(expected), "array");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<Dictionary<string, decimal>>("{\"1\":" + text + "}")["1"]), Is.EqualTo(expected), "by string");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<Dictionary<int, decimal>>("{\"1\":" + text + "}")[1]), Is.EqualTo(expected), "by int");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<Dictionary<string, DecimalHolder>>("{\"a\":{\"d\":" + text + "}}")["a"].d), Is.EqualTo(expected), "field by string");
+		Assert.That(DecimalOutcome(() => Json.Deserialize<Dictionary<int, DecimalHolder>>("{\"1\":{\"d\":" + text + "}}")[1].d), Is.EqualTo(expected), "field by int");
+		Assert.That(DecimalOutcome(() =>
+		{
+			var holder = new DecimalHolder();
+			Json.Populate("{\"d\":" + text + "}", holder);
+			return holder.d;
+		}), Is.EqualTo(expected), "populate");
+		Assert.That(DecimalOutcome(() => Json.ConvertToType<DecimalHolder>(Json.Deserialize("{\"d\":" + text + "}")).d), Is.EqualTo(expected), "field from the tree");
+	}
+
+	[Test]
+	public void The_digits_of_a_decimal_do_not_depend_on_the_type_of_the_key()
+	{
+		// the case of the review: 28 digits, which no route keeps, and both routes lose the same ones.
+		const string json = "{\"1\":0.1234567890123456789012345678}";
+		decimal byString = Json.Deserialize<Dictionary<string, decimal>>(json)["1"];
+		decimal byInt = Json.Deserialize<Dictionary<int, decimal>>(json)[1];
+
+		Assert.That(byInt, Is.EqualTo(byString));
+		Assert.That(byString, Is.EqualTo(0.123456789012346m));
 	}
 
 	[TestCase("0")]
@@ -545,36 +700,19 @@ public class TypedMappingTests
 	}
 
 	[Test]
-	public void Every_decimal_is_read_from_its_text_as_it_is()
+	public void A_decimal_with_zeros_at_its_end_comes_back_as_itself()
 	{
-		var random = new Random(7);
-		var bits = new int[3];
-		for (int i = 0; i < 20000; i++)
+		// the case of the review. The value is written as 1.2300000000000002, the double nearest to how a
+		// decimal with 28 places is divided, and reading through a double brings 1.23 back.
+		decimal value = 1.2300000000000000000000000000m;
+		string written = Json.Serialize(value, new StringBuilder());
+
+		Assert.That(Json.Deserialize<decimal>(written), Is.EqualTo(value), written);
+		Assert.That(Json.Deserialize<DecimalHolder>("{\"d\":" + written + "}").d, Is.EqualTo(value), written);
+		foreach (decimal other in new[] { 1.50m, 100.00m, 0.30000000000000000000000000m, 2.5000000000000000000000000000m, 1.10m })
 		{
-			// from a few digits to all 28, with every scale.
-			int digits = random.Next(1, 4);
-			for (int part = 0; part < 3; part++)
-			{
-				bits[part] = part < digits ? random.Next(int.MinValue, int.MaxValue) : 0;
-			}
-
-			if (i % 3 == 0)
-			{
-				bits[0] = random.Next(0, 100000);
-				bits[1] = 0;
-				bits[2] = 0;
-			}
-
-			// the text of the number itself: Json.Serialize writes a decimal as the double nearest to it.
-			var value = new decimal(bits[0], bits[1], bits[2], random.Next(2) == 0, (byte)random.Next(0, 29));
-			string written = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-			Assert.That(Json.Deserialize<decimal>(written), Is.EqualTo(value), written);
-			Assert.That(Json.Deserialize<BigNumbers>("{\"asDecimal\":" + written + "}").asDecimal, Is.EqualTo(value), written);
+			Assert.That(Json.Deserialize<decimal>(Json.Serialize(other, new StringBuilder())), Is.EqualTo(other), other.ToString(System.Globalization.CultureInfo.InvariantCulture));
 		}
-
-		Assert.That(Json.Deserialize<decimal>("79228162514264337593543950335"), Is.EqualTo(decimal.MaxValue));
-		Assert.That(Json.Deserialize<decimal>("-79228162514264337593543950335"), Is.EqualTo(decimal.MinValue));
 	}
 
 	[Test]
