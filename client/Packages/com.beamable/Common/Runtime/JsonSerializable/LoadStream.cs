@@ -1533,7 +1533,7 @@ namespace Beamable.Serialization
 				for (int i = 0; ; ++i)
 				{
 					// nobody has the list of a whole document. For a member see ListIfChanged.
-					IList changed = key == null ? null : ListIfChanged(arrayNode, key);
+					IList changed = key != null && _tape.MayHaveChanged(arrayNode) ? ListIfChanged(arrayNode, key) : null;
 					if (changed != null)
 					{
 						for (; i < changed.Count; ++i)
@@ -1722,7 +1722,8 @@ namespace Beamable.Serialization
 						int node = _tape.FirstChild(arrayNode);
 						for (int j = 0; ; ++j)
 						{
-							IList changed = ListIfChanged(arrayNode, key);
+							// one comparison for every element while no dictionary has read itself.
+							IList changed = _tape.MayHaveChanged(arrayNode) ? ListIfChanged(arrayNode, key) : null;
 							if (changed != null)
 							{
 								for (; j < changed.Count; ++j)
