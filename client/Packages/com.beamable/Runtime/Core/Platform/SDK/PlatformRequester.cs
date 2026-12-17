@@ -213,11 +213,30 @@ namespace Beamable.Api
 			requester.Cid = Cid;
 			requester.Pid = Pid;
 			requester.Shard = Shard;
+			requester.UseSmallerJsonParser = UseSmallerJsonParser;
 			requester.TimeOverride = TimeOverride;
 			requester.AuthService = AuthService;
 			requester.Token = new AccessToken(accessTokenStorage, Cid, Pid, token.access_token, token.refresh_token,
 											  token.expires_in);
 			return requester;
+		}
+
+		/// <summary>
+		/// How a response is read when the request brings no parser of its own.
+		/// When false, which is the default, <see cref="JsonUtility"/> reads it, as it always has.
+		/// When true, <c>Json.Deserialize</c> of SmallerJSON reads it.
+		///
+		/// The two do not give the same object for every response. For example, a field that is
+		/// <c>null</c> or missing in the response is handled differently. The cases are listed in the
+		/// test <c>JsonUtilityParityTests</c>. So this is something to turn on and try, not a new default.
+		/// </summary>
+		public bool UseSmallerJsonParser { get; set; }
+
+		private T ParseResponse<T>(string responsePayload)
+		{
+			return UseSmallerJsonParser
+				? Beamable.Serialization.SmallerJSON.Json.Deserialize<T>(responsePayload)
+				: JsonUtility.FromJson<T>(responsePayload);
 		}
 
 		public Promise<T> ManualRequest<T>(Method method, string url, object body = null, Dictionary<string, string> headers = null, string contentType = "application/json", Func<string, T> parser = null)
@@ -254,7 +273,7 @@ namespace Beamable.Api
 					else
 					{
 						T parsedResult = parser == null
-							? JsonUtility.FromJson<T>(responsePayload)
+							? ParseResponse<T>(responsePayload)
 							: parser(responsePayload);
 						result.CompleteSuccess(parsedResult);
 					}
@@ -714,7 +733,7 @@ namespace Beamable.Api
 						}
 						else
 						{
-							result = JsonUtility.FromJson<T>(responsePayload);
+							result = ParseResponse<T>(responsePayload);
 						}
 						promise.CompleteSuccess(result);
 					}

@@ -13,6 +13,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beam local setup` sizes the local stack like dev: the Scala gateway's pool of connections to microservices is 16 (passed as `-DserviceClient.http.maxConnections=16`; the code default of 4 made local federation load tests fail), and the Scala mail and notification services get a 2 GB heap unless a larger `-Xmx` is already set. Existing stacks pick it up with `beam local setup --only settings --force`.
 - The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
 - Stopping a `beam local run <stack>:remote-ms` stack, with `beam local stop` or Ctrl+C, deletes the microservices it deployed to Fargate. The next `beam deploy release` recreates them.
+- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which is released together with `Beamable.Common` and has the same version. `Beamable.Common` depends on it and forwards the types, so existing code and compiled assemblies keep working.
+- `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types. `OptionalJsonString` stays in `Beamable.Common`.
+- `beam unity release-shared-code` accepts `--extra-source srcDir=relativeDst` to copy a source folder that lives outside the project folder.
+- The rules that decide which fields of a content type are serialized moved out of `TypeFieldInfoReflectionCache` and into the new `ContentFieldConvention`, on top of the type model of `Beamable.SmallerJSON`. `TypeFieldInfoReflectionCache.GetFieldInfos` gives the same fields, names and order as before.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` now keeps the field list of every type it is asked for. Before, the list was built again with reflection on every call, for every content object that was read or written. The class is now safe to use from several threads.
+- `ContentSerializer` writes a content object into one buffer, instead of a separate text for every nested value that is then copied into its parent. In a local measurement, writing a content object with many fields took about a third less time and a third of the memory. The JSON, and so every content checksum, is the same as before.
+- `ContentSerializer` converts a number or a boolean it has read straight to the type of the field. Before, it wrote the value to text and parsed it again.
+
+### Fixed
+
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
+- Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
+- `beam unity release-shared-code` no longer fails on macOS and Linux when the copy has to create a folder that does not exist yet.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
+- `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
+- `BeamContentId.ToJson`, `BeamContentManifestId.ToJson`, `BeamPid.ToJson` and `BeamStats.ToJson` escape the value.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
+- `beam unity release-shared-code` refuses an `--extra-source` destination, or a package relative path, that leads outside its target folder.
 
 ### Added
 
