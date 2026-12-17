@@ -511,7 +511,7 @@ namespace Beamable.Serialization.SmallerJSON
 		/// This is exact, where <see cref="MayHaveChanged"/> also says yes when only an object
 		/// inside this one, or next to it, was read.
 		/// </summary>
-		internal bool HasReadItself(int node)
+		public bool HasReadItself(int node)
 		{
 			int at = node * Slots;
 			if ((_slots[at] & HandedOut) == 0 && !_handedByReading)

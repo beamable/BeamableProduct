@@ -204,6 +204,22 @@ namespace Beamable.Serialization
 			long SerializationID { get; }
 		}
 
+		/// <summary>
+		/// The number an enum is made of with <see cref="Enum.ToObject(Type, object)"/>. A whole number above
+		/// <see cref="long.MaxValue"/> is a value of an enum of ulongs only. For any other enum it is given
+		/// as the double it was before the parsers kept it whole, which <c>Enum.ToObject</c> refuses: given
+		/// the ulong, it would cut the number to another value of the enum and say nothing.
+		/// </summary>
+		internal static object NumberForEnum(Type enumType, object number)
+		{
+			if (number is ulong large && Enum.GetUnderlyingType(enumType) != typeof(ulong))
+			{
+				return (double)large;
+			}
+
+			return number;
+		}
+
 		public static void Deserialize(ISerializable obj, IDictionary<string, object> data, ListMode mode = ListMode.kReplace)
 		{
 			LoadStream ls = LoadStream.Spawn();
@@ -508,7 +524,7 @@ namespace Beamable.Serialization
 					}
 					else
 					{
-						value = (T)Enum.ToObject(typeof(T), JsonNumber.ForEnum(typeof(T), current));
+						value = (T)Enum.ToObject(typeof(T), JsonSerializable.NumberForEnum(typeof(T), current));
 					}
 				}
 			}
