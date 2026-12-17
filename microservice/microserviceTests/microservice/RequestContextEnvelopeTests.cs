@@ -337,6 +337,10 @@ public class RequestContextEnvelopeTests
         " { \"id\" : 4 , \"status\" : 200 , \"body\" : \"a \\u00e9 \\ud83d\\ude00 \\n text\" } ",
         "{\"body\":{\"\u017c\u00f3\u0142w\":\"\ud83d\udc22\"},\"status\":200,\"id\":4}",
         "[{\"id\":1},[2,3],\"four\",5.0e-1,null]",
+
+        // names with escapes: one that is a field, one that is no character, one that only ends in none.
+        "{\"\\u0069d\":7,\"\\ud83d\":1,\"\\u0062ody\":{\"a\":[1]},\"x\\ude00\":2,\"pa\\u0074h\":\"micro_x/Do\"}",
+        "{\"id\":1,\"\\ud83d\":1}",
         "\"just a \\\"string\\\" \\u0041\"",
         "-12.5e+3",
         "true",
@@ -470,6 +474,75 @@ public class RequestContextEnvelopeTests
     public void OddText_IsRefusedWhenTheDocumentParserRefusesIt(byte[] message)
     {
         Assert.That(EnvelopeReaderRefuses(message), Is.EqualTo(DocumentParserRefuses(message)));
+    }
+
+    /// <summary>
+    /// Whatever is wrong with a field of a message, text that is not JSON is refused as not JSON: the error of
+    /// the field must never be the first thing that is said. So every odd text is also given with something
+    /// after it, and cut short at every place.
+    /// </summary>
+    [TestCaseSource(nameof(OddText))]
+    public void OddText_WithTextAfterIt_OrCutShort_IsRefusedWhenTheDocumentParserRefusesIt(byte[] message)
+    {
+        void Check(byte[] changed, string what)
+        {
+            Assert.That(EnvelopeReaderRefuses(changed), Is.EqualTo(DocumentParserRefuses(changed)),
+                what + ": " + Encoding.UTF8.GetString(changed) + " [" + BitConverter.ToString(changed) + "]");
+        }
+
+        foreach (string after in new[] { " extra", "}", "]", ",", "{\"id\":2}", " 1", "\"", "\0" })
+        {
+            Check(message.Concat(Encoding.ASCII.GetBytes(after)).ToArray(), "followed by " + after);
+        }
+
+        // a text of thousands of bytes is cut at its first and its last 200 places.
+        for (int length = 1; length < message.Length; length++)
+        {
+            if (length > 200 && length < message.Length - 200)
+            {
+                continue;
+            }
+
+            Check(message.AsSpan(0, length).ToArray(), "cut at " + length);
+        }
+    }
+
+    // The reviewer's case on beamable/BeamableProduct#5030: a name that cannot be decoded, in text that is
+    // not JSON. The name was compared before the text was read to its end, so the error of the name came first,
+    // the message was logged and dropped, and the connection stayed. It ended when every message was parsed first.
+    [TestCase("{\"id\":1,\"\\ud83d\":1} extra")]
+    [TestCase("{\"id\":1,\"\\ud83d\":1}}")]
+    [TestCase("{\"id\":1,\"\\ud83d\":1,\"body\":[1,}")]
+    [TestCase("{\"\\ud83d\":1,\"\\ude00\":2,\"id\":1")]
+    [TestCase("{\"\\ud83d\":1} {\"id\":2}")]
+    public void ANameThatCannotBeDecoded_InTextThatIsNotJson_IsNotJson(string message)
+    {
+        Assert.That(() => JsonDocument.Parse(message), Throws.InstanceOf<JsonException>());
+        Assert.That(() => Build(message), Throws.InstanceOf<JsonException>());
+    }
+
+    // In text that is JSON it is the error of a field, as it is for a document: logged, and the connection stays.
+    [TestCase("{\"id\":1,\"\\ud83d\":1}")]
+    [TestCase("{\"\\ud83d\":1,\"id\":1}")]
+    [TestCase("{\"id\":\"not a number\",\"\\ud83d\":1}")]
+    [TestCase("{\"\\ud83d\":1}")]
+    public void ANameThatCannotBeDecoded_InJson_IsTheErrorOfAField(string message)
+    {
+        Exception fromDocument = null;
+        using (var document = JsonDocument.Parse(message))
+        {
+            try
+            {
+                document.TryBuildRequestContext(Args, out _);
+            }
+            catch (Exception e)
+            {
+                fromDocument = e;
+            }
+        }
+
+        Assert.That(fromDocument, Is.Not.Null.And.Not.InstanceOf<JsonException>());
+        Assert.That(() => Build(message), Throws.TypeOf(fromDocument.GetType()));
     }
 
     [Test]

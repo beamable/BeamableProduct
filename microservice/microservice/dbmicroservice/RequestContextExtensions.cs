@@ -159,9 +159,35 @@ namespace Beamable.Server
 				// first only where each field is. A field that is there twice is found twice, and the second
 				// place replaces the first: what the first one holds never matters, as it does not for
 				// JsonElement.TryGetProperty. Skipping a value checks that it is valid JSON.
+				//
+				// Nothing in this loop may say anything but "this is not JSON": that has to be said first,
+				// for the whole text, and it is what ends the connection. A name is compared here, and a
+				// name with an escape is decoded for that, which fails for an escape that is half a
+				// character, such as "\ud83d" alone. That is an error of a field. It is kept, the field is one
+				// that is not known, and the error is thrown when the text was read to its end.
+				System.Runtime.ExceptionServices.ExceptionDispatchInfo nameFailure = null;
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 				{
-					int field = WhichField(ref reader);
+					int field = FieldOther;
+					if (!reader.ValueIsEscaped)
+					{
+						field = WhichField(ref reader);
+					}
+					else
+					{
+						try
+						{
+							field = WhichField(ref reader);
+						}
+						catch (InvalidOperationException e)
+						{
+							if (nameFailure == null)
+							{
+								nameFailure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+							}
+						}
+					}
+
 					reader.Read();
 					var found = new Found { isThere = true, start = (int)reader.TokenStartIndex };
 					reader.Skip();
@@ -181,6 +207,9 @@ namespace Beamable.Server
 
 				// throws when anything but white space follows the object.
 				reader.Read();
+
+				// the text is JSON. Now the first thing that was wrong with a field.
+				nameFailure?.Throw();
 
 				// then the fields, in the order and with the rules of the overload that takes a document.
 				if (!idAt.isThere)
