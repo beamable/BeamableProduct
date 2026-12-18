@@ -645,6 +645,8 @@ public class LocalStackManagementOperation
 	public int exitCode;
 
 	readonly Queue<string> _output = new();
+	readonly object _processLock = new();
+	readonly ManualResetEventSlim _done = new(false);
 	Process _process;
 
 	public static LocalStackManagementOperation Start(string op, string exe, string[] args, string workingDirectory, string commandLine)
@@ -675,10 +677,16 @@ public class LocalStackManagementOperation
 			// The last output lines arrive after Exited; WaitForExit drains them first. Bounded: the steps `run --detach`
 			// leaves running inherit the output pipes, so they may never reach end of file.
 			process.WaitForExit(TimeSpan.FromSeconds(2));
-			operation.exitCode = process.ExitCode;
-			operation.finishedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-			operation.finished = true;
-			process.Dispose();
+			// Under the lock: Cancel must not use the process while it is being disposed.
+			lock (operation._processLock)
+			{
+				operation.exitCode = process.ExitCode;
+				operation.finishedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+				operation.finished = true;
+				process.Dispose();
+			}
+
+			operation._done.Set();
 		};
 		process.Start();
 		process.BeginOutputReadLine();
@@ -689,17 +697,27 @@ public class LocalStackManagementOperation
 	/// <summary>Ends the command and every process it started, and waits a few seconds for it to exit.</summary>
 	public void Cancel()
 	{
-		if (finished) return;
-		Add("Ended by Stop.");
-		try
+		lock (_processLock)
 		{
-			_process.Kill(entireProcessTree: true);
-			_process.WaitForExit(TimeSpan.FromSeconds(5));
+			if (finished)
+			{
+				return;
+			}
+
+			Add("Ended by Stop.");
+			try
+			{
+				_process.Kill(entireProcessTree: true);
+			}
+			catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+			{
+				// It exited meanwhile, or is already on its way out.
+			}
 		}
-		catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
-		{
-			// It exited meanwhile.
-		}
+
+		// Not Process.WaitForExit: the Exited handler disposes the process, and on Windows a wait that starts during
+		// that disposal fails with "The handle is invalid". The handler signals when it is done instead.
+		_done.Wait(TimeSpan.FromSeconds(5));
 	}
 
 	void Add(string line)

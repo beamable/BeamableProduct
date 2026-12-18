@@ -188,14 +188,23 @@ jobs:
         run: |
           # The Windows daemon is sometimes still starting when the job begins,
           # which reads as a hard npipe connection failure. Back off and retry.
+          # When the pipe never appears the service is not running at all, and
+          # waiting alone does not help: start it.
           $delay = 2
-          $deadline = (Get-Date).AddSeconds(90)
+          $deadline = (Get-Date).AddSeconds(180)
           while ($true) {
             docker version
             if ($LASTEXITCODE -eq 0) { break }
             if ((Get-Date) -ge $deadline) {
-              Write-Host "::error::Docker daemon was unreachable for 90 seconds."
+              Write-Host "::error::Docker daemon was unreachable for 180 seconds."
               exit 1
+            }
+            if ($IsWindows) {
+              $service = Get-Service -Name docker -ErrorAction SilentlyContinue
+              if ($service -and $service.Status -ne 'Running') {
+                Write-Host "The docker service is $($service.Status); starting it."
+                Start-Service -Name docker -ErrorAction Continue
+              }
             }
             Write-Host "Docker daemon unreachable; retrying in $delay seconds."
             Start-Sleep -Seconds $delay
@@ -246,7 +255,39 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore cli/tests -p:BeamOverrideVersionWithLocalDev=true
       - name: Test
-        run: dotnet test --configuration Release --no-build cli/tests -p:BeamOverrideVersionWithLocalDev=true -- NUnit.DefaultCulture=${{ matrix.test-culture }}
+        # trx: the per-test results the next step reads. blame-hang: a test that hangs is named and
+        # ended after 10 minutes, instead of the job running into its own timeout with no test named.
+        run: dotnet test --configuration Release --no-build cli/tests -p:BeamOverrideVersionWithLocalDev=true --logger "trx;LogFileName=cli-tests.trx" --results-directory cli-test-results --blame-hang-timeout 10m -- NUnit.DefaultCulture=${{ matrix.test-culture }}
+      - name: Slowest and failed tests
+        if: always()
+        shell: pwsh
+        run: |
+          # In the job summary, so a failure that has nothing to do with the PR is quick to recognise, and the
+          # tests that make this job slow stay visible.
+          $trx = Get-ChildItem -Path cli-test-results -Filter cli-tests.trx -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $trx) {
+            Write-Host "No test results were written."
+            exit 0
+          }
+          $results = ([xml](Get-Content -Raw $trx.FullName)).TestRun.Results.UnitTestResult
+          $lines = @()
+          $failed = @($results | Where-Object { $_.outcome -eq 'Failed' })
+          if ($failed.Count -gt 0) {
+            $lines += "### Failed tests"
+            $lines += ""
+            $failed | ForEach-Object { $lines += "- ``$($_.testName)`` ($($_.duration))" }
+            $lines += ""
+          }
+          $lines += "### Slowest tests"
+          $lines += ""
+          $lines += "| Seconds | Test |"
+          $lines += "| ---: | :--- |"
+          $results | Where-Object { $_.duration } |
+            Sort-Object { [TimeSpan]::Parse($_.duration) } -Descending |
+            Select-Object -First 25 |
+            ForEach-Object { $lines += "| $([Math]::Round([TimeSpan]::Parse($_.duration).TotalSeconds, 1)) | ``$($_.testName)`` |" }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $lines | ForEach-Object { Write-Host $_ }
   testSourceGen:
     timeout-minutes: 10
     runs-on: ubuntu-latest
