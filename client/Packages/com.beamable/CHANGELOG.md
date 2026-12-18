@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
 - The Content window no longer reports "Publishing paused" after a publish succeeds.
+- `PlayerStats.Set` (and `PlayerStat.Set`) now fail with the underlying exception, for example `NoConnectivityException`, when the stat update request fails, instead of never completing.
+
 
 ## [6.3.1]
 
