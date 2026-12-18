@@ -15,7 +15,7 @@ import SwiftUI
 // `Samples/ReactNative/plugins/ios/SampleActionsLiveActivity.swift` is a worked example of that.
 //
 // Everything it renders comes from `BeamActionsActivityAttributes` (staged alongside), so the labels
-// are the ones the campaign author typed — the same ones the notification fallback shows.
+// are the ones the journey author typed — the same ones the notification fallback shows.
 
 @available(iOS 16.1, *)
 struct BeamActionsLiveActivityView: View {
@@ -51,7 +51,7 @@ struct BeamActionsLiveActivityView: View {
 }
 
 /// One button. Interactive `Button(intent:)` inside a Live Activity requires iOS 17, so below that the
-/// same label renders as static text rather than vanishing — the player still sees what the campaign
+/// same label renders as static text rather than vanishing — the player still sees what the journey
 /// offered, they just have to open the app.
 @available(iOS 16.1, *)
 struct BeamActionsLiveActivityButton: View {

@@ -2766,6 +2766,13 @@
           "description": "",
           "attributes": [
             {
+              "name": "without-search",
+              "description": "Hides the search field whatever the number of options.",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
               "name": "name",
               "description": "The name of the select, submitted as a name/value pair with form data.",
               "value": {
@@ -4941,16 +4948,23 @@
             },
             {
               "name": "tone",
-              "description": "Coloring for the change text. `positive` → success green,\r\n`negative` → error red, `neutral` → muted gray. Defaults to\r\n`neutral`.",
+              "description": "Coloring for the change text. `positive` → success green,\n`negative` → error red, `neutral` → muted gray. Defaults to\n`neutral`.",
               "value": {
                 "type": "'positive' | 'negative' | 'neutral'"
               }
             },
             {
               "name": "icon",
-              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\r\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\r\n`<beam-icon>` for you. Slotted content always wins.",
+              "description": "Shortcut for the `icon` slot — set this to a Font Awesome name\n(e.g. `\"bolt\"`, `\"file-lines\"`) and the card renders a softly-tinted\n`<beam-icon>` for you. Slotted content always wins.",
               "value": {
                 "type": "string"
+              }
+            },
+            {
+              "name": "loading",
+              "description": "The value is still being computed: a pulsing skeleton replaces it and the change.",
+              "value": {
+                "type": "boolean"
               }
             }
           ]
@@ -5013,6 +5027,52 @@
           "attributes": []
         },
         {
+          "name": "beam-card-tree",
+          "description": "",
+          "attributes": []
+        },
+        {
+          "name": "beam-card-tree-item",
+          "description": "",
+          "attributes": [
+            {
+              "name": "action",
+              "description": "Trailing action text, e.g. \"View Screen\". Omit to hide the action.",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "hover-action",
+              "description": "Action text while the row is hovered/focused. Falls back to `action`.",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "root",
+              "description": "Set by the parent — whether this item is a top-level row.",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": "first",
+              "description": "Set by the parent — whether this item is its parent's first child.",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": "last",
+              "description": "Set by the parent — whether this item is its parent's last child.",
+              "value": {
+                "type": "boolean"
+              }
+            }
+          ]
+        },
+        {
           "name": "beam-tag-input",
           "description": "",
           "attributes": [
@@ -5052,7 +5112,7 @@
           "attributes": [
             {
               "name": "value",
-              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\r\nset. Empty string means nothing selected. Same format as a native\r\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
+              "description": "The selected value: `YYYY-MM-DDTHH:mm`, or `YYYY-MM-DD` when `without-time` is\nset. Empty string means nothing selected. Same format as a native\n`datetime-local` / `date` input, so this is a drop-in replacement for one.",
               "value": {
                 "type": "string"
               }
@@ -5076,6 +5136,34 @@
               "description": "Date only — hides the time field and drops the time from the value.",
               "value": {
                 "type": "boolean"
+              }
+            },
+            {
+              "name": "min",
+              "description": "First day that can be picked (`YYYY-MM-DD`; a time is ignored). Earlier days are disabled.",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "max",
+              "description": "Last day that can be picked (`YYYY-MM-DD`; a time is ignored). Later days are disabled.",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "range-start",
+              "description": "The start of a range this picker ends: highlighted, with the days up to the value shaded.",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "range-end",
+              "description": "The end of a range this picker starts: highlighted, with the days from the value shaded.",
+              "value": {
+                "type": "string"
               }
             }
           ]
@@ -5123,6 +5211,13 @@
               "description": "Optional per-bar color override; defaults to the theme categorical palette.",
               "value": {
                 "type": "string[] | undefined"
+              }
+            },
+            {
+              "name": "series",
+              "description": "Stacked mode: when set, each bar is split into one segment per series, read from the datum's\r\n`values`. Leaving it unset keeps the original flat behaviour untouched, so every existing caller\r\nis unaffected.",
+              "value": {
+                "type": "BarSeries[] | undefined"
               }
             }
           ]

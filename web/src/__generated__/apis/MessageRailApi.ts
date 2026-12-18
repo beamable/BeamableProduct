@@ -9,6 +9,7 @@ import { makeApiRequest } from '@/utils/makeApiRequest';
 import { POST } from '@/constants';
 import { tokenPlaceholder } from '@/__generated__/apis/constants';
 import type { ApiMessageRailOpenGifGetMessageRailResponse } from '@/__generated__/schemas/ApiMessageRailOpenGifGetMessageRailResponse';
+import type { ApiMessageRailTGetMessageRailResponse } from '@/__generated__/schemas/ApiMessageRailTGetMessageRailResponse';
 import type { GetStagingStateResponse } from '@/__generated__/schemas/GetStagingStateResponse';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
@@ -49,10 +50,11 @@ export async function messageRailPostMessages(requester: HttpRequester, payload:
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param token - The `token` parameter to include in the API request.
+ * @param s - The `s` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function messageRailGetOpenTokenGif(requester: HttpRequester, token: string, gamertag?: string): Promise<HttpResponse<ApiMessageRailOpenGifGetMessageRailResponse>> {
+export async function messageRailGetOpenTokenGif(requester: HttpRequester, token: string, s?: string, gamertag?: string): Promise<HttpResponse<ApiMessageRailOpenGifGetMessageRailResponse>> {
   let endpoint = "/api/message-rail/open/{token}.gif".replace(tokenPlaceholder, endpointEncoder(token));
   
   // Make the API request
@@ -60,6 +62,36 @@ export async function messageRailGetOpenTokenGif(requester: HttpRequester, token
     r: requester,
     e: endpoint,
     m: GET,
+    q: {
+      s
+    },
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
+ * @param token - The `token` parameter to include in the API request.
+ * @param s - The `s` parameter to include in the API request.
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function messageRailGetTByToken(requester: HttpRequester, token: string, s?: string, gamertag?: string): Promise<HttpResponse<ApiMessageRailTGetMessageRailResponse>> {
+  let endpoint = "/api/message-rail/t/{token}".replace(tokenPlaceholder, endpointEncoder(token));
+  
+  // Make the API request
+  return makeApiRequest<ApiMessageRailTGetMessageRailResponse>({
+    r: requester,
+    e: endpoint,
+    m: GET,
+    q: {
+      s
+    },
     g: gamertag,
     w: true
   });
@@ -73,11 +105,11 @@ export async function messageRailGetOpenTokenGif(requester: HttpRequester, token
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param externalSystemTrackId - Optional originating-system id to filter.
  * @param federationId - Optional federation id to filter.
- * @param trackId - Optional track id to filter staged items.
+ * @param sendId - Optional: only the send with this id, open or done.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function messageRailGetStaging(requester: HttpRequester, externalSystemTrackId?: string, federationId?: string, trackId?: string, gamertag?: string): Promise<HttpResponse<GetStagingStateResponse>> {
+export async function messageRailGetStaging(requester: HttpRequester, externalSystemTrackId?: string, federationId?: string, sendId?: string, gamertag?: string): Promise<HttpResponse<GetStagingStateResponse>> {
   let endpoint = "/api/message-rail/staging";
   
   // Make the API request
@@ -88,7 +120,7 @@ export async function messageRailGetStaging(requester: HttpRequester, externalSy
     q: {
       externalSystemTrackId,
       federationId,
-      trackId
+      sendId
     },
     g: gamertag,
     w: true

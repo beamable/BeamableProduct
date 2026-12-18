@@ -126,12 +126,12 @@ class PushFirebaseService : FirebaseMessagingService() {
             badge = data["badge"]?.toIntOrNull(),
             category = data["category"],
             // Payload-authored action buttons (raw JSON array string). Rendered when the push names no
-            // registered category, so a campaign's own button labels work with no app-side setup.
+            // registered category, so a journey's own button labels work with no app-side setup.
             buttons = data[ActionButtons.KEY_BUTTONS]
         ).let {
             // A 0 id would overwrite itself repeatedly; give data pushes a stable
             // per-message id derived from the FCM message id when available.
-            if (it.id == 0) it.copy(id = stableId(remoteMessage)) else it
+            if (it.id == 0) it.copy(id = notificationId(data, remoteMessage.messageId)) else it
         }
 
         try {
@@ -141,8 +141,17 @@ class PushFirebaseService : FirebaseMessagingService() {
         }
     }
 
-    private fun stableId(remoteMessage: RemoteMessage): Int {
-        val key = remoteMessage.messageId ?: System.nanoTime().toString()
-        return key.hashCode() and Int.MAX_VALUE
+    companion object {
+        /**
+         * A rail retry of a page it already delivered sends the same outreach again under a new FCM
+         * message id. Keying the notification on the outreach makes the repeat replace the first one
+         * instead of showing a second (F-96); pushes without one keep the per-message id.
+         */
+        internal fun notificationId(data: Map<String, String>, messageId: String?): Int {
+            val key = NotificationIntentData.fromDataMap(data).outreachId
+                ?: messageId
+                ?: System.nanoTime().toString()
+            return key.hashCode() and Int.MAX_VALUE
+        }
     }
 }

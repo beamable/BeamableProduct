@@ -87,6 +87,19 @@ jobs:
           sudo apt-get install jq
           jq --version
 
+      # Beamable.SmallerJSON is released with the other packages. Its package holds two builds of
+      # the library, and both are tested before anything is uploaded.
+      - name: Test SmallerJSON (net8.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests
+
+      - name: Test SmallerJSON (netstandard2.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+
+      # In Unity the files under Streams are compiled into the Common assembly. This fails when
+      # they use something that is not public in the rest of the library.
+      - name: Check the SmallerJSON Unity layout
+        run: dotnet build --configuration Release ./smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -101,6 +114,17 @@ jobs:
       - name: Add collector version
         run: |
             sh ./build/bin/set-collector-version-property.sh
+
+      # The CLI embeds its local web app (cli/local-web). Built here so a release without it fails instead of
+      # shipping a page that says it wasn't built.
+      - name: Build the CLI's local web app
+        working-directory: cli/local-web
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+        run: |
+          npm install -g pnpm@10.8.0
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Install CLI
         working-directory: ./
@@ -190,6 +214,7 @@ jobs:
           NUGET_TOOLS_KEY: ${{ secrets.NUGET_TOOLS_KEY }}
 
       - name: Publish Changelog
+        continue-on-error: ${{ inputs.releaseType == 'rc' }} # RC builds don't need changelogs
         if: ${{ inputs.dryRun == false }} 
         run: sh ./build/bin/upload-changelogs.sh
         env:

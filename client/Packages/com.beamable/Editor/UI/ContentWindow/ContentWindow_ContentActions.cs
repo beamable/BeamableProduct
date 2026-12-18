@@ -17,7 +17,6 @@ namespace Beamable.Editor.UI.ContentWindow
 {
 	public partial class ContentWindow
 	{
-		private const float ACTION_PANEL_MIN_WIDTH = 900f;
 
 		private Dictionary<string, bool> _foldoutStates = new()
 		{
@@ -27,25 +26,56 @@ namespace Beamable.Editor.UI.ContentWindow
 		private Vector2 _mainScrollPosition;
 
 		private ContentStatus _statusToDraw = ContentStatus.Invalid;
-		private Func<Promise> _revertAction; 
+		private Func<Promise> _revertAction;
+
+		// Set from the publish confirmation until the window leaves the Publish panel (or the publish fails).
+		private bool _publishInFlight;
+
+		internal const string PUBLISH_PAUSED_NOTIFICATION = "Publishing paused. Review the new content issues in Issues.";
+		internal const string PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION = "There are no remaining local changes to publish.";
+
+		/// <summary>
+		/// Decides whether the Publish panel should close on its own, and with which notification.
+		/// </summary>
+		/// <remarks>
+		/// While a publish runs, the CLI marks the published items as pending acknowledgement and the realm manifest
+		/// changes underneath them, so entries briefly report Unknown/Incoming change kinds. Those are not issues
+		/// the user must review; treating them as blockers made a successful publish report "Publishing paused".
+		/// </remarks>
+		internal static bool TryGetPublishPanelExit(bool isPublishing, bool hasChangedContents, bool hasIssues, out string notification)
+		{
+			notification = null;
+			if (isPublishing || (hasChangedContents && !hasIssues)) return false;
+			notification = hasIssues ? PUBLISH_PAUSED_NOTIFICATION : PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION;
+			return true;
+		}
 
 		private void DrawPublishPanel()
 		{
-			if (_contentService.HasConflictedContent || _contentService.HasInvalidContent || !_contentService.HasChangedContents)
+			var isPublishing = _publishInFlight || _contentService.CurrentProgress.IsActive;
+			var hasIssues = !isPublishing && _contentService.EntriesCache.Values.Any(HasContentIssue);
+			if (TryGetPublishPanelExit(isPublishing, _contentService.HasChangedContents, hasIssues, out var exitNotification))
 			{
-				ChangeWindowStatusDelayed(ContentWindowStatus.Normal);
+				ChangeWindowStatusDelayed(ContentWindowStatus.Normal, exitNotification);
 				return;
 			}
-			
+
 			string realmName = BeamEditorContext.Default.BeamCli.CurrentRealm.DisplayName;
 
 			void PublishContents()
 			{
 				if (EditorUtility.DisplayDialog("Publish Content", $"Are you sure you want to publish content changes to realm [{realmName}]?", "Publish", "Cancel"))
 				{
+					_publishInFlight = true;
 					_contentService.PublishContentsWithProgress().Then(_ =>
 					{
-						ChangeWindowStatusDelayed(ContentWindowStatus.Normal);
+						// Keep _publishInFlight set: leaving the Publish panel clears it, so a repaint before this
+						// deferred switch cannot read the transient post-publish state as new issues.
+						ChangeWindowStatusDelayed(ContentWindowStatus.Normal, $"Content published to realm {realmName}.");
+					}).Error(error =>
+					{
+						_publishInFlight = false;
+						EditorUtility.DisplayDialog("Publish did not complete", error.Message, "Close");
 					});
 				}
 			}
@@ -215,8 +245,6 @@ namespace Beamable.Editor.UI.ContentWindow
 			allCreated = allCreated.Where(e => !renamedCreatedIds.Contains(e.FullId)).ToList();
 			allDeleted = allDeleted.Where(e => !renamedDeletedIds.Contains(e.FullId)).ToList();
 
-			float screenWidth = EditorGUIUtility.currentViewWidth;
-			float availableSpace = Mathf.Max(screenWidth, ACTION_PANEL_MIN_WIDTH);
 
 			EditorGUILayout.BeginVertical();
 
@@ -234,18 +262,16 @@ namespace Beamable.Editor.UI.ContentWindow
 			EditorGUILayout.Space(12);
 
 			_mainScrollPosition = EditorGUILayout.BeginScrollView(_mainScrollPosition, GUILayout.ExpandWidth(true));
-			const int widthOfAUnityScrollBar = 25;
-			availableSpace -= widthOfAUnityScrollBar + NESTED_CONTENT_PADDING*2;
 
 			EditorGUILayout.BeginVertical();
 
 
-			DrawChangedContents(availableSpace, "Created Contents", BeamGUI.iconStatusAdded, allCreated, showRevert);
-			DrawChangedContents(availableSpace, "Modified Contents", BeamGUI.iconStatusModified, allModified, showRevert);
-			DrawChangedContents(availableSpace, "Deleted Contents", BeamGUI.iconStatusDeleted, allDeleted, showRevert);
+			DrawChangedContents("Created Contents", BeamGUI.iconStatusAdded, allCreated, showRevert);
+			DrawChangedContents("Modified Contents", BeamGUI.iconStatusModified, allModified, showRevert);
+			DrawChangedContents("Deleted Contents", BeamGUI.iconStatusDeleted, allDeleted, showRevert);
 			if (allRenames.Count > 0)
 			{
-				DrawRenamedContents(availableSpace, "Renamed Contents", BeamGUI.iconStatusModified, allRenames, showRevert);
+				DrawRenamedContents("Renamed Contents", BeamGUI.iconStatusModified, allRenames, showRevert);
 			}
 
 			EditorGUILayout.EndVertical();
@@ -313,8 +339,7 @@ namespace Beamable.Editor.UI.ContentWindow
 			return true;
 		}
 
-		private void DrawChangedContents(float width,
-		                                 string headerName,
+		private void DrawChangedContents(string headerName,
 		                                 Texture icon,
 		                                 List<LocalContentManifestEntry> itemList, bool showRevert = false)
 		{
@@ -329,7 +354,7 @@ namespace Beamable.Editor.UI.ContentWindow
 			EditorGUILayout.BeginVertical();
 			var rectController =
 				new EditorGUIRectController(
-					EditorGUILayout.GetControlRect(GUILayout.Width(width), GUILayout.Height(heightSize)));
+					EditorGUILayout.GetControlRect(false, heightSize, GUILayout.MinWidth(0), GUILayout.ExpandWidth(true)));
 
 			GUI.Box(rectController.rect, GUIContent.none, EditorStyles.helpBox);
 			var headerRect = new EditorGUIRectController(rectController.ReserveHeight(BeamGUI.StandardVerticalSpacing * 1.5f));
@@ -402,7 +427,7 @@ namespace Beamable.Editor.UI.ContentWindow
 			EditorGUILayout.EndVertical();
 		}
 
-		private void DrawRenamedContents(float width, string headerName, Texture icon,
+		private void DrawRenamedContents(string headerName, Texture icon,
 			List<ContentRenameInfo> renames, bool showRevert)
 		{
 			if (renames.Count == 0) return;
@@ -413,7 +438,7 @@ namespace Beamable.Editor.UI.ContentWindow
 			EditorGUILayout.BeginVertical();
 			var rectController =
 				new EditorGUIRectController(
-					EditorGUILayout.GetControlRect(GUILayout.Width(width), GUILayout.Height(heightSize)));
+					EditorGUILayout.GetControlRect(false, heightSize, GUILayout.MinWidth(0), GUILayout.ExpandWidth(true)));
 
 			GUI.Box(rectController.rect, GUIContent.none, EditorStyles.helpBox);
 			var headerRect = new EditorGUIRectController(rectController.ReserveHeight(BeamGUI.StandardVerticalSpacing * 1.5f));

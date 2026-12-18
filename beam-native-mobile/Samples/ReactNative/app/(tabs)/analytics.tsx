@@ -79,14 +79,14 @@ const DEFAULT_PARAM_JSON = `{
 }`;
 
 /**
- * Analytics tab: emitting arbitrary events to validate campaign objectives, the native
+ * Analytics tab: emitting arbitrary events to validate journey objectives, the native
  * beam_clicked funnel event, and the native-side auth those events use when the JS runtime isn't
  * running. There is no device-reported conversion: the platform concludes one when the player
  * meets an objective, so the funnel's conversion stage is driven by an objective event.
  */
 export default function AnalyticsTab() {
   const { isReady } = useBeam();
-  const { campaignId, nodeId, setCampaignId, setNodeId, outreachId, trackId } = useNotifications();
+  const { journeyId, nodeId, setJourneyId, setNodeId, outreachId, trackId } = useNotifications();
   const [authView, setAuthView] = useState<string | null>(null);
 
   // Objective emitter state.
@@ -96,24 +96,24 @@ export default function AnalyticsTab() {
   const [paramJson, setParamJson] = useState(DEFAULT_PARAM_JSON);
   const [recent, setRecent] = useState<string[]>([]);
 
-  // Funnel coordinates live in the notification context, so a campaign push that arrives while
+  // Funnel coordinates live in the notification context, so a journey push that arrives while
   // another tab is active still fills these in.
   const buildIntent = (): NotificationIntentData => ({
-    campaignId: campaignId.trim(),
+    journeyId: journeyId.trim(),
     nodeId: nodeId.trim(),
     gamerTag: String(getBeam()!.player.id),
     cidPid: `${BEAM_CONFIG.cid}.${BEAM_CONFIG.pid}`,
     deeplink: detailsUrl(777),
     // Echoed from the push that filled the coordinates. Null when the IDs were typed by hand — the
-    // event is still sent, it just can't be attributed to a campaign send node.
+    // event is still sent, it just can't be attributed to a journey send node.
     outreachId: outreachId ?? undefined,
     trackId: trackId ?? undefined,
   });
 
   const trackClicked = async () => {
     if (!isReady) throw new Error('Beamable is not connected yet');
-    if (!campaignId.trim() || !nodeId.trim())
-      throw new Error('Enter a Campaign ID and a Node ID first');
+    if (!journeyId.trim() || !nodeId.trim())
+      throw new Error('Enter a Journey ID and a Node ID first');
 
     const intent = buildIntent();
     // Subscribe before firing — the native round trip can beat a later subscription.
@@ -155,10 +155,10 @@ export default function AnalyticsTab() {
     <Screen>
       <Section title="Objective events">
         <Hint>
-          Emits an analytics event as this player, so a campaign lane's watched-analytics objective
+          Emits an analytics event as this player, so a journey lane's watched-analytics objective
           can be validated end to end. Send once above a goal's threshold and once below it, and
           only the first should convert.{'\n'}
-          No category is sent: category routes the campaign FUNNEL, while an objective matches on
+          No category is sent: category routes the journey FUNNEL, while an objective matches on
           the event name and its params.
         </Hint>
         <Hint>
@@ -215,20 +215,20 @@ export default function AnalyticsTab() {
           Emits the native beam_clicked funnel event for a test offer (iOS & Android). The native call
           is fire-and-forget, so the button waits for the matching funnelResult event and reports
           its HTTP status below.{'\n'}
-          Open the app from a campaign push and these fields auto-fill from its payload. IDs typed
-          by hand carry no outreachId, so the click is recorded but the campaign funnel won't count
+          Open the app from a journey push and these fields auto-fill from its payload. IDs typed
+          by hand carry no outreachId, so the click is recorded but the journey funnel won't count
           it.
         </Hint>
         <Field
-          placeholder="Campaign ID (e.g. test_campaign)"
-          value={campaignId}
-          onChangeText={setCampaignId}
+          placeholder="Journey ID (e.g. test_journey)"
+          value={journeyId}
+          onChangeText={setJourneyId}
         />
         <Field placeholder="Node ID (e.g. test_node)" value={nodeId} onChangeText={setNodeId} />
         <AsyncButton label="Track offer clicked" run={trackClicked} />
         <Hint>
           A device never reports a conversion; the platform ignores one by design. It concludes the
-          conversion itself when the player meets the campaign's objective, which the funnel shows
+          conversion itself when the player meets the journey's objective, which the funnel shows
           as beam_met_&lt;goal&gt;. Meet objective sends the event configured under Objective
           events above.
         </Hint>

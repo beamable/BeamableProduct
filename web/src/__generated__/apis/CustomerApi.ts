@@ -36,6 +36,7 @@ import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
 import type { RealmView } from '@/__generated__/schemas/RealmView';
 import type { RenameRealmRequest } from '@/__generated__/schemas/RenameRealmRequest';
+import type { ScopesResponse } from '@/__generated__/schemas/ScopesResponse';
 import type { StripeSubscriptionResponse } from '@/__generated__/schemas/StripeSubscriptionResponse';
 import type { UpdateRealmRequest } from '@/__generated__/schemas/UpdateRealmRequest';
 
@@ -157,6 +158,29 @@ export async function customersGetByCustomerId(requester: HttpRequester, custome
     q: {
       showHiddenRealms
     },
+    g: gamertag,
+    w: true
+  });
+}
+
+/**
+ * @remarks
+ * **Authentication:**
+ * This method requires a valid bearer token in the `Authorization` header.
+ * 
+ * @param requester - The `HttpRequester` type to use for the API request.
+ * @param customerId - The caller's own customer.
+ * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
+ * 
+ */
+export async function customersGetScopesByCustomerId(requester: HttpRequester, customerId: string, gamertag?: string): Promise<HttpResponse<ScopesResponse>> {
+  let endpoint = "/api/customers/{customerId}/scopes".replace(customerIdPlaceholder, endpointEncoder(customerId));
+  
+  // Make the API request
+  return makeApiRequest<ScopesResponse>({
+    r: requester,
+    e: endpoint,
+    m: GET,
     g: gamertag,
     w: true
   });
@@ -721,7 +745,9 @@ export async function customersPostRealmsPromotion(requester: HttpRequester, cus
  * @param customerId - ID of the customer.
  * @param realmId - ID of the destination realm.
  * @param contentIds - Comma-separated list of content IDs to filter by.
- * @param promotables - Comma-separated list of promotable types to include.
+ * @param promotables - Comma-separated promotable types to include: Content, Microservices, Services,
+ * PortalExtensions, Schemas, Bundles. Unknown names are ignored; omitted means content and
+ * the whole manifest.
  * @param sourceRealmId - ID of the source realm.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 

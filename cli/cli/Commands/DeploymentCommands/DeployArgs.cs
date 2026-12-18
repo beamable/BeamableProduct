@@ -164,7 +164,18 @@ public class DeployArgs
 	/// manifest. Returns a handle that restores the previous scope on dispose — wrap the plan/release in a
 	/// <c>using</c>. For <see cref="DeployScope.Realm"/> this is a no-op (default <c>{cid}.{pid}</c> scope).
 	/// </summary>
-	public static async Task<IDisposable> ApplyDeployScopeAsync(CommandArgs args, DeployScope scope)
+	/// <summary>
+	/// <c>--end-override</c>: give an overridden bundle component back to its bundle on the deploy's site. A project
+	/// that stops declaring an override never ends it, so ending one is always asked for.
+	/// </summary>
+	public static void AddEndOverrideOption<TArgs>(AppCommand<TArgs> command) where TArgs : CommandArgs, IHasEndOverridesArg
+	{
+		command.AddOption(new Option<string[]>("--end-override", "An overridden bundle component to give back to its bundle on this site (repeatable). The bundle's build runs there again")
+			{ AllowMultipleArgumentsPerToken = true },
+			(args, i) => args.EndOverrides = i);
+	}
+
+	public static async Task<IDisposable> ApplyDeployScopeAsync(CommandArgs args, DeployScope scope, string zidOverride = null)
 	{
 		if (scope != DeployScope.Zone)
 		{
@@ -172,18 +183,7 @@ public class DeployArgs
 		}
 
 		var cid = args.AppContext.Cid;
-		var pid = args.AppContext.Pid;
-		var localZid = args.ConfigService.GetConfigString(ConfigService.CFG_JSON_FIELD_ZID);
-		var zid = await ZoneResolver.ResolveZid(args.DependencyProvider, cid, pid, localZid);
-		if (string.IsNullOrEmpty(zid))
-		{
-			var reason = string.IsNullOrEmpty(pid)
-				? "no realm is selected and no 'zid' is set in the .beamable config"
-				: $"the selected realm [{pid}] is not bound to a zone";
-			throw new CliException(
-				$"`--scope zone` was requested, but {reason}. Bind the realm to a zone (Portal > Zone Management) " +
-				$"or set a 'zid' in the .beamable config.");
-		}
+		var zid = string.IsNullOrEmpty(zidOverride) ? await ZoneScope.ResolveRequiredZid(args) : zidOverride;
 
 		Log.Information($"Deploying against zone [{zid}] with scope [{cid}.{zid}]");
 		var requester = args.DependencyProvider.GetService<CliRequester>();

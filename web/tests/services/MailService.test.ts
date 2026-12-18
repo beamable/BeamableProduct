@@ -8,14 +8,14 @@ import { BeamBase } from '@/core/BeamBase';
 
 /**
  * The behaviour that matters here is the IMPLICIT funnel reporting: a game reading mail through this
- * service must get the campaign `beam_opened` stage for free. If that stops happening, campaigns delivered
+ * service must get the journey `beam_opened` stage for free. If that stops happening, journeys delivered
  * over the in-game rail silently report no engagement — which looks like "nobody read it" rather than
  * like a bug, so it is worth pinning precisely.
  */
 function mail(id: string, metadata?: Record<string, string>): Message {
   return {
     attachments: [],
-    category: 'campaign',
+    category: 'journey',
     id,
     receiverGamerTag: '1',
     senderGamerTag: '0',
@@ -25,7 +25,7 @@ function mail(id: string, metadata?: Record<string, string>): Message {
   } as Message;
 }
 
-function build() {
+function build(userId = '1') {
   const tracked: any[] = [];
   const beam = {
     cid: 'cid',
@@ -35,7 +35,7 @@ function build() {
   } as unknown as BeamBase;
 
   const service = new MailService({ beam });
-  service.userId = '1';
+  service.userId = userId;
   return { service, tracked };
 }
 
@@ -58,12 +58,18 @@ describe('MailService', () => {
     expect(apis.mailPostSearchByObjectId).toHaveBeenCalled();
   });
 
-  it('reports the campaign beam_opened stage when campaign mail is marked read', async () => {
-    mockSearch([mail('1', { beam_outreach: 'outreach-1', trackId: 'campaign:c1:1:send' })]);
+  it('reports the journey beam_opened stage when journey mail is marked read', async () => {
+    mockSearch([
+      mail('1', {
+        beam_outreach: 'outreach-1',
+        trackId: 'journey:c1:1:send',
+        beam_federation: 'ingame',
+      }),
+    ]);
     const update = vi
       .spyOn(apis, 'mailPutBulkByObjectId')
       .mockResolvedValue({ status: 200, headers: {}, body: {} } as any);
-    const { service, tracked } = build();
+    const { service, tracked } = build('1234567890123456789');
 
     await service.list();
     await service.markAsRead('1');
@@ -76,11 +82,16 @@ describe('MailService', () => {
       name: 'beam_opened',
       params: {
         outreachId: 'outreach-1',
-        trackId: 'campaign:c1:1:send',
-        funnelType: 'ingame',
+        trackId: 'journey:c1:1:send',
+        federationId: 'ingame',
+        cidPid: 'cid.pid',
         mailId: '1',
       },
     });
+    // The schema types gamerTag as an integer, and a JS number would round one past 2^53.
+    expect(JSON.stringify(tracked[0].params)).toContain(
+      '"gamerTag":1234567890123456789',
+    );
     expect(tracked[0].name).toBe(FunnelStage.Opened);
     expect(tracked[0]).not.toHaveProperty('category');
   });
@@ -100,8 +111,8 @@ describe('MailService', () => {
     expect(tracked).toHaveLength(0);
   });
 
-  it('reports the open when the mail carries an outreachId but no trackId', async () => {
-    // outreachId is the only key the platform matches on; the campaign and node come off the row it
+  it('falls back to the outreachId and the ingame rail when the mail carries neither', async () => {
+    // outreachId is the only key the platform matches on; the journey and node come off the row it
     // matched. Requiring trackId as well would drop opens that count.
     mockSearch([mail('1', { beam_outreach: 'outreach-1' })]);
     vi.spyOn(apis, 'mailPutBulkByObjectId').mockResolvedValue({
@@ -115,12 +126,18 @@ describe('MailService', () => {
     await service.markAsRead('1');
 
     expect(tracked).toHaveLength(1);
-    expect(tracked[0]).toMatchObject({ name: 'beam_opened', params: { outreachId: 'outreach-1' } });
-    expect(tracked[0].params).not.toHaveProperty('trackId');
+    expect(tracked[0]).toMatchObject({
+      name: 'beam_opened',
+      params: {
+        outreachId: 'outreach-1',
+        trackId: 'outreach-1',
+        federationId: 'ingame',
+      },
+    });
   });
 
   it('reports nothing when the mail carries a trackId but no outreachId', async () => {
-    mockSearch([mail('1', { trackId: 'campaign:c1:1:send' })]);
+    mockSearch([mail('1', { trackId: 'journey:c1:1:send' })]);
     vi.spyOn(apis, 'mailPutBulkByObjectId').mockResolvedValue({
       status: 200,
       headers: {},
@@ -165,7 +182,7 @@ describe('MailService', () => {
     expect(tracked).toHaveLength(0);
   });
 
-  it('reports one event per campaign mail in a bulk update', async () => {
+  it('reports one event per journey mail in a bulk update', async () => {
     mockSearch([
       mail('1', { beam_outreach: 'o1', trackId: 't1' }),
       mail('2', { beam_outreach: 'o2', trackId: 't2' }),

@@ -6,8 +6,10 @@ using Beamable.Common.BeamCli.Contracts;
 using Beamable.Common.Content;
 using Beamable.Server;
 using cli.Dotnet;
+using cli.Services;
 using Spectre.Console;
 using Spectre.Console.Json;
+using System.CommandLine;
 using System.Text.Json;
 
 namespace cli.Content;
@@ -34,6 +36,10 @@ public class ContentPsCommand
 	public override void Configure()
 	{
 		ProjectCommand.AddWatchOption(this, (args, i) => args.Watch = i);
+		AddOption(new Option<bool>("--no-auto-sync", "Observe content changes without automatically updating local content files"),
+			(args, value) => args.NoAutoSync = value);
+		AddOption(new Option<bool>("--guard-local-mode-exit", "Enable auto-sync after a subscribed, read-only Local Mode exit check"),
+			(args, value) => args.GuardLocalModeExit = value);
 		AddOption(ContentCommand.MANIFESTS_FILTER_OPTION, (args, s) => args.ManifestId = s[0]);
 		AddOption(new RequireProcessIdOption(), (args, i) => args.RequireProcessId = i);
 	}
@@ -47,9 +53,22 @@ public class ContentPsCommand
 		var manifestId = args.ManifestId ?? "global";
 
 		var contentService = args.DependencyProvider.GetService<ContentService>();
+		if (args.GuardLocalModeExit && (!args.Watch || !args.NoAutoSync))
+			throw new CliException("The Local Mode exit check requires --watch and --no-auto-sync.");
 
-		// Declarations of the manifest variables we care about during this command's lifecycle.
-		Promise<ClientManifestJsonResponse> latestManifest = contentService.GetManifest(manifestId).ToPromise();
+		using var watchSemaphore = args.Watch ? new SemaphoreSlim(1, 1) : null;
+		await using var watch = args.Watch ? new ContentWatchScope(args.Lifecycle.CancellationToken) : null;
+		var exitActivation = args.GuardLocalModeExit ? new LocalModeExitActivation() : null;
+		var autoSync = !args.NoAutoSync || exitActivation != null;
+		Promise<ClientManifestJsonResponse> latestManifest = null;
+		Task<LocalContentFiles> localContentAgainstLatest = null;
+		var remoteManifestPublishTask = exitActivation == null ? null : watch.Run(WatchRemotePublications);
+		if (exitActivation != null)
+			await exitActivation.Subscribed.Task.WaitAsync(watch.Token);
+
+		// Each invocation starts with a new observation of the realm.
+		// A long-lived CLI server may have missed a publication while its watchers were stopped.
+		latestManifest = contentService.GetManifest(manifestId, replaceLatest: true).ToPromise();
 		await latestManifest;
 
 		void OnMessage(ContentProgressUpdateData data)
@@ -71,45 +90,65 @@ public class ContentPsCommand
 		// If we are just creating the local representation for this realm+manifest combo, let's reset our state to match the remote state.
 		
 		var contentFolder = contentService.EnsureContentPathForRealmExists(out var created, pid, manifestId);
-		if (created)
+		if (!args.NoAutoSync && created)
 		{
 			await contentService.SyncLocalContent(latestManifest.GetResult(), manifestId, onContentSyncProgressUpdate: OnMessage, cancellationToken: args.Lifecycle.CancellationToken);
 		}
 		// Auto-sync with latest like when we react to a published manifest.
-		else
+		else if (!args.NoAutoSync)
 		{
 			_ = await contentService.SyncLocalContent(latestManifest.GetResult(), manifestId, syncCreated: false, syncModified: false, forceSyncConflicts: false, syncDeleted: false, onContentSyncProgressUpdate: OnMessage, cancellationToken: args.Lifecycle.CancellationToken);
 		}
 
 		// Refresh the local ContentFile objects based on the latest reference manifest and emit a "full-rebuild" event.
 		// Full rebuild events expect the engine to discard their in-memory state for this realm+manifest id handle and rebuild the entire list of content entries.
-		var localContentAgainstLatest = contentService.GetAllContentFiles(latestManifest.GetResult(), manifestId);
+		localContentAgainstLatest = contentService.GetAllContentFiles(latestManifest.GetResult(), manifestId);
 		await Task.WhenAll(localContentAgainstLatest);
 
 		var eventToEmit = CreateFullRebuildEvent(localContentAgainstLatest.Result.ContentFiles, cid, pid, manifestId);
-		this.SendResults<DefaultStreamResultChannel, ContentPsCommandEvent>(eventToEmit);
+		if (exitActivation != null)
+		{
+			var entries = eventToEmit.RelevantManifestsAgainstLatest[0].Entries;
+			if (entries.Any(entry => entry.IsInConflict ||
+			    (ContentChangeKind)entry.ChangeKind is not (ContentChangeKind.UpToDate or ContentChangeKind.LocalEdit)))
+				throw new CliException("Incoming changes or conflicts still need review. Refresh and resolve them before leaving Local Mode.");
+
+			var checkedUid = latestManifest.GetResult().uid.GetOrElse("");
+			// There may be a new revision whose notification has not reached this subscription yet.
+			// Check the latest UID again after the scan so a slow scan cannot extend the cutoff.
+			var currentManifest = await contentService.GetManifest(manifestId, replaceLatest: true);
+			if (checkedUid != currentManifest.uid.GetOrElse(""))
+				throw LocalModeExitActivation.RealmChanged();
+			exitActivation.Activate(checkedUid, watch.Token, () =>
+			{
+				eventToEmit.LocalModeExitActivated = true;
+				this.SendResults<DefaultStreamResultChannel, ContentPsCommandEvent>(eventToEmit);
+			});
+		}
+		else
+		{
+			this.SendResults<DefaultStreamResultChannel, ContentPsCommandEvent>(eventToEmit);
+		}
 		this.LogResult(eventToEmit);
 
 		// If we are meant to watch the content folder, let's set up jobs to do that.
 		if (args.Watch)
 		{
-			// This ensure that only one of the two event streams will resolve at a time.
-			var watchSemaphore = new SemaphoreSlim(1, 1);
-
 			// Set up a task that will emit a ChangedContent event every time local files for this realm+manifestid handle are changed.
 			// The events will only contain the entries for the modified content objects and expects the engine integration to only rebuild their in-memory representation of the modified object.
-			var localFileChangesTask = Task.Run(async () =>
+			var localFileChangesTask = watch.Run(async () =>
 			{
-				await foreach (var batchedLocalFileChanges in contentService.ListenToLocalContentFileChanges(pid, manifestId, args.Lifecycle.Source.Token))
+				await foreach (var batchedLocalFileChanges in contentService.ListenToLocalContentFileChanges(pid, manifestId, watch.Token))
 				{
 					try
 					{
-						await watchSemaphore.WaitAsync(args.Lifecycle.Source.Token);
+						await watchSemaphore.WaitAsync(watch.Token);
 					}
 					catch (OperationCanceledException)
 					{
 						// let it go. 
 						Log.Information("content ps command was cancelled. ");
+						break;
 					}
 
 					try
@@ -167,7 +206,10 @@ public class ContentPsCommand
 
 						
 						// If a content referenceId was changed and can be updated we don't need to wait for a content ps to be called again to reset it
-						await contentService.AdvanceManifestReferences(contentFolder, localContentAgainstLatest.Result.ContentFiles, latestManifestId);
+						if (autoSync)
+						{
+							await contentService.AdvanceManifestReferences(contentFolder, localContentAgainstLatest.Result.ContentFiles, latestManifestId, manifestId: manifestId);
+						}
 						
 						// Prepare a new Manifest to push out with only the changed entries.
 						var fileChangeManifestToEmit = new ContentPsCommandEvent()
@@ -226,59 +268,58 @@ public class ContentPsCommand
 			});
 
 
-			// Set up a task that will emit a RemotePublished event every time someone THAT IS NOT YOU publish a manifest to this realm+manifestid handle.
-			var remoteManifestPublishTask = Task.Run(async () =>
+			remoteManifestPublishTask ??= watch.Run(WatchRemotePublications);
+			await Task.WhenAll(localFileChangesTask, remoteManifestPublishTask);
+		}
+
+		async Task WatchRemotePublications()
+		{
+			await foreach (var remoteContentPublished in contentService.ListenToRemoteContentPublishes(args, manifestId, watch.Token, autoSync, exitActivation))
 			{
-				await foreach (var remoteContentPublished in contentService.ListenToRemoteContentPublishes(args, manifestId, args.Lifecycle.Source.Token))
+				await watchSemaphore.WaitAsync();
+				try
 				{
-					await watchSemaphore.WaitAsync();
-					try
+					// Fetch the newest manifest
+					var latestManifestId = remoteContentPublished.ReferenceUid;
+
+					// Refresh both the reference manifest and the latest manifests.
+					latestManifest = contentService.GetManifest(manifestId, latestManifestId).ToPromise();
+					await latestManifest;
+
+					// Rebuild the content against the new manifests.
+					localContentAgainstLatest = contentService.GetAllContentFiles(latestManifest.GetResult(), manifestId);
+					await localContentAgainstLatest;
+
+					// Prepare a new Manifest to push out with only the changed entries.
+					var remotePublishManifestToEmit = new ContentPsCommandEvent()
 					{
-						// Fetch the newest manifest
-						var latestManifestId = remoteContentPublished.ReferenceUid;
-
-						// Refresh both the reference manifest and the latest manifests.
-						latestManifest = contentService.GetManifest(manifestId, latestManifestId).ToPromise();
-						await latestManifest;
-
-						// Rebuild the content against the new manifests.
-						localContentAgainstLatest = contentService.GetAllContentFiles(latestManifest.GetResult(), manifestId);
-						await localContentAgainstLatest;
-
-						// Prepare a new Manifest to push out with only the changed entries.
-						var remotePublishManifestToEmit = new ContentPsCommandEvent()
+						EventType = ContentPsCommandEvent.EVT_TYPE_RemotePublished,
+						RelevantManifestsAgainstLatest = new()
 						{
-							EventType = ContentPsCommandEvent.EVT_TYPE_RemotePublished,
-							RelevantManifestsAgainstLatest = new()
+							new LocalContentManifest()
 							{
-								new LocalContentManifest()
-								{
-									OwnerCid = cid,
-									OwnerPid = pid,
-									ManifestId = manifestId,
-									Entries = ContentService.ContentFileToLocalContentManifestEntries(localContentAgainstLatest.Result.ContentFiles
-									).ToArray(),
-								}
-							},
-							ToRemoveLocalEntries = new(),
-							PublisherEmail = remoteContentPublished.PublisherEmail,
-							PublisherAccountId = remoteContentPublished.PublisherAccountId,
-							SyncReports = new() { remoteContentPublished.AutoSyncReport, },
-						};
+								OwnerCid = cid,
+								OwnerPid = pid,
+								ManifestId = manifestId,
+								Entries = ContentService.ContentFileToLocalContentManifestEntries(localContentAgainstLatest.Result.ContentFiles
+								).ToArray(),
+							}
+						},
+						ToRemoveLocalEntries = new(),
+						PublisherEmail = remoteContentPublished.PublisherEmail,
+						PublisherAccountId = remoteContentPublished.PublisherAccountId,
+						SyncReports = remoteContentPublished.AutoSyncReport == null ? new() : new() { remoteContentPublished.AutoSyncReport, },
+					};
 
-						// Send it out.
-						this.SendResults<DefaultStreamResultChannel, ContentPsCommandEvent>(remotePublishManifestToEmit);
-						this.LogResult(remotePublishManifestToEmit);
-					}
-					finally
-					{
-						watchSemaphore.Release();
-					}
+					// Send it out.
+					this.SendResults<DefaultStreamResultChannel, ContentPsCommandEvent>(remotePublishManifestToEmit);
+					this.LogResult(remotePublishManifestToEmit);
 				}
-			});
-
-			await localFileChangesTask;
-			await remoteManifestPublishTask;
+				finally
+				{
+					watchSemaphore.Release();
+				}
+			}
 		}
 	}
 
@@ -338,6 +379,8 @@ public class ContentPsCommand
 public class ContentPsCommandArgs : CommandArgs
 {
 	public bool Watch;
+	public bool NoAutoSync;
+	public bool GuardLocalModeExit;
 	public int RequireProcessId;
 	public string ManifestId;
 }
@@ -368,6 +411,9 @@ public class ContentPsCommandEvent
 	/// The semantics of each field are defined based on the event and documented on these comments.
 	/// </summary>
 	public int EventType;
+
+	/// <summary>The initial snapshot passed the subscribed, read-only Local Mode exit check and auto-sync is active.</summary>
+	public bool LocalModeExitActivated;
 
 	/// <summary>
 	/// List of manifests and entry data relevant to <see cref="EVT_TYPE_FullRebuild"/> and <see cref="EVT_TYPE_RemotePublished"/>.

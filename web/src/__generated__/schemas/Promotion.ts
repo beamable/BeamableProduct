@@ -4,9 +4,12 @@
  */
 
 import type { Promotable } from './Promotable';
+import type { ServiceEntryKind } from './enums/ServiceEntryKind';
 
 export type Promotion = { 
   destination: Promotable; 
   id: string; 
   source: Promotable; 
+  kind?: ServiceEntryKind; 
+  warning?: string | null; 
 };

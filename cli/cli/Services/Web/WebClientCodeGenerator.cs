@@ -257,6 +257,17 @@ public class WebClientCodeGenerator
 		if (schema.Type == "array")
 			schema = schema.Items;
 
+		// A map is rendered inline as Record<string, V> and is no type of its own: declaring an alias named
+		// after its rendering would emit `export type Record<string, V> = {}`. Only its value type, when
+		// that is an object, is declared.
+		if (schema.Reference == null && schema.AdditionalPropertiesAllowed && schema.AdditionalProperties != null
+		    && (schema.Properties == null || schema.Properties.Count == 0))
+		{
+			var valueModules = new List<string>();
+			HandleSchema(schema.AdditionalProperties, OpenApiTsTypeMapper.Map(schema.AdditionalProperties, ref valueModules));
+			return;
+		}
+
 		var schemaProps = schema.Properties;
 		if (schemaProps == null || schema.IsPrimitive())
 			return;
@@ -325,7 +336,7 @@ public class WebClientCodeGenerator
 		var extension = IsTypeScript ? ".ts" : ".js";
 		Directory.CreateDirectory(clientsOutputDirectory);
 		var clientFilePath = Path.Combine(clientsOutputDirectory, $"{_clientFile.FileName}{extension}");
-		File.WriteAllText(clientFilePath, _clientFile.Render());
+		WriteIfChanged(clientFilePath, _clientFile.Render());
 		return clientFilePath;
 	}
 
@@ -353,9 +364,19 @@ public class WebClientCodeGenerator
 
 		Directory.CreateDirectory(typesOutputDirectory);
 		var clientTypeFilePath = Path.Combine(typesOutputDirectory, $"{tsClientTypeFile.FileName}.ts");
-		File.WriteAllText(clientTypeFilePath, tsClientTypeFile.Render());
+		WriteIfChanged(clientTypeFilePath, tsClientTypeFile.Render());
 
 		return clientTypeFilePath;
+	}
+
+	/// <summary>
+	/// Writes <paramref name="content"/> (LF) unless the file already holds it with any line endings: a checkout with
+	/// core.autocrlf=true has these files as CRLF, and rewriting them as LF left every generated client dirty in git.
+	/// </summary>
+	private static void WriteIfChanged(string path, string content)
+	{
+		if (File.Exists(path) && File.ReadAllText(path).Replace("\r\n", "\n") == content) return;
+		File.WriteAllText(path, content);
 	}
 
 	public static bool IsTypeScript => _langType.Equals("typescript", StringComparison.InvariantCultureIgnoreCase) ||

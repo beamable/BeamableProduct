@@ -47,7 +47,7 @@ namespace Beamable.Editor.ContentService
 		public float Progress;
 	}
 
-	public partial class CliContentService : IStorageHandler<CliContentService>, ILoadWithContext
+	public partial class CliContentService : IStorageHandler<CliContentService>, ILoadWithContext, IBeamableDisposableOrder
 	{
 		private const string SYNC_OPERATION_TITLE = "Sync Contents";
 		private const string SYNC_OPERATION_SUCCESS_BASE_MESSAGE = "{0} sync complete. {1}/{2} items synced.";
@@ -71,6 +71,9 @@ namespace Beamable.Editor.ContentService
 		private Dictionary<string, LocalContentManifestEntry> _conflictedContentCache = new();
 		private readonly ContentTypeReflectionCache _contentTypeReflectionCache;
 		private Dictionary<string, LocalContentManifestEntry> _invalidContents = new();
+		private readonly Dictionary<string, (SchemaDifference Difference, string Reference)> _schemaDifferences = new();
+		private string _schemaNoticeCachePath = Path.Combine("Library", "BeamableEditor", "ContentSchemaNotices.json");
+		private bool _schemaNoticesLoaded;
 		private readonly Dictionary<string, List<string>> _contentIdTagsCache = new();
 		private List<string> _tagsCache = new();
 		private int syncedContents;
@@ -93,6 +96,7 @@ namespace Beamable.Editor.ContentService
 		[NonSerialized]
 		public bool isReloading;
 		public List<string> availableManifestIds;
+		public int ContentMetadataVersion { get; private set; }
 
 		/// <summary>
 		/// True once the most recent <see cref="Reload"/> has finished fetching the realm's remote
@@ -114,6 +118,24 @@ namespace Beamable.Editor.ContentService
 		public Dictionary<string, LocalContentManifestEntry> EntriesCache { get; }
 
 		private readonly Dictionary<string, ContentObject> _contentScriptableCache;
+		private readonly Dictionary<string, string> _loadErrors = new();
+
+		internal bool TryGetLoadError(string contentId, out string message)
+		{
+			message = null;
+			return _loadErrors.Count > 0 && _loadErrors.TryGetValue(GetContentWriteKey(contentId), out message);
+		}
+
+		private void ForgetDeletedItem(string contentId)
+		{
+			var key = GetContentWriteKey(contentId);
+			_loadErrors.Remove(key);
+			_deferredReloads.Remove(key);
+			_loadedContent.Remove(key);
+			_lastSavedPropertiesCache.Remove(key);
+			_saveFailures.Remove(key);
+		}
+
 		public BeamContentPsProgressMessage LatestProgressUpdate;
 		/// <summary>
 		/// Current publish or sync progress state consumed by the Content Manager IMGUI view.
@@ -131,6 +153,89 @@ namespace Beamable.Editor.ContentService
 		public bool HasConflictedContent => _conflictedContentCache.Count > 0;
 
 		public bool HasInvalidContent => _invalidContents.Count > 0;
+
+		internal SchemaDifference GetSchemaDifference(string contentId)
+		{
+			if (!_contentConfiguration.validateSchemaDifference || string.IsNullOrEmpty(contentId)) return SchemaDifference.None;
+			LoadSchemaNotices();
+			return _schemaDifferences.TryGetValue(GetContentWriteKey(contentId), out var warning)
+				? warning.Difference : SchemaDifference.None;
+		}
+
+		internal void UpdateSchemaDifference(LocalContentManifestEntry entry, SchemaDifference difference)
+		{
+			if (entry.StatusEnum == ContentStatus.Deleted) { RemoveSchemaNotice(entry.FullId); return; }
+			// The preference controls presentation only. Evidence always follows the current file.
+			LoadSchemaNotices();
+			var key = GetContentWriteKey(entry.FullId);
+			if (difference == SchemaDifference.None) { RemoveSchemaNotice(entry.FullId); return; }
+			if (_schemaDifferences.TryGetValue(key, out var previous) && previous.Difference == difference && previous.Reference == entry.ReferenceManifestUid) return;
+			_schemaDifferences[key] = (difference, entry.ReferenceManifestUid);
+			ManifestChangedCount++;
+			SaveSchemaNotices();
+		}
+
+		[Serializable]
+		private class SchemaNoticeData
+		{
+			public SchemaNoticeEntry[] Entries;
+		}
+
+		[Serializable]
+		private class SchemaNoticeEntry
+		{
+			public string Key;
+			public SchemaDifference Difference;
+			public string Reference;
+		}
+
+		private void LoadSchemaNotices()
+		{
+			if (_schemaNoticesLoaded) return;
+			_schemaNoticesLoaded = true;
+			try
+			{
+				if (!File.Exists(_schemaNoticeCachePath)) return;
+				var data = JsonUtility.FromJson<SchemaNoticeData>(File.ReadAllText(_schemaNoticeCachePath));
+				foreach (var entry in data?.Entries ?? Array.Empty<SchemaNoticeEntry>())
+					if (entry != null && !string.IsNullOrEmpty(entry.Key))
+						_schemaDifferences[entry.Key] = (entry.Difference, entry.Reference);
+			}
+			catch (Exception error) { Debug.LogWarning($"Could not load content schema notices: {error.Message}"); }
+		}
+
+		private void SaveSchemaNotices()
+		{
+			try
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(_schemaNoticeCachePath));
+				var data = new SchemaNoticeData { Entries = _schemaDifferences.Select(pair => new SchemaNoticeEntry
+					{ Key = pair.Key, Difference = pair.Value.Difference, Reference = pair.Value.Reference }).ToArray() };
+				File.WriteAllText(_schemaNoticeCachePath, JsonUtility.ToJson(data));
+			}
+			catch (Exception error) { Debug.LogWarning($"Could not save content schema notices: {error.Message}"); }
+		}
+
+		private void RemoveSchemaNotice(string contentId)
+		{
+			LoadSchemaNotices();
+			if (!_schemaDifferences.Remove(GetContentWriteKey(contentId))) return;
+			ManifestChangedCount++;
+			SaveSchemaNotices();
+		}
+
+		private void PruneSchemaNotices(LocalContentManifest manifest)
+		{
+			var realm = _beamContext.BeamCli.CurrentRealm;
+			if (manifest == null || manifest.OwnerCid != realm.Cid || manifest.OwnerPid != realm.Pid ||
+			    manifest.ManifestId != (GetSelectedManifestIdCliOption() ?? "global")) return;
+			LoadSchemaNotices();
+			var prefix = GetContentScopeKey() + "/";
+			var present = new HashSet<string>(manifest.Entries.Select(entry => prefix + entry.FullId));
+			var removed = _schemaDifferences.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal) && !present.Contains(key)).ToArray();
+			foreach (var key in removed) _schemaDifferences.Remove(key);
+			if (removed.Length > 0) SaveSchemaNotices();
+		}
 
 		public bool HasChangedContents
 		{
@@ -166,6 +271,8 @@ namespace Beamable.Editor.ContentService
 			ContentObject.ValidationContext = ValidationContext;
 			_contentTypeReflectionCache = BeamEditor.GetReflectionSystem<ContentTypeReflectionCache>();
 			_contentConfiguration = contentConfiguration;
+			_observedLocalContentMode = contentConfiguration.EnableLocalContentInEditor;
+			EditorApplication.update += CheckLocalContentMode;
 			LoadRenameCache();
 			_ = Reload();
 		}
@@ -177,7 +284,8 @@ namespace Beamable.Editor.ContentService
 			return $"{realm.Cid}/{realm.Pid}/{manifestId}";
 		}
 
-		private string GetContentWriteKey(string contentId) => $"{GetContentScopeKey()}/{contentId}";
+		private string GetContentWriteKey(string contentId) => GetContentWriteKey(GetContentScopeKey(), contentId);
+		private static string GetContentWriteKey(string scope, string contentId) => $"{scope}/{contentId}";
 
 		private bool CanWriteContent(string contentId)
 		{
@@ -187,7 +295,35 @@ namespace Beamable.Editor.ContentService
 
 		public void SaveContent(ContentObject selectedContentObject)
 		{
-			SaveContentAsync(selectedContentObject).Error(Debug.LogException);
+			SaveContentTracked(selectedContentObject);
+		}
+
+		/// <summary>
+		/// Same as <see cref="SaveContent(ContentObject)"/>, but returns a promise that completes once the
+		/// write finishes. Failures are recorded the same way and do not fault the returned promise.
+		/// Await it before reloading so the watcher never reads a file the CLI is still writing.
+		/// </summary>
+		public Promise SaveContentTracked(ContentObject selectedContentObject)
+		{
+			// Capture the key now: a failure must stay with the realm and namespace the edit was made in.
+			var contentId = selectedContentObject != null ? selectedContentObject.Id : null;
+			var writeKey = string.IsNullOrEmpty(contentId) ? null : GetContentWriteKey(contentId);
+			var edit = ++_lastEdit;
+			var loadIdentity = writeKey != null && _loadedContent.TryGetValue(writeKey, out var loaded) &&
+			                   loaded.Content == selectedContentObject ? loaded.LoadIdentity : null;
+			var done = new Promise();
+			SaveContentAsync(selectedContentObject)
+				.Then(_ =>
+				{
+					ClearSaveFailure(writeKey, edit);
+					done.CompleteSuccess();
+				})
+				.Error(error =>
+				{
+					RecordSaveFailure(contentId, writeKey, edit, loadIdentity, error);
+					done.CompleteSuccess();
+				});
+			return done;
 		}
 
 		/// <summary>
@@ -202,7 +338,12 @@ namespace Beamable.Editor.ContentService
 			}
 
 			string contentId = selectedContentObject.Id;
+			if (TryGetLoadError(contentId, out var loadError)) throw new InvalidOperationException(loadError);
 			string propertiesJson = ClientContentSerializer.SerializeProperties(selectedContentObject);
+			_loadedContent.TryGetValue(GetContentWriteKey(contentId), out var loaded);
+			if ((_displayedLoads != null && _displayedLoads.TryGetValue(selectedContentObject, out var displayed) &&
+				(displayed.Key != GetContentWriteKey(contentId) || loaded == null)) ||
+				(loaded != null && loaded.Content != selectedContentObject)) throw new InvalidOperationException("Content was reloaded. Select the current item before editing.");
 			// Keep this edit's tags, but discard them if a newer edit supersedes this save.
 			string[] tags = (selectedContentObject.Tags ?? Array.Empty<string>()).ToArray();
 			string scopeKey = GetContentScopeKey();
@@ -212,7 +353,8 @@ namespace Beamable.Editor.ContentService
 			// This prevents save storms when the debounce fires for rapid-fire edits where
 			// the final serialised value is the same as what was already written.
 			if (!_contentWrites.HasWrites(writeKey) && _lastSavedPropertiesCache.TryGetValue(writeKey, out var lastSave)
-			    && lastSave.IsSaved && lastSave.PropertiesJson == propertiesJson)
+			    && lastSave.IsSaved && lastSave.PropertiesJson == propertiesJson &&
+				_contentIdTagsCache.TryGetValue(contentId, out var savedTags) && savedTags.SequenceEqual(tags))
 			{
 				return;
 			}
@@ -226,7 +368,8 @@ namespace Beamable.Editor.ContentService
 			_pendingTagSaves[writeKey] = snapshot;
 			try
 			{
-				await SaveContentPropertiesAsync(contentId, propertiesJson);
+				if (loaded == null || loaded.ModelProperties != propertiesJson || _contentWrites.HasWrites(writeKey))
+					await SaveContentPropertiesAsync(contentId, propertiesJson, loaded: loaded);
 
 				// The properties command may finish after deletion has tombstoned this object.
 				if (selectedContentObject == null || selectedContentObject.ContentStatus == ContentStatus.Deleted)
@@ -242,7 +385,8 @@ namespace Beamable.Editor.ContentService
 
 				// Direct tag edits and newer saves own the tags now; an older properties completion must not overwrite them.
 				if (!_pendingTagSaves.TryGetValue(writeKey, out var pending) || !ReferenceEquals(pending, snapshot)) return;
-				await SetContentTagsAsync(contentId, tags);
+				if (loaded == null || !_contentIdTagsCache.TryGetValue(contentId, out var currentTags) || !currentTags.SequenceEqual(tags))
+					await SetContentTagsAsync(contentId, tags);
 				if (selectedContentObject != null && selectedContentObject.ContentStatus != ContentStatus.Deleted &&
 				    scopeKey == GetContentScopeKey() && CanWriteContent(contentId) &&
 				    _lastSavedPropertiesCache.TryGetValue(writeKey, out var currentSave) && ReferenceEquals(currentSave, snapshot))
@@ -263,25 +407,39 @@ namespace Beamable.Editor.ContentService
 			SaveContentPropertiesAsync(contentId, contentPropertiesJson, onCompleted).Error(Debug.LogException);
 		}
 
-		private Promise SaveContentPropertiesAsync(string contentId, string contentPropertiesJson, Action onCompleted = null)
+		private Promise SaveContentPropertiesAsync(string contentId, string contentPropertiesJson, Action onCompleted = null, LoadedContent loaded = null)
 		{
 			if (!CanWriteContent(contentId)) return Promise.Success;
-			return _contentWrites.Run(GetContentWriteKey(contentId), async () =>
+			var key = GetContentWriteKey(contentId);
+			return RunWatchedWrite(key, async () =>
 			{
-				await WriteContentProperties(contentId, contentPropertiesJson);
+				if (loaded == null) await WriteContentProperties(contentId, contentPropertiesJson);
+				else await WriteLoadedContentProperties(contentId, contentPropertiesJson, loaded);
 				onCompleted?.Invoke();
 			});
 		}
 
-		private async Promise WriteContentProperties(string contentId, string contentPropertiesJson)
+		private async Promise RunWatchedWrite(string key, Func<Promise> write)
+		{
+			try { await _contentWrites.Run(key, write); }
+			finally { ReloadAfterWrites(key); }
+		}
+
+		private async Promise WriteContentProperties(string contentId, string contentPropertiesJson, LoadedContent loaded = null, string expectedFileHash = null)
 		{
 			var saveCommand = _cli.ContentSave(new ContentSaveArgs()
 			{
 				manifestIds = GetSelectedManifestIdsCliOption(),
 				contentIds = new[] {contentId},
-				contentProperties = new[] {contentPropertiesJson}
+				contentProperties = new[] {contentPropertiesJson},
+				originalFiles = loaded == null ? null : new[] { Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(loaded.FileJson)) },
+				modelProperties = loaded == null ? null : new[] { loaded.ModelProperties },
+				expectedFileHashes = expectedFileHash == null ? null : new[] { expectedFileHash }
 			});
+			Exception reportedError = null;
+			saveCommand.OnError(report => reportedError ??= new ContentSaveRejectedException(report.data.message, report.data.exitCode));
 			await saveCommand.Run();
+			if (reportedError != null) throw reportedError;
 		}
 		
 		public async Task<BeamContentSnapshotListResult> GetContentSnapshots()
@@ -302,11 +460,7 @@ namespace Beamable.Editor.ContentService
 		public async Promise RestoreSnapshot(string snapshotPath, bool isAdditiveRestore, bool deleteAfterRestore)
 		{
 			// Disable watcher when doing a restore
-			if (_contentWatcher != null)
-			{
-				_contentWatcher.Cancel();
-				_contentWatcher = null;
-			}
+			await StopContentWatcher();
 
 			var restoreWrapper = _cli.ContentRestore(new ContentRestoreArgs() {manifestId = GetSelectedManifestIdCliOption(), name = snapshotPath, deleteAfterRestore = deleteAfterRestore, additiveRestore = isAdditiveRestore});
 			
@@ -319,11 +473,7 @@ namespace Beamable.Editor.ContentService
 		public async Promise TakeSnapshot(string snapshotName, bool isLocal)
 		{
 			// Disable watcher when creating a snapshot to prevent changes on files during snapshot
-			if (_contentWatcher != null)
-			{
-				_contentWatcher.Cancel();
-				_contentWatcher = null;
-			}
+			await StopContentWatcher();
 
 			var snapshotWrapper = _cli.ContentSnapshot(new ContentSnapshotArgs()
 			{
@@ -348,11 +498,7 @@ namespace Beamable.Editor.ContentService
 		{
 			try
 			{
-				if (_contentWatcher != null)
-				{
-					_contentWatcher.Cancel();
-					_contentWatcher = null;
-				}
+				await StopContentWatcher();
 
 				await withoutWatcher();
 			}
@@ -375,11 +521,7 @@ namespace Beamable.Editor.ContentService
 			BeginActionProgress(SYNC_OPERATION_TITLE, "Synchronizing contents...", showUnityModalProgress);
 			try
 			{
-				if (_contentWatcher != null)
-				{
-					_contentWatcher.Cancel();
-					_contentWatcher = null;
-				}
+				await StopContentWatcher();
 				var contentSyncCommand = _cli.ContentSync(new ContentSyncArgs()
 				{
 					manifestIds = GetSelectedManifestIdsCliOption(),
@@ -443,11 +585,12 @@ namespace Beamable.Editor.ContentService
 			var key = GetContentWriteKey(contentId);
 			_pendingTagSaves.Remove(key);
 			if (_contentWrites.HasWrites(key)) _lastSavedPropertiesCache.Remove(key);
-			return _contentWrites.Run(key, () => WriteContentTags(contentId, tags));
+			return RunWatchedWrite(key, () => WriteContentTags(contentId, tags));
 		}
 
 		private async Promise WriteContentTags(string contentId, string[] tags)
 		{
+			var scope = GetContentScopeKey();
 			tags = (tags ?? Array.Empty<string>()).ToArray();
 			if (EntriesCache.TryGetValue(contentId, out var entry))
 			{
@@ -464,10 +607,43 @@ namespace Beamable.Editor.ContentService
 				clear = clearTags,
 				tag = clearTags ? "<none>" : string.Join(",", tags)
 			});
+			Exception reportedError = null;
+			setContentTagCommand.OnError(report => reportedError ??= new InvalidOperationException(report.data.message));
 			await setContentTagCommand.Run();
+			if (reportedError != null) throw reportedError;
+			if (scope != GetContentScopeKey() || !CanWriteContent(contentId)) return;
+			_contentIdTagsCache[contentId] = tags.ToList();
+			if (_loadedContent.TryGetValue(GetContentWriteKey(contentId), out var loaded) &&
+			    EntriesCache.TryGetValue(contentId, out entry) && loaded.Path == entry.JsonFilePath)
+			{
+				var written = ReadContentText(loaded.Path);
+				if (written == loaded.WatcherFileJson) return;
+				var model = ReadSavedModel(contentId, loaded.Content.GetType(), written);
+				if (model.Properties == loaded.ModelProperties && model.Version == loaded.Content.Version)
+				{
+					loaded.WatcherFileJson = written;
+					UpdateSchemaDifference(entry, model.Difference);
+				}
+			}
+		}
+
+		internal async Promise SaveNewContent(ContentObject content)
+		{
+			var key = GetContentWriteKey(content.Id);
+			if (EntriesCache.ContainsKey(content.Id) || _contentWrites.HasWrites(key) ||
+			    (_lastSavedPropertiesCache.TryGetValue(key, out var previous) && previous.IsSaved))
+				throw new InvalidOperationException($"Content '{content.Id}' already exists or is being created.");
+			await SaveContentAsync(content);
 		}
 
 		public bool DuplicateContent(LocalContentManifestEntry entry, out ContentObject duplicatedObject)
+		{
+			if (!TryMakeDuplicate(entry, out duplicatedObject)) return false;
+			SaveNewContent(duplicatedObject).Error(Debug.LogException);
+			return true;
+		}
+
+		internal bool TryMakeDuplicate(LocalContentManifestEntry entry, out ContentObject duplicatedObject)
 		{
 			if (TryGetContentObject(entry.FullId, out var contentObject))
 			{
@@ -478,11 +654,6 @@ namespace Beamable.Editor.ContentService
 				duplicatedObject.SetContentName($"{baseName}{itemsWithBaseNameCount}");
 				duplicatedObject.ContentStatus = ContentStatus.Created;
 				duplicatedObject.Tags = entry.Tags;
-				entry.Name = duplicatedObject.ContentName;
-				entry.FullId = duplicatedObject.Id;
-				entry.TypeName = duplicatedObject.ContentType;
-				AddContentToCache(entry);
-				SaveContent(duplicatedObject);
 				return true;
 			}
 
@@ -690,6 +861,8 @@ namespace Beamable.Editor.ContentService
 				if (scopeKey != GetContentScopeKey()) return;
 
 				// The watcher may have refreshed this entry while a command was finishing.
+				RemoveSchemaNotice(contentId);
+				ForgetDeletedItem(contentId);
 				TombstoneCachedContentObject(contentId);
 				if (EntriesCache.TryGetValue(contentId, out var current)) RemoveContentFromCache(current);
 				ValidationContext.AllContent.Remove(contentId);
@@ -697,29 +870,115 @@ namespace Beamable.Editor.ContentService
 				if (entry.StatusEnum != ContentStatus.Created)
 				{
 					entry.CurrentStatus = (int)ContentStatus.Deleted;
+					// This successful local deletion changes a previously clean copy; keep other
+					// incoming/conflict metadata intact until the authoritative watcher refresh.
+					if (entry.ChangeKind == (int)ContentChangeKind.UpToDate)
+						entry.ChangeKind = (int)ContentChangeKind.LocalEdit;
 					AddContentToCache(entry);
 				}
+				// Refresh selected Inspectors immediately, without waiting for the filesystem watcher.
+				ManifestChangedCount++;
 			});
 		}
 
-		public void ResolveConflict(string contentId, bool useLocal)
+		internal event Func<string, bool> HasPendingInspectorEdits;
+
+		private void RequireSavedInspectorEdits(string contentId)
 		{
-			var resolveCommand = _cli.ContentResolve(new ContentResolveArgs()
-			{
-				manifestIds = GetSelectedManifestIdsCliOption(),
-				filter = contentId,
-				filterType = ContentFilterType.ExactIds,
-				use = useLocal ? "local" : "realm"
-			});
-			resolveCommand.Run();
-			var content = EntriesCache[contentId];
-			content.IsInConflict = false;
-			EntriesCache[contentId] = content;
+			RequireInspectorNotificationsSettled(contentId, HasPendingInspectorEdits?.GetInvocationList());
+			if (_pendingTagSaves.Count > 0 && _pendingTagSaves.ContainsKey(GetContentWriteKey(contentId)))
+				throw new InvalidOperationException("Content edits are still being saved. Wait for them to finish, then reconcile again.");
 		}
-		
-		public async Promise PublishContentsWithProgress()
+
+		private void RequireInspectorNotificationsSettled(string contentId, Delegate[] inspectors)
 		{
-			BeginActionProgress(PUBLISH_OPERATION_TITLE, "Publishing contents...", true);
+			if (_contentScriptableCache.TryGetValue(contentId, out var content) && content != null && content.HasPendingEditorChangeNotification)
+				throw new InvalidOperationException("Content edits are still being saved. Wait for them to finish, then reconcile again.");
+			if (inspectors == null) return;
+			foreach (Func<string, bool> pending in inspectors)
+				if (pending(contentId))
+					throw new InvalidOperationException("Content edits are still being saved. Wait for them to finish, then reconcile again.");
+		}
+
+		private void RequireNoRefusedInspectorEdit(string contentId, string key)
+		{
+			if (_saveFailures.TryGetValue(key, out var failure) && IsDisplayingRefusedEdit(contentId, key, failure, out _) && !HasPendingWrites(key))
+				throw new InvalidOperationException($"The Inspector edit for {contentId} was not saved. Save or discard it in the Inspector before continuing.");
+		}
+
+		public void ResolveConflict(string contentId, bool useLocal, string reviewedScope = null, string reviewedManifestUid = null)
+		{
+			ReconcileContentWithProgress(contentId, useLocal, reviewedScope, reviewedManifestUid).Error(error =>
+				EditorUtility.DisplayDialog("Reconciliation did not complete", error.Message, "Close"));
+		}
+
+		internal ContentResolveWrapper CreateReconciliationPreview(string contentId, string reviewedScope, string reviewedManifestUid)
+		{
+			if (CurrentProgress.IsActive)
+				throw new InvalidOperationException("A content operation is already running. Wait for it to finish before reviewing.");
+			RequireReviewedContent(contentId, reviewedScope, reviewedManifestUid);
+			var key = GetContentWriteKey(contentId);
+			if (_contentWrites.HasWrites(key) || _contentWrites.IsDeleting(key))
+				throw new InvalidOperationException("Content edits are still being saved. Wait for them to finish, then refresh the review.");
+			return _cli.ContentResolve(new ContentResolveArgs
+			{
+				preview = true, manifestIds = GetSelectedManifestIdsCliOption(), filter = contentId,
+				filterType = ContentFilterType.ExactIds, expectedManifestUid = reviewedManifestUid
+			});
+		}
+
+		internal bool HasContentType(string typeName) => _contentTypeReflectionCache.TryGetType(typeName, out _);
+
+		private void RequireReviewedContent(string contentId, string reviewedScope, string reviewedManifestUid)
+		{
+			if (string.IsNullOrEmpty(reviewedManifestUid) || reviewedScope != GetContentScopeKey() ||
+			    !EntriesCache.TryGetValue(contentId, out var current) || current.TargetManifestUid != reviewedManifestUid)
+				throw new InvalidOperationException("This item changed after it was reviewed.");
+			RequireSavedInspectorEdits(contentId);
+			RequireNoRefusedInspectorEdit(contentId, GetContentWriteKey(contentId));
+		}
+
+		public async Promise ReconcileContentWithProgress(string contentId, bool useLocal, string reviewedScope = null, string reviewedManifestUid = null,
+			string reviewedLocalRevision = null)
+		{
+			if (CurrentProgress.IsActive)
+				throw new InvalidOperationException("A content operation is already running. Wait for it to finish before reconciling.");
+			if (!EntriesCache.TryGetValue(contentId, out var entry) || string.IsNullOrEmpty(entry.TargetManifestUid))
+				throw new InvalidOperationException("Refresh content with the updated CLI before reconciling this item.");
+			reviewedScope ??= GetContentScopeKey();
+			reviewedManifestUid ??= entry.TargetManifestUid;
+			RequireReviewedContent(contentId, reviewedScope, reviewedManifestUid);
+			if (useLocal && entry.IsInConflict && IsContentInvalid(contentId))
+				throw new InvalidOperationException("Fix validation errors before keeping the local version of this conflict.");
+			var writeKey = GetContentWriteKey(contentId);
+			var args = new ContentResolveArgs
+			{
+				manifestIds = GetSelectedManifestIdsCliOption(), filter = contentId,
+				filterType = ContentFilterType.ExactIds, use = useLocal ? "local" : "realm",
+				expectedManifestUid = reviewedManifestUid, expectedLocalRevision = reviewedLocalRevision
+			};
+			BeginActionProgress("Reconcile Content", "Reconciling selected content...", false);
+			try
+			{
+				// A write can fail and leave the tracker while watcher shutdown is still pending.
+				var pendingWrites = _contentWrites.WaitForWrites(writeKey);
+				_ = pendingWrites.Error(_ => { }); // Observe now; the await below still propagates the failure.
+				await StopContentWatcher();
+				await pendingWrites;
+				RequireReviewedContent(contentId, reviewedScope, reviewedManifestUid);
+				var command = _cli.ContentResolve(args);
+				Exception reportedError = null;
+				command.OnError(report => reportedError ??= new InvalidOperationException(report.data.message));
+				await command.Run();
+				// Successful transport completion can still carry a rejected CLI operation.
+				if (reportedError != null) throw reportedError;
+			}
+			finally { FinishActionProgress(reviewedScope); }
+		}
+
+		public async Promise PublishContentsWithProgress(bool showUnityModalProgress = true)
+		{
+			BeginActionProgress(PUBLISH_OPERATION_TITLE, "Publishing contents...", showUnityModalProgress);
 			publishedContents = 0;
 			
 			try
@@ -734,12 +993,15 @@ namespace Beamable.Editor.ContentService
 					contentPublishArgs.maxLocalSnapshots = _contentConfiguration.MaxLocalAutoSnapshot.Value;
 				}
 				var publishCommand = _cli.ContentPublish(contentPublishArgs);
+				Exception reportedError = null;
+				publishCommand.OnError(report => reportedError ??= new InvalidOperationException(report.data.message));
 				publishCommand.OnProgressStreamContentProgressUpdateData(report =>
 				{
 					HandleProgressUpdate(report.data, PUBLISH_OPERATION_TITLE, PUBLISH_OPERATION_SUCCESS_BASE_MESSAGE,
 					                     ERROR_PUBLISH_OPERATION_ERROR_BASE_MESSAGE, ref publishedContents);
 				});
 				await publishCommand.Run();
+				if (reportedError != null) throw reportedError;
 			}
 			finally
 			{
@@ -750,7 +1012,7 @@ namespace Beamable.Editor.ContentService
 		/// <summary>
 		/// Finishes the active content operation, clears any modal progress UI, and reloads local content state.
 		/// </summary>
-		private void FinishActionProgress()
+		private void FinishActionProgress(string reviewedScope = null)
 		{
 			if (_showUnityModalProgress)
 			{
@@ -759,7 +1021,7 @@ namespace Beamable.Editor.ContentService
 
 			CurrentProgress.IsActive = false;
 			ProgressUpdateVersion++;
-			_ = Reload();
+			_ = reviewedScope == null ? Reload() : ReloadAfterReconciliation(reviewedScope);
 		}
 
 		/// <summary>
@@ -816,43 +1078,96 @@ namespace Beamable.Editor.ContentService
 			await publishCommand.Run();
 		}
 
+		internal Promise ReloadAfterReconciliation(string reviewedScope)
+		{
+			// Resolving one item can restart the watcher for every item in the namespace.
+			if (_contentConfiguration != null && _contentConfiguration.EnableLocalContentInEditor && reviewedScope == GetContentScopeKey())
+				_exitReviewReloadScope = reviewedScope;
+			return Reload();
+		}
+
 		public async Promise Reload()
 		{
+			if (_watchersDisposed) return;
+			_contentWatchRequested = true;
+			Task ready = Task.CompletedTask;
+			await WatcherGate.WaitAsync();
+			try { if (!_watchersDisposed) ready = await StartContentWatcher(); }
+			finally { WatcherGate.Release(); }
+			await ready;
+		}
+
+		// Release the transition gate after startup; a slow first response must remain cancellable.
+		private async Task<Task> StartContentWatcher(string activationScope = null, Func<bool> cancelled = null)
+		{
+			var guarded = activationScope != null;
+			if ((!_contentWatchRequested && !guarded) || _watchersDisposed) return Task.CompletedTask;
+			await StopLocalModeExitCheck();
 			isReloading = true;
 			try
 			{
-				ClearCaches();
-				if (_contentWatcher != null)
+				// During an exit review, edits can still arrive before the first watcher response.
+				var exitReviewScope = _exitReviewReloadScope;
+				if (exitReviewScope == null || exitReviewScope != GetContentScopeKey() || !_contentConfiguration.EnableLocalContentInEditor)
 				{
-					_contentWatcher.Cancel();
-					_contentWatcher = null;
+					_exitReviewReloadScope = exitReviewScope = null;
+					ClearCaches();
+				}
+				await StopContentWatcher(preserveRequest: true);
+				if ((!_contentWatchRequested && !guarded) || _watchersDisposed)
+				{
+					isReloading = false;
+					return Task.CompletedTask;
 				}
 
-				TaskCompletionSource<bool> manifestIsFetchedTaskCompletion = new TaskCompletionSource<bool>();
-
+				var initialContent = new TaskCompletionSource<bool>();
+				string startupCommandError = null;
+				_ordinaryContentReady = guarded ? null : initialContent;
+				var startupDeadline = WatcherTime + ContentStartupIdleSeconds;
+				var completedItems = 0;
 
 				_contentWatcher = _cli.ContentPs(new ContentPsArgs()
 				{
 					manifestIds = GetSelectedManifestIdsCliOption(),
+					noAutoSync = guarded || _contentConfiguration.EnableLocalContentInEditor,
+					guardLocalModeExit = guarded,
 					watch = true
 				});
 
+				_contentWatcherLocalMode = !guarded && _contentConfiguration.EnableLocalContentInEditor;
+				var watcher = _contentWatcher;
 				void OnDataReceived(ReportDataPoint<BeamContentPsCommandEvent> report)
 				{
-					string currentCid = _beamContext.BeamCli.CurrentRealm.Cid;
-					string currentPid = _beamContext.BeamCli.CurrentRealm.Pid;
+					if (!ReferenceEquals(_contentWatcher, watcher)) return;
+					if (guarded && !initialContent.Task.IsCompleted)
+					{
+						try { ValidateLocalModeActivation(report.data, activationScope, cancelled); }
+						catch (Exception error) { initialContent.TrySetException(error); return; }
+						if (!_contentWatchRequested)
+						{
+							initialContent.TrySetResult(true);
+							return;
+						}
+					}
+					if (initialContent.Task.IsFaulted) return;
+					var currentRealm = _beamContext.BeamCli.CurrentRealm
+						?? throw new InvalidOperationException("Content could not load because the editor has no active realm. Select a realm and retry.");
 
 					bool ValidateManifest(LocalContentManifest item) =>
-						item.OwnerCid == currentCid && item.OwnerPid == currentPid;
+						item.OwnerCid == currentRealm.Cid && item.OwnerPid == currentRealm.Pid;
 
 					var reportData = report.data;
 					var isFullRebuild = reportData.EventType == CONTENT_PS_EVENT_TYPE_FULL_REBUILD;
+					var changesManifest = reportData.RelevantManifestsAgainstLatest.FirstOrDefault(ValidateManifest);
+					Dictionary<string, ExitReviewEdit> reviewEdits = null;
 					if (isFullRebuild)
 					{
-						// A full rebuild is a replacement snapshot, not an incremental merge.
+						if (exitReviewScope != null && exitReviewScope == GetContentScopeKey() && changesManifest != null &&
+						    exitReviewScope == $"{changesManifest.OwnerCid}/{changesManifest.OwnerPid}/{changesManifest.ManifestId}")
+							reviewEdits = GetExitReviewEdits(changesManifest);
+						if (exitReviewScope != null) _exitReviewReloadScope = exitReviewScope = null;
 						ClearCaches();
 					}
-					var changesManifest = reportData.RelevantManifestsAgainstLatest.FirstOrDefault(ValidateManifest);
 					var removeManifest = reportData.ToRemoveLocalEntries.FirstOrDefault(ValidateManifest);
 
 					bool hasChangeManifest = changesManifest != null && changesManifest.Entries.Length > 0;
@@ -867,7 +1182,9 @@ namespace Beamable.Editor.ContentService
 								RemoveContentFromCache(oldEntry);
 							}
 
-							AddContentToCache(entry);
+							ExitReviewEdit edit = default;
+							reviewEdits?.TryGetValue(entry.FullId, out edit);
+							AddContentToCache(entry, edit);
 						}
 					}
 
@@ -875,6 +1192,8 @@ namespace Beamable.Editor.ContentService
 					{
 						foreach (var entry in removeManifest.Entries)
 						{
+							ForgetDeletedItem(entry.FullId);
+							RemoveSchemaNotice(entry.FullId);
 							if (EntriesCache.TryGetValue(entry.FullId, out LocalContentManifestEntry oldEntry))
 							{
 								RemoveContentFromCache(oldEntry);
@@ -892,30 +1211,65 @@ namespace Beamable.Editor.ContentService
 						}
 					}
 
+					if (isFullRebuild) PruneSchemaNotices(changesManifest);
 					if (isFullRebuild || hasRemoveManifest || hasChangeManifest)
 					{
 						RestoreRenameRegistry();
 						ManifestChangedCount++;
 					}
 
-					if (!manifestIsFetchedTaskCompletion.Task.IsCompleted)
-					{
-						manifestIsFetchedTaskCompletion.SetResult(true);
-					}
+					initialContent.TrySetResult(true);
 
 					ValidationContext.Initialized = true;
 					ComputeTags();
 					ValidateAllContents();
 				}
 
-				_contentWatcher.OnStreamContentPsCommandEvent(OnDataReceived);
-				_contentWatcher.OnProgressStreamContentPsProgressMessage(dp => { LatestProgressUpdate = dp.data; });
-				_ = _contentWatcher.Command.Run();
+				_contentWatcher.OnStreamContentPsCommandEvent(report =>
+				{
+					try { OnDataReceived(report); }
+					catch (Exception error) when (!guarded && !initialContent.Task.IsCompleted)
+					{
+						// The dispatcher logs callback exceptions. Give the waiting reload the startup failure too.
+						initialContent.TrySetException(error);
+					}
+				});
+				_contentWatcher.OnProgressStreamContentPsProgressMessage(dp =>
+				{
+					if (!ReferenceEquals(_contentWatcher, watcher)) return;
+					LatestProgressUpdate = dp.data;
+					if (!guarded && !initialContent.Task.IsCompleted && dp.data.completed > completedItems)
+					{
+						completedItems = dp.data.completed;
+						startupDeadline = WatcherTime + ContentStartupIdleSeconds;
+					}
+				});
+				if (guarded)
+				{
+					_localModeExitCheck = watcher.Command;
+					watcher.OnError(report => initialContent.TrySetException(new InvalidOperationException(report.data.message)));
+				}
+				else
+				{
+					// A CLI error can precede a clean EOF. A later snapshot still counts as a successful start.
+					watcher.OnError(report =>
+					{
+						if (!initialContent.Task.IsCompleted) startupCommandError = report.data.message;
+					});
+				}
+				var completion = _contentWatcherCompletion = AwaitCommand(watcher.Command.Run());
+				if (guarded)
+				{
+					_localModeExitCheckCompletion = completion;
+					if (!_contentWatchRequested) return FinishReload();
+				}
 
 				RemoteManifestsLoaded = false;
 				RemoteManifestsErrored = false;
-				var getAvailableManifestsPromise = _cli.ContentListManifests(new ContentListManifestsArgs()).OnStreamContentListManifestsCommandResults(dp =>
+				// Namespace discovery must not hold content readiness hostage to a separate remote request.
+				_ = _cli.ContentListManifests(new ContentListManifestsArgs()).OnStreamContentListManifestsCommandResults(dp =>
 				{
+					if (!ReferenceEquals(_contentWatcher, watcher)) return;
 					var manifestIds = new HashSet<string>();
 					foreach (var id in dp.data.localManifests)
 					{
@@ -936,20 +1290,85 @@ namespace Beamable.Editor.ContentService
 					RemoteManifestsLoaded = true;
 
 					availableManifestIds = manifestIds.ToList();
+					ContentMetadataVersion++;
 				}).OnError(dp =>
 				{
+					if (!ReferenceEquals(_contentWatcher, watcher)) return;
 					RemoteManifestsErrored = true;
+					ContentMetadataVersion++;
 					Debug.LogError(dp.data.message);
-				}).Run();
+				}).Run().Error(error =>
+				{
+					if (!ReferenceEquals(_contentWatcher, watcher)) return;
+					RemoteManifestsErrored = true;
+					ContentMetadataVersion++;
+					Debug.LogException(error);
+				});
 
-				await manifestIsFetchedTaskCompletion.Task;
-				await getAvailableManifestsPromise;
+				return FinishReload();
 
-				ManifestChangedCount++;
+				async Task FinishReload()
+				{
+					void CheckStartupDeadline()
+					{
+						if (!_watchersDisposed && ReferenceEquals(_contentWatcher, watcher) && WatcherTime >= startupDeadline)
+							initialContent.TrySetException(new TimeoutException(ContentStartupTimeoutMessage));
+					}
+
+					if (!guarded && !initialContent.Task.IsCompleted) EditorApplication.update += CheckStartupDeadline;
+					try
+					{
+						if (await Task.WhenAny(initialContent.Task, completion) == completion)
+						{
+							if (!guarded && !_preparedForAssemblyReload && !ReferenceEquals(_contentWatcher, watcher))
+							{
+								// EOF can precede the stop acknowledgement. Normal retirement settles this caller after shutdown.
+								await initialContent.Task;
+							}
+							await completion;
+							if (!guarded && !ReferenceEquals(_contentWatcher, watcher)) return;
+							throw new InvalidOperationException(string.IsNullOrWhiteSpace(startupCommandError)
+								? "Content watcher ended before its initial content response."
+								: startupCommandError);
+						}
+						if (!await initialContent.Task)
+						{
+							// Shutdown finished before a snapshot. Preserve any terminal command error for this reload.
+							await completion;
+							return;
+						}
+						if (ReferenceEquals(_contentWatcher, watcher)) ManifestChangedCount++;
+					}
+					catch (Exception error) when (!guarded && !_watchersDisposed && ReferenceEquals(_contentWatcher, watcher))
+					{
+						ContentWatcherError = error.Message;
+						if (initialContent.Task.IsFaulted)
+						{
+							// A timeout or unreadable first snapshot can leave the command running.
+							isReloading = false;
+							var stop = BeginContentWatcherStop(preserveRequest: true);
+							_ = stop.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+						}
+						throw;
+					}
+					finally
+					{
+						if (!guarded)
+						{
+							EditorApplication.update -= CheckStartupDeadline;
+							// A command can exit before a snapshot. A later stop cannot fault an abandoned readiness task.
+							initialContent.TrySetCanceled();
+						}
+						if (ReferenceEquals(_contentWatcher, watcher)) isReloading = false;
+					}
+				}
 			}
-			finally
+			catch (Exception error)
 			{
+				// Setup can fail before FinishReload owns the first-snapshot wait.
+				if (!guarded && !_watchersDisposed) ContentWatcherError = error.Message;
 				isReloading = false;
+				throw;
 			}
 		}
 
@@ -972,6 +1391,9 @@ namespace Beamable.Editor.ContentService
 			_conflictedContentCache.Clear();
 			_contentIdTagsCache.Clear();
 			_lastSavedPropertiesCache.Clear();
+			_loadedContent.Clear();
+			_deferredReloads.Clear();
+			_loadErrors.Clear();
 			_renameRegistry.Clear();
 		}
 
@@ -1193,7 +1615,7 @@ namespace Beamable.Editor.ContentService
 			return string.IsNullOrEmpty(manifestIdOverride) ? null : manifestIdOverride;
 		}
 
-		private void AddContentToCache(LocalContentManifestEntry entry)
+		private void AddContentToCache(LocalContentManifestEntry entry, ExitReviewEdit reviewEdit = default)
 		{
 			if (entry.StatusEnum is not ContentStatus.Deleted &&
 			    (string.IsNullOrEmpty(entry.JsonFilePath) || !File.Exists(entry.JsonFilePath)))
@@ -1236,7 +1658,23 @@ namespace Beamable.Editor.ContentService
 			
 			EntriesCache[entry.FullId] = entry;
 
-			CacheScriptableContent(entry);
+			if (reviewEdit.Baseline == null && reviewEdit.LoadError == null)
+				CacheScriptableContent(entry);
+			else
+			{
+				var key = GetContentWriteKey(entry.FullId);
+				var content = _contentScriptableCache[entry.FullId];
+				if (reviewEdit.Baseline != null)
+				{
+					_loadedContent[key] = reviewEdit.Baseline;
+					if (HasPendingWrites(key)) _deferredReloads[key] = entry;
+				}
+				else
+					// A failed load left this Inspector read-only. Discard can retry the repaired file.
+					_loadErrors[key] = reviewEdit.LoadError;
+				ApplyEntryState(entry, content);
+				ValidateForInvalidFields(content);
+			}
 
 			if (entry.StatusEnum is not ContentStatus.Deleted)
 			{
@@ -1255,6 +1693,7 @@ namespace Beamable.Editor.ContentService
 			}
 			if (!_contentTypeReflectionCache.ContentTypeToClass.TryGetValue(entry.TypeName, out var type))
 			{
+				RemoveSchemaNotice(entry.FullId);
 				_invalidContents.Remove(entry.FullId);
 				_contentScriptableCache.Remove(entry.FullId);
 				return;
@@ -1262,6 +1701,8 @@ namespace Beamable.Editor.ContentService
 			
 			if (entry.StatusEnum is ContentStatus.Deleted)
 			{
+				RemoveSchemaNotice(entry.FullId);
+				ForgetDeletedItem(entry.FullId);
 				TombstoneCachedContentObject(entry.FullId);
 				
 				var deletedObject = ScriptableObject.CreateInstance(type) as ContentObject;
@@ -1282,6 +1723,11 @@ namespace Beamable.Editor.ContentService
 				contentObject = ScriptableObject.CreateInstance(type) as ContentObject;
 				_contentScriptableCache[entry.FullId] = contentObject;
 			}
+			else if (TryKeepEditsOverOwnSave(entry, contentObject))
+			{
+				ValidateForInvalidFields(contentObject);
+				return;
+			}
 
 			contentObject = LoadContentObject(entry, contentObject);
 
@@ -1291,37 +1737,72 @@ namespace Beamable.Editor.ContentService
 
 		private ContentObject LoadContentObject(LocalContentManifestEntry entry, ContentObject contentObject)
 		{
-			string fileContent;
-			using (FileStream fileStream = new FileStream(entry.JsonFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-			using (StreamReader streamReader = new StreamReader(fileStream))
-			{
-				fileContent = streamReader.ReadToEnd();
-			}
+			var key = GetContentWriteKey(entry.FullId);
+			var previousVersion = contentObject.Version;
 			try
 			{
-				contentObject =
-					ClientContentSerializer.DeserializeContentFromCli(fileContent, contentObject, entry.FullId, out SchemaDifference schemaDifference,
-					                                                  disableExceptions: true) as ContentObject;
-				if (contentObject)
-				{
-					contentObject.Tags = entry.Tags.ToArray();
-					contentObject.ContentStatus = entry.StatusEnum;
-					contentObject.IsInConflict = entry.IsInConflict;
-					contentObject.OnEditorChanged = () => { SaveContent(contentObject); };
-					if (_contentConfiguration.validateSchemaDifference && schemaDifference != SchemaDifference.None)
-					{
-						Debug.LogWarning($"Schema for content with id=[{entry.FullId}] is different from content JSON. reason=[{schemaDifference}]\nPlease update the scriptable object to Match the JSON or Publish the local content.\nJson: {fileContent}");
-						SaveContent(contentObject);
-					}
-				}
+				string fileContent;
+				using (var stream = new FileStream(entry.JsonFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+				using (var reader = new StreamReader(stream))
+					fileContent = reader.ReadToEnd();
+
+				contentObject.CancelPendingEditorChangeNotification();
+				contentObject.OnEditorChanged = null;
+				var properties = ReadEditorProperties(contentObject, entry.FullId, fileContent, out var difference);
+				UpdateSchemaDifference(entry, difference);
+				ApplyEntryState(entry, contentObject);
+				contentObject.ResetEditorChangeTracking();
+				_lastSavedPropertiesCache.Remove(key);
+				var identity = new ContentLoadIdentity(key);
+				_loadedContent[key] = new LoadedContent(contentObject, entry.JsonFilePath, fileContent, properties, identity);
+				_displayedLoads ??= new();
+				_displayedLoads.Remove(contentObject);
+				_displayedLoads.Add(contentObject, identity);
+				contentObject.OnEditorChanged = () => SaveContent(contentObject);
+				_loadErrors.Remove(key);
+				return contentObject;
 			}
 			catch
 			{
+				contentObject.CancelPendingEditorChangeNotification();
+				contentObject.OnEditorChanged = null;
+				contentObject.SetIdAndVersion(entry.FullId, previousVersion);
+				// The watcher must retry even if the repaired file equals the previous good baseline.
+				_loadedContent.Remove(key);
+				_loadErrors[key] = $"Could not load {entry.FullId}. Repair the local file and refresh to resume editing. See the Console for details.";
+				ManifestChangedCount++;
 				Debug.LogError($"Could not load content from json file. id=[{entry.FullId}] path=[{entry.JsonFilePath}]");
 				throw;
 			}
+		}
 
-			return contentObject;
+		private static string ReadEditorProperties(ContentObject content, string id, string json, out SchemaDifference difference)
+		{
+			// Reset exactly the fields the Beamable deserializer can populate, including private
+			// [ContentField] members. Keep their previous values until conversion and callbacks finish.
+			var fields = BeamEditor.GetReflectionSystem<ContentTypeReflectionCache>().GetTypeFieldsCache().GetFieldInfos(content.GetType(), true);
+			var previous = fields.Select(field => field.GetValue(content)).ToArray();
+			var previousException = content.ContentException;
+			var defaults = (ContentObject)ScriptableObject.CreateInstance(content.GetType());
+			try
+			{
+				for (var i = 0; i < fields.Count; i++)
+					fields[i].RawField.SetValue(content, fields[i].GetValue(defaults));
+				content.ContentException = null;
+				ClientContentSerializer.DeserializeContentFromCli(json, content, id, out difference, disableExceptions: true);
+				return ClientContentSerializer.SerializeProperties(content);
+			}
+			catch
+			{
+				for (var i = 0; i < fields.Count; i++) fields[i].RawField.SetValue(content, previous[i]);
+				content.ContentException = previousException;
+				throw;
+			}
+			finally
+			{
+				defaults.CancelPendingEditorChangeNotification();
+				Object.DestroyImmediate(defaults);
+			}
 		}
 
 		private void RemoveContentFromCache(LocalContentManifestEntry entry)

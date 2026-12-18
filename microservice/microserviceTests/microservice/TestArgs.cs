@@ -19,6 +19,7 @@ namespace microserviceTests.microservice
 	{
 		private readonly IConnectionProvider _provider;
 		public IBeamableService Service { get; set; }
+		internal LoggingUtil.TestLogs StartupLogs { get; } = new();
 		private IContentResolver _resolver;
 		private MicroserviceResult _instances;
 
@@ -29,10 +30,11 @@ namespace microserviceTests.microservice
 			_provider = provider;
 		}
 
-		public async Task Start<T>(TestArgs dudArgs=null, Action<IDependencyBuilder> configurator=null) where T : Microservice
+		public async Task Start<T>(TestArgs dudArgs = null, Action<IDependencyBuilder> configurator = null,
+			Func<IDependencyProviderScope, Task> perServiceInitializer = null) where T : Microservice
 		{
-			var args = new TestArgs();
-		
+			var args = dudArgs ?? new TestArgs();
+
 
 			var attr = typeof(T).GetCustomAttribute<MicroserviceAttribute>();
 			_instances = await new BeamServiceConfigBuilder(attr)
@@ -78,14 +80,14 @@ namespace microserviceTests.microservice
 				.OverrideConfig(c =>
 				{
 					c.Args = args;
-			c.AddLoggerProvider = (builder, _) =>
-			{
-				builder.ClearProviders();
-				var testLogs = new LoggingUtil.TestLogs();
-				builder.SetMinimumLevel(LogLevel.Trace);
-				builder.AddZLoggerLogProcessor(testLogs);
-				return null;
-			};
+					if (perServiceInitializer != null) c.PerServiceInitializers.Add(perServiceInitializer);
+					c.AddLoggerProvider = (builder, _) =>
+					{
+						builder.ClearProviders();
+						builder.SetMinimumLevel(LogLevel.Trace);
+						builder.AddZLoggerLogProcessor(StartupLogs);
+						return null;
+					};
 					c.FirstConnectionHandler = (service) =>
 					{
 						Service = service;
@@ -210,8 +212,15 @@ namespace microserviceTests.microservice
       public int RateLimitCPUOffset => 0;
       public int ReceiveChunkSize => 1024;
       public int SendChunkSize { get; set; } = 1024;
-      public int BeamInstanceCount => 1;
+      public int BeamInstanceCount { get; set; } = 1;
       public int RequestCancellationTimeoutSeconds => 10;
+      // Socket reliability settings. Tests default to the production defaults; tests of the
+      // reliability features opt into enforcement with short timeouts.
+      public int OutboundRequestTimeoutSeconds { get; set; } = 30;
+      public int SocketSendTimeoutSeconds { get; set; } = 30;
+      public int SocketStallTimeoutSeconds { get; set; } = 60;
+      public int WebSocketKeepAliveTimeoutSeconds { get; set; } = 0;
+      public bool EnforceSocketReliability { get; set; } = false;
       public LogOutputType LogOutputType => LogOutputType.DEFAULT;
       public string LogOutputPath { get; }
       public bool EnableDangerousDeflateOptions => false;
@@ -227,6 +236,7 @@ namespace microserviceTests.microservice
 	  public bool UseLocalOtel => false;
 	  public bool OtelExporterShouldRetry { get; }
 	  public bool OtelExporterStandardEnabled => false;
+	  public bool OtelExportAllSpans => false;
 	  public string OtelExporterRetryMaxSize { get; }
 	  public bool AllowStartupWithoutBeamableSettings => false;
 	  public int MaxUniqueEventBindingCount => 100;

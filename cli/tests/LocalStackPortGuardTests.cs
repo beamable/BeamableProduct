@@ -1,6 +1,7 @@
 using cli.Services.LocalStack;
 using NUnit.Framework;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -101,10 +102,10 @@ public class LocalStackPortGuardTests
 		var listener = ListenOnFreePort(out var port);
 		try
 		{
-			var message = LocalStackPortGuard.DescribeConflict("c# campaign runtime", port);
+			var message = LocalStackPortGuard.DescribeConflict("c# journey runtime", port);
 
 			Assert.That(message, Is.Not.Null, "a held port must produce a conflict message");
-			Assert.That(message, Does.Contain("c# campaign runtime"));
+			Assert.That(message, Does.Contain("c# journey runtime"));
 			Assert.That(message, Does.Contain(port.ToString()));
 			Assert.That(message, Does.Contain("beam local stop"), "the message must say how to clear it");
 		}
@@ -131,7 +132,7 @@ public class LocalStackPortGuardTests
 			"the Scala services and the portal run under shared runtimes");
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32881 (node)"), Is.True);
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32833 (BeamableGateway)"), Is.True);
-		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32852 (BeamableCampaignRuntime)"), Is.True);
+		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32852 (BeamableJourneyRuntime)"), Is.True);
 		Assert.That(LocalStackPortGuard.LooksLikeStackLeftover("pid 32844 (BeamableMessageRailRuntime)"), Is.True);
 
 		// Unrelated applications keep the generic remedy.
@@ -202,12 +203,11 @@ public class LocalStackPortGuardTests
 		LocalStackStep Step(string name) => config.steps.First(s => s.name == name);
 
 		Assert.That(Step("c# gateway").port, Is.EqualTo(5000));
-		Assert.That(Step("c# message rail runtime").port, Is.EqualTo(5030));
-		// 5045: 5040 is held exclusively by Windows' Connected Devices Platform service, and 5050/5031 are
-		// already claimed by BeamableAPI's own launchSettings (BeamableScheduler.Loader/.Dispatcher use 5050).
-		Assert.That(Step("c# campaign runtime").port, Is.EqualTo(5045));
-		// 5055 rather than the 5050 its own launchSettings declares, for that same BeamableScheduler clash.
-		Assert.That(Step("c# segmentation runtime").port, Is.EqualTo(5055));
+		// The worker's processes take the ports of the runtimes it replaced, the first one 5045: 5040 is held
+		// exclusively by Windows' Connected Devices Platform service, and 5050/5031 are already claimed by
+		// BeamableAPI's own launchSettings (BeamableScheduler.Loader/.Dispatcher use 5050).
+		Assert.That(Step("c# worker").port, Is.EqualTo(5045));
+		Assert.That(Step("c# bundle runtime").port, Is.EqualTo(5060));
 		Assert.That(Step("portal frontend").port, Is.EqualTo(4950));
 		Assert.That(Step("scala: gateway").port, Is.EqualTo(9002),
 			"the scala gateway binds 9002 even though its readiness gate is the Caddy host");
@@ -454,5 +454,74 @@ public class LocalStackPortGuardTests
 		var portal = config.steps.First(s => s.name == "portal frontend");
 		Assert.That(portal.port, Is.EqualTo(0),
 			"http://localhost has no explicit port, so no conflict check should run for it");
+	}
+
+	/// <summary>
+	/// BeamableBackend's compose is also its own dev setup, project "local": the stack's Redis runs under a project of
+	/// its own for every command, or `stop` would stop that setup's containers and the new name would never apply.
+	/// </summary>
+	[Test]
+	public void The_scala_redis_step_runs_under_its_own_project()
+	{
+		var config = LocalStackTemplate.Create(new LocalStackTemplate.Options
+		{
+			apiDir = @"C:\repos\BeamableAPI",
+			scalaDir = @"C:\repos\BeamableBackend",
+			portalDir = @"C:\repos\portal",
+			scalaTools = new System.Collections.Generic.List<LocalStackTemplate.ScalaToolInfo>(),
+		});
+
+		var redis = config.steps.Single(s => s.name == "scala: redis");
+		Assert.That(redis.arguments, Does.StartWith($"compose -p {LocalStackTemplate.ScalaRedisProject} up "));
+		Assert.That(redis.stopArguments, Does.StartWith($"compose -p {LocalStackTemplate.ScalaRedisProject} "));
+		Assert.That(redis.purgeStopArguments, Does.StartWith($"compose -p {LocalStackTemplate.ScalaRedisProject} "));
+	}
+
+	/// <summary>
+	/// Containers from before the stack's renames (project "beamableapi") still hold its ports: the run stops before
+	/// docker fails on "port is already allocated", and says which project to take down. The stack's own containers
+	/// and containers on ports it doesn't publish are left out, so a re-run against a stack that's up still passes.
+	/// </summary>
+	[Test]
+	public void Containers_outside_the_stack_on_its_ports_are_named_with_the_fix()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "beam-foreign-" + Path.GetRandomFileName());
+		Directory.CreateDirectory(dir);
+		try
+		{
+			File.WriteAllText(Path.Combine(dir, "docker-compose.yml"),
+				"name: beam_backend\nservices:\n  mongo_master:\n    ports: [\"27017:27017\"]\n  caddy:\n    ports: [\"8080:80\"]\n");
+			var step = new LocalStackStep { name = "docker: api deps + caddy", command = "docker", arguments = "compose up -d --wait", workingDirectory = dir };
+			var targets = LocalStackDockerWatchdog.DiscoverTargets(new[] { step }, new LocalStackConfig());
+
+			var running = LocalStackPortGuard.ParseRunningContainers(
+				"beamableapi-mongo_master-1\tbeamableapi\t0.0.0.0:27017->27017/tcp, [::]:27017->27017/tcp\r\n" +
+				"beam_backend-caddy-1\tbeam_backend\t0.0.0.0:8080->80/tcp\r\n" +
+				"other-app\t\t0.0.0.0:3000->3000/tcp\r\n");
+			var message = LocalStackPortGuard.DescribeForeignContainers(targets, running);
+
+			Assert.That(message, Does.Contain("beamableapi-mongo_master-1 (compose project beamableapi) holds port 27017, needed by 'docker: api deps + caddy'"));
+			Assert.That(message, Does.Contain("docker compose -p beamableapi down"));
+			Assert.That(message, Does.Not.Contain("beam_backend-caddy-1"), "the stack's own container is not foreign");
+			Assert.That(message, Does.Not.Contain("other-app"), "a container on a port the stack doesn't publish is no conflict");
+
+			Assert.That(LocalStackPortGuard.DescribeForeignContainers(targets, running.Skip(1).ToList()), Is.Null);
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	/// <summary>The step's own project follows docker's precedence: -p, then the compose file's name, then the folder.</summary>
+	[Test]
+	public void A_steps_compose_project_follows_dockers_precedence()
+	{
+		LocalStackDockerWatchdog.Target Target(string args, string dir = @"C:\repos\BeamableBackend") =>
+			LocalStackDockerWatchdog.DiscoverTargets(new[] { new LocalStackStep { name = "s", command = "docker", arguments = args, workingDirectory = dir } }, new LocalStackConfig()).Single();
+
+		Assert.That(LocalStackPortGuard.ComposeProject(Target("compose -p beam_backend_scala up -d redis"), new DockerComposeModel { name = "x" }), Is.EqualTo("beam_backend_scala"));
+		Assert.That(LocalStackPortGuard.ComposeProject(Target("compose up -d"), new DockerComposeModel { name = "beam_web" }), Is.EqualTo("beam_web"));
+		Assert.That(LocalStackPortGuard.ComposeProject(Target("compose up -d", Path.Combine("repos", "Portal.LocalDev") + Path.DirectorySeparatorChar), new DockerComposeModel()), Is.EqualTo("portallocaldev"));
 	}
 }

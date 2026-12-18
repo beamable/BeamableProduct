@@ -116,7 +116,7 @@ public final class SharedConfig {
     ///
     /// Without this the app's own `setNotificationCategories` at init would replace the whole OS-held
     /// set and strip the buttons from any such notification still sitting in Notification Center.
-    /// Deduped by id — the id is a deterministic hash of the buttons, so re-sending a campaign is a
+    /// Deduped by id — the id is a deterministic hash of the buttons, so re-sending a journey is a
     /// no-op — and trimmed oldest-first to the cap.
     public func appendSynthesizedCategory(_ spec: CategorySpec) {
         guard let defaults = defaults else { return }

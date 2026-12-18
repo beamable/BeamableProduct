@@ -8,14 +8,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Site data.** A `SiteDeclaration` gains the data it exchanges with its mounts, each part optional and
+  each a `SiteSchema` (a small subset of JSON Schema the portal checks): `static` (what each mount
+  declares in its manifest, read at load), `input` (owner → mount, reactive), `output` (functions the
+  mount's bundle registers and the owner calls, with `args`, `result` and `timeoutMs`), `events`
+  (mount → owner) and `definitions` (shapes reused through `$ref: "#/definitions/<name>"`). The portal
+  validates every crossing in every mode; a declaration outside the subset renders no mounts.
+- **`context.site`** (`ExtensionSite`): `static`, `input` (an `ExtensionObservable`) and `emit` for the
+  site the instance renders in; `mounts(id | id[])` (an observable of `SiteMount`) for the sites it
+  declares; `validateValue(schema, value)`, the portal's validator, for owners that keep schemas as data.
+- **`useSite(context, id)`** returns `{ static, input, emit }` and re-renders on a new input without
+  remounting. **`useSiteMounts(context, id | id[])`** returns the `SiteMount`s of the extension's own
+  sites: `static` (with nothing mounted), `api` (after `activate()`), `on(event, fn)`, `render(el, input)`,
+  `activate()`, `status`, `error` and the `site` id each matched.
+- **`functions`** on `Portal.registerExtension` / `registerZoneExtension` and
+  `registerReactExtension` / `registerReactZoneExtension`: the bundle's `output` functions per site id
+  (`SiteFunctions`), published on the window registration. They get a `SiteFunctionContext` (the mount's
+  `static`, ids and SDK; no DOM), so an owner calls them after `activate()` with nothing mounted.
+- **`host` presentation.** The portal lays nothing out; the owner renders each mount itself with
+  `render(el, input)`, one instance per element.
+- **`SiteError`** and `SiteErrorKind`: the report of a crossing that doesn't fit — the side at fault, the
+  site, the extension, the field path, what was expected and what arrived. Every `api` call rejects with
+  one; `{ silent: true }` on a call keeps it from raising the portal's notification.
+- **`ExtensionMountPoint.static`**: the mount's static, the value itself with one site id, keyed by site id
+  with several.
+- **`<BeamExtensionSite input>`**: the input every mount of that instance receives.
+- **`BeamDatePicker` ranges.** `min` and `max` disable the days outside them; `range-start` /
+  `range-end` mark the other end of a range picked with two pickers, shading the days between it and
+  the value (or the day under the pointer); `show()` opens the calendar. A date-only picker now closes
+  once a day is picked.
+- **`BeamKpiCard` `loading`.** A skeleton stands in for the value, and the change is hidden, while it
+  is computed.
+- **`BeamSelect` search.** A search field shows in the dropdown from 8 options; `without-search` hides it.
 - **`context.scope`.** Every mount context carries the scope of its Host: `'realm'` on
   `ExtensionContext`, `'zone'` on `ZoneExtensionContext`, the same value the window registration
   already carries. Narrow on it to reach `realm` or `zid`.
+- **Declared sites.** `SiteDeclaration` (`id`, `presentation`, `description?`) and `SitePresentation`
+  (`'stack' | 'tabs' | 'route-tabs'`) type the `beamable.sites` entries an extension writes in its
+  package.json for the sites it renders. No code is generated from them; the portal resolves a site
+  id against its owner's declaration at render.
+- **`ExtensionMountPoint` gains `id?`, `siteIds`, `site?` and `filters?`.** `context.mount.id` is
+  always set (declared, or derived from the first site id and page) and `context.mount.site` names
+  the site id the instance renders in.
+- **Unplaced pages and explicit hubs.** `ExtensionMountPoint.siteIds` is optional: a mount with a
+  `page` and no `siteIds` is an unplaced page (`page: "config"`), with no URL and no menu entry until
+  a hub includes it. `hub?: boolean` marks a hub mount (`page` is the hub id, one segment; never with
+  `siteIds`), and `include?: HubInclude[]` on a hub copies unplaced pages under it (`"config"`, or
+  `{ path, label?, navGroup?, order? }` to relabel or regroup it there). One page can show in several
+  hubs without being declared several times.
+- **`context.hub`** — the hub the instance renders in. `context.navigate('./player-profile')` resolves
+  against it, so a page included by two hubs links inside the hub the user is in. An included page's
+  `context.mount.page` is its effective page (`social/config`). Types only: `navigate` still takes a
+  string, so bundles built against the previous RC keep working.
+
+### Removed (breaking)
+- **Inferred hubs.** A one-segment `extension-page` page no longer declares a hub, and a page under an
+  undeclared hub no longer invents one: a hub exists only as a `hub: true` mount, and such pages are
+  skipped with a dev warning.
+- **`ExtensionMountPoint.selector`.** A mount lists the site ids it fills in `siteIds`
+  (`["extension-page"]`, `["journey-offer"]`): bare ids, no `#`, and no parent's Name in `page`.
+  A mount shows in every instance of its sites. `page` is now optional: a URL pattern for
+  `extension-page`, relative to the owner's route for a `route-tabs` site (`"stats"`), unused
+  otherwise.
+- **`<BeamExtensionSite selector mountKind>`.** It takes `site: string | string[]`, an id this
+  extension declares; the presentation comes from the declaration only.
+- **`siteData`.** `context.siteData` and the `siteData` prop on `<BeamExtensionSite>` and
+  `<BeamChildExtension>` are gone. An owner passes JSON through `<BeamExtensionSite input>` and listens to
+  the site's events with `useSiteMounts`; a mount reads `useSite(context, id)` (`static`, `input`, `emit`).
+- **`ExtensionMountPoint.args`.** Everything a mount hands its owner is its `static`, declared by the
+  site, validated at load and read with `useSite(...).static` or `useSiteMounts(...)[i].static`.
 
 ### Changed
 - **Host-relative paths.** The `ExtensionNavigate` and `params` docs now describe paths relative to
   the Host the extension is mounted in, a realm or a zone. A zone extension's relative
   `context.navigate('foo')` resolves under `/<cid>/zones/<zid>/`, as the portal already did.
+- **`CandidateMetadata.sites`** lists the site ids the candidate declares, and
+  `getMountSiteCandidates` / `useMountSiteCandidates` take a site id: they return the mounts listing
+  it in `siteIds`.
 
 ## [0.5.0] - 2026-08-04
 

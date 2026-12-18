@@ -2,15 +2,16 @@ using System;
 using System.IO;
 using System.Linq;
 using cli.Services.LocalStack;
+using cli.Services.Web;
 using NUnit.Framework;
 
 namespace tests;
 
 /// <summary>
-/// Verifies that `beam local init` (via <see cref="LocalStackTemplate.Create"/>) emits the opt-in build
-/// steps for the components `beam local up` does not otherwise build — the C# gateway, the Scala services,
-/// and the portal node deps — each immediately before its run step and marked build+waitForExit so
-/// `up --build` runs them and plain `up` skips them.
+/// Verifies that `beam local setup` (via <see cref="LocalStackTemplate.Create"/>) emits the build steps for
+/// the components `beam local run` does not otherwise build — the C# gateway, the Scala services, and the
+/// portal node deps — each immediately before its run step and marked build+waitForExit so `run` builds them
+/// only when needed and `:build` always.
 /// </summary>
 public class LocalStackBuildStepTests
 {
@@ -86,7 +87,7 @@ public class LocalStackBuildStepTests
 			"clearing after the dev server has started would leave it serving the stale graph it booted with");
 
 		// NOT a build step: `--build` is occasional, and this has to happen every time node_modules may
-		// have moved under the optimizer (a fresh `npm install`, or `beam web use` repinning extensions).
+		// have moved under the optimizer (a fresh `npm install`, or local web package builds installed into extensions).
 		Assert.That(step.build, Is.False, "must run on every up, not just --build");
 		Assert.That(step.waitForExit, Is.True, "the dev server must not start against a half-deleted cache");
 		Assert.That(step.shell, Is.True);
@@ -249,7 +250,6 @@ public class LocalStackBuildStepTests
 		scalaDir = ScalaDir,
 		portalDir = PortalDir,
 		includeWebRegistry = true,
-		webRegistry = true,
 		webRegistryDir = WebRegistryDir,
 		extensions = new System.Collections.Generic.List<string> { "my-ext" },
 		scalaTools = new System.Collections.Generic.List<LocalStackTemplate.ScalaToolInfo>
@@ -266,44 +266,37 @@ public class LocalStackBuildStepTests
 
 		foreach (var name in new[]
 			{
-				LocalStackTemplate.WebRegistryStepName,
-				LocalStackTemplate.WebPublishStepName,
-				LocalStackTemplate.WebRefreshStepName
+				LocalStackTemplate.WebRegistryStepName, LocalStackTemplate.WebBuildStepName, LocalStackTemplate.WebPublishStepName,
+				LocalStackTemplate.WebInstallStepName, LocalStackTemplate.WebWatchStepName
 			})
 		{
 			Assert.That(Step(config, name), Is.Null, $"{name} must not be emitted by default");
 		}
 	}
 
+	/// <summary>
+	/// Each web package step runs a hidden `beam local web` action from the portal workspace, and gets the product and
+	/// workspace folders as environment variables: the runner splits arguments on spaces. All but the watch finish.
+	/// </summary>
 	[Test]
-	public void Web_package_steps_are_build_steps_that_run_to_completion()
+	public void Web_package_steps_are_beam_actions_with_their_folders_in_the_environment()
 	{
 		var config = CreateWithWebRegistry();
 
-		foreach (var name in new[] { LocalStackTemplate.WebPublishStepName, LocalStackTemplate.WebRefreshStepName })
+		foreach (var (name, action) in new[]
+			{
+				(LocalStackTemplate.WebBuildStepName, "build"), (LocalStackTemplate.WebPublishStepName, "publish"),
+				(LocalStackTemplate.WebInstallStepName, "install"), (LocalStackTemplate.WebWatchStepName, "watch")
+			})
 		{
 			var step = Step(config, name);
 			Assert.That(step, Is.Not.Null, $"missing {name}");
-			// Still flagged `build` in the manifest; `up` opts them in whenever the manifest's `webRegistry`
-			// choice is on (see LocalStackWebRegistryStepTests), and --with-web-registry=false opts back out.
-			Assert.That(step.build, Is.True, $"{name} must be a build step");
-			Assert.That(step.waitForExit, Is.True, $"{name} must run to completion");
-			Assert.That(step.beam, Is.True, $"{name} must invoke the beam CLI");
-			// Paths must travel via workingDirectory: the runner splits arguments on whitespace.
-			Assert.That(step.arguments, Does.Not.Contain(Root), $"{name} must keep paths out of its arguments");
+			Assert.That((step.beam, step.build, step.arguments), Is.EqualTo((true, false, $"local web {action} --pretty")), name);
+			Assert.That(step.waitForExit, Is.EqualTo(name != LocalStackTemplate.WebWatchStepName), name);
+			Assert.That(step.workingDirectory, Is.EqualTo("${PortalPath}"), name);
+			Assert.That(step.environment[WebPackagesService.ProductDirVariable], Is.EqualTo("${BeamProductPath}"), name);
+			Assert.That(step.environment[WebPackagesService.WorkspaceVariable], Is.EqualTo("${PortalPath}"), name);
 		}
-	}
-
-	[Test]
-	public void Web_package_steps_run_in_the_right_repos()
-	{
-		var config = CreateWithWebRegistry();
-
-		// Derived from the portal-localdev path rather than a separate option.
-		Assert.That(Step(config, LocalStackTemplate.WebPublishStepName).workingDirectory,
-			Is.EqualTo(ProductDir));
-		Assert.That(Step(config, LocalStackTemplate.WebRefreshStepName).workingDirectory,
-			Is.EqualTo(PortalDir));
 	}
 
 	[Test]
@@ -311,15 +304,17 @@ public class LocalStackBuildStepTests
 	{
 		var config = CreateWithWebRegistry();
 
-		// After the Scala services: `beam local up` logs in before its first beam step, and that login
+		// After the Scala services: `beam local run` logs in before its first beam step, and that login
 		// authenticates through the Scala auth service.
 		Assert.That(IndexOf(config, "scala: auth"),
 			Is.LessThan(IndexOf(config, LocalStackTemplate.WebPublishStepName)));
 
-		// Publish, then repoint, then run the extension that was repointed.
+		// Build, publish, point the extensions at it, then run the extension.
+		Assert.That(IndexOf(config, LocalStackTemplate.WebBuildStepName),
+			Is.LessThan(IndexOf(config, LocalStackTemplate.WebPublishStepName)));
 		Assert.That(IndexOf(config, LocalStackTemplate.WebPublishStepName),
-			Is.LessThan(IndexOf(config, LocalStackTemplate.WebRefreshStepName)));
-		Assert.That(IndexOf(config, LocalStackTemplate.WebRefreshStepName),
+			Is.LessThan(IndexOf(config, LocalStackTemplate.WebInstallStepName)));
+		Assert.That(IndexOf(config, LocalStackTemplate.WebInstallStepName),
 			Is.LessThan(IndexOf(config, "portal extension: my-ext")));
 
 		// The registry itself comes up first of all.
@@ -337,11 +332,10 @@ public class LocalStackBuildStepTests
 
 	/// <summary>
 	/// The backend workers are as load-bearing as the gateway, and their absence is silent: without the
-	/// message-rail runtime a send stages and never delivers; without the campaign runtime a campaign
-	/// publishes and then never enrolls, advances or sends; without the segmentation runtime a segment ruled
-	/// on a clock-derived attribute gains members and never loses them. Two of the three were in fact missing
-	/// from this template until each was noticed only by its symptom — a campaign sitting in Launching
-	/// forever, an `active-today` count that only ever grew — hence the guard.
+	/// worker runtime a send stages and never delivers, a journey publishes and then never enrolls, advances
+	/// or sends, and a segment ruled on a clock-derived attribute gains members and never loses them — each
+	/// noticed only by its symptom, a journey sitting in Launching forever, an `active-today` count that only
+	/// ever grew — hence the guard.
 	/// </summary>
 	[Test]
 	public void Emits_the_backend_worker_runtimes_with_their_own_ports()
@@ -350,10 +344,10 @@ public class LocalStackBuildStepTests
 
 		foreach (var (buildName, runName, binary) in new[]
 		{
-			("build: c# message rail runtime", "c# message rail runtime", "BeamableMessageRailRuntime"),
-			("build: c# campaign runtime", "c# campaign runtime", "BeamableCampaignRuntime"),
-			("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
+			("build: c# worker runtime", "c# worker", "BeamableWorkerRuntime"),
 			("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
+			("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
+			("build: c# dataset runtime", "c# dataset runtime", "BeamableDatasetRuntime"),
 		})
 		{
 			var build = Step(config, buildName);
@@ -370,33 +364,116 @@ public class LocalStackBuildStepTests
 			Assert.That(IndexOf(config, buildName), Is.LessThan(IndexOf(config, runName)));
 		}
 
-		// Five .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
+		// The .NET hosts share the machine, so each must bind a port of its own. The gateway takes the
 		// ASPNETCORE_URLS default, so it has no entry — stand in a sentinel to keep the comparison honest.
 		// This is the assertion that catches a future port collision, which otherwise surfaces as whichever
 		// host started second silently failing to bind.
 		var ports = new[]
 		{
-			"c# gateway", "c# message rail runtime", "c# campaign runtime", "c# segmentation runtime",
-			"c# analytics loader"
+			"c# gateway", "c# worker", "c# analytics loader",
+			"c# bundle runtime", "c# dataset runtime"
 		}
 			.Select(n => Step(config, n))
 			.Select(s => s.environment.TryGetValue("ASPNETCORE_URLS", out var url) ? url : "gateway-default")
 			.ToArray();
 		Assert.That(ports, Is.Unique);
 
-		// Both workers join the actor cluster, so the docker step bringing up Mongo + ActiveMQ runs first.
+		// The worker joins the actor cluster, so the docker step bringing up Mongo + ActiveMQ runs first.
 		Assert.That(IndexOf(config, "docker: api deps + caddy"),
-			Is.LessThan(IndexOf(config, "c# campaign runtime")));
+			Is.LessThan(IndexOf(config, "c# worker")));
+		Assert.That(Step(config, "c# journey runtime"), Is.Null);
 	}
 
-	/// <summary>The five .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
+	/// <summary>
+	/// The local stack runs the worker as every deployed environment does: one process per entry of the worker's
+	/// service list, in its order, all from one build, each naming its entry and the entry's service in telemetry.
+	/// </summary>
+	[Test]
+	public void Emits_one_worker_process_per_service_list_entry_from_one_build()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-local-worker-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			File.WriteAllText(Path.Combine(worker, "services.json"),
+				"[{\"name\":\"worker\",\"modules\":[\"journey\"]},{\"name\":\"worker-federation\",\"modules\":[\"rail-delivery\"]}]");
+			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+
+			Assert.That(config.steps.Count(s => s.build && s.arguments.Contains("BeamableWorkerRuntime")), Is.EqualTo(1));
+			Assert.That(config.steps.Count(s => !s.build && (s.command?.Contains("BeamableWorkerRuntime") ?? false)), Is.EqualTo(2));
+			foreach (var (service, port) in new[] { ("worker", 5045), ("worker-federation", 5030) })
+			{
+				var run = Step(config, $"c# {service}");
+				Assert.That(run.port, Is.EqualTo(port));
+				Assert.That(run.environment["Worker__Service"], Is.EqualTo(service));
+				Assert.That(run.environment["DD_SERVICE"], Is.EqualTo(service));
+				Assert.That(run.environment["Serilog__WriteTo__0__Args__resourceAttributes__service.name"], Is.EqualTo(service));
+			}
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
+	/// <summary>A checkout whose worker has no service list runs it as one process, with no service named.</summary>
+	[Test]
+	public void Emits_one_worker_process_without_a_service_list()
+	{
+		var run = Step(CreateWithRepos(), "c# worker");
+
+		Assert.That(run.environment.ContainsKey("Worker__Service"), Is.False);
+		Assert.That(run.environment["DD_SERVICE"], Is.EqualTo("worker"));
+	}
+
+	/// <summary>
+	/// A BeamableAPI checkout from before the worker runtime has the three runtimes it replaced, and the
+	/// manifest must start those: the worker step would build a project that is not there.
+	/// </summary>
+	[Test]
+	public void Emits_the_three_runtimes_on_a_checkout_from_before_the_worker()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-local-old-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			foreach (var project in new[] { "BeamableJourneyRuntime", "BeamableMessageRailRuntime", "BeamableSegmentationRuntime" })
+			{
+				Directory.CreateDirectory(Path.Combine(apiDir, project));
+				File.WriteAllText(Path.Combine(apiDir, project, project + ".csproj"), "<Project />");
+			}
+			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+
+			Assert.That(Step(config, "c# worker"), Is.Null);
+			Assert.That(Step(config, "build: c# worker runtime"), Is.Null);
+			Assert.That(Step(config, "c# message rail runtime").port, Is.EqualTo(5030));
+			Assert.That(Step(config, "c# journey runtime").port, Is.EqualTo(5045));
+			Assert.That(Step(config, "c# segmentation runtime").port, Is.EqualTo(5055));
+			Assert.That(Step(config, "build: c# journey runtime").arguments, Does.Contain("BeamableJourneyRuntime"));
+
+			// The worker project once added wins, even with the old folders still on disk.
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+			Assert.That(Step(config, "c# worker"), Is.Not.Null);
+			Assert.That(Step(config, "c# journey runtime"), Is.Null);
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
+	/// <summary>The .NET hosts, as (build step, run step, project) — the set that must stay in lockstep.</summary>
 	private static readonly (string build, string run, string project)[] DotnetHosts =
 	{
 		("build: c# gateway", "c# gateway", "BeamableGateway"),
-		("build: c# message rail runtime", "c# message rail runtime", "BeamableMessageRailRuntime"),
-		("build: c# campaign runtime", "c# campaign runtime", "BeamableCampaignRuntime"),
-		("build: c# segmentation runtime", "c# segmentation runtime", "BeamableSegmentationRuntime"),
+		("build: c# worker runtime", "c# worker", "BeamableWorkerRuntime"),
 		("build: c# analytics loader", "c# analytics loader", "BeamableAnalyticsLoader"),
+		("build: c# bundle runtime", "c# bundle runtime", "BeamableBundleRuntime"),
+		("build: c# dataset runtime", "c# dataset runtime", "BeamableDatasetRuntime"),
 	};
 
 	/// <summary>
@@ -460,11 +537,7 @@ public class LocalStackBuildStepTests
 		// so a fresh clone installs them without --build: npm install is a ~minute, it fires only when they are
 		// absent (so once), and without it the Vite step dies with `Cannot find package 'vite'` — a stack that
 		// cannot run at all is worse than a short, one-time install.
-		foreach (var name in new[]
-			{
-				"build: scala",
-				LocalStackTemplate.WebPublishStepName, LocalStackTemplate.WebRefreshStepName
-			})
+		foreach (var name in new[] { "build: scala" })
 		{
 			Assert.That(Step(config, name).requiredOutput, Is.Null.Or.Empty,
 				$"{name} must not opt into building without --build");
@@ -527,6 +600,28 @@ public class LocalStackBuildStepTests
 				"an unset api dir must still produce the placeholder");
 			Assert.That(LocalStackConfigIO.BuildOutputMissing(step, config), Is.False,
 				$"{buildName} must not auto-build off a placeholder path");
+		}
+	}
+	[Test]
+	public void An_interrupted_build_builds_again_from_a_clean_output()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "beam-interrupted-" + Path.GetRandomFileName());
+		var output = Path.Combine(dir, "node_modules");
+		Directory.CreateDirectory(Path.Combine(output, "half-extracted"));
+		try
+		{
+			var step = new LocalStackStep { name = "build: portal deps", build = true, workingDirectory = dir, requiredOutput = "node_modules" };
+			var state = new LocalStackBuildState();
+			LocalStackBuilds.RecordInterrupted(step, state, Path.Combine(dir, LocalStackBuilds.FileName));
+
+			Assert.That(LocalStackBuilds.WhyBuild(step, EmptyConfig(), LocalStackBuilds.Load(Path.Combine(dir, LocalStackBuilds.FileName))),
+				Is.EqualTo("stopped mid-way last time"));
+			LocalStackBuilds.ClearInterruptedOutput(step, EmptyConfig());
+			Assert.That(Directory.Exists(output), Is.False);
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
 		}
 	}
 }

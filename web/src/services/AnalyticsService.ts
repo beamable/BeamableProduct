@@ -9,7 +9,7 @@ import { POST } from '@/constants';
  * optimisation on our side: `ClientAnalyticsEvent` on the server binds `e`/`p`/`time`.
  */
 export interface AnalyticsEvent {
-  /** The event name. This is the field a campaign conversion goal matches on. */
+  /** The event name. This is the field a journey conversion goal matches on. */
   name: string;
   /**
    * Event parameters. Nested objects are flattened server-side to dot-noted keys (`details.price`),
@@ -21,10 +21,10 @@ export interface AnalyticsEvent {
 }
 
 /**
- * The campaign funnel stages a client may report, spelled as they go on the wire.
+ * The journey funnel stages a client may report, spelled as they go on the wire.
  *
  * Every name the platform itself emits lives under the reserved `beam_` prefix, so a game's own event
- * can never be mistaken for a funnel stage: the platform refuses to publish a campaign that watches a
+ * can never be mistaken for a funnel stage: the platform refuses to publish a journey that watches a
  * `beam_` name, and a stage arriving under one is therefore proof of its producer. A cross-platform
  * contract — iOS `FunnelType`, Android `FunnelType` and Unity send exactly these strings. The old
  * unprefixed names (`Opened`, `Received`, ...) are no longer watched and count nothing.
@@ -39,7 +39,7 @@ export const FunnelStage = {
  * Sends analytics events to the platform.
  *
  * Until now the web SDK could only QUERY analytics (`analyticsPostQuery`) — it had no way to emit at
- * all, which is why a web or React Native game could not report campaign funnel stages the way Unity
+ * all, which is why a web or React Native game could not report journey funnel stages the way Unity
  * and the native push SDKs do. This closes that gap.
  *
  * @example

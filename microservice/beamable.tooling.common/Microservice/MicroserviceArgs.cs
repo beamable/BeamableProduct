@@ -44,6 +44,11 @@ namespace Beamable.Server
 		public int SendChunkSize { get; set; }
 		public int BeamInstanceCount { get; set; }
 		public int RequestCancellationTimeoutSeconds { get; set; }
+		public int OutboundRequestTimeoutSeconds { get; set; }
+		public int SocketSendTimeoutSeconds { get; set; }
+		public int SocketStallTimeoutSeconds { get; set; }
+		public int WebSocketKeepAliveTimeoutSeconds { get; set; }
+		public bool EnforceSocketReliability { get; set; }
 		public LogOutputType LogOutputType { get; set; }
 		public string LogOutputPath { get; set; }
 		public bool EnableDangerousDeflateOptions { get; set; }
@@ -59,6 +64,7 @@ namespace Beamable.Server
 		public bool OtelExporterShouldRetry { get; set; }
 		public bool UseLocalOtel { get; set; }
 		public bool OtelExporterStandardEnabled { get; set; }
+		public bool OtelExportAllSpans { get; set; }
 		public string OtelExporterRetryMaxSize { get; set; }
 		public bool AllowStartupWithoutBeamableSettings { get; set; }
 		public int MaxUniqueEventBindingCount { get; set; }
@@ -108,6 +114,11 @@ namespace Beamable.Server
 				RateLimitCPUOffset = args.RateLimitCPUOffset,
 				BeamInstanceCount = args.BeamInstanceCount,
 				RequestCancellationTimeoutSeconds = args.RequestCancellationTimeoutSeconds,
+				OutboundRequestTimeoutSeconds = args.OutboundRequestTimeoutSeconds,
+				SocketSendTimeoutSeconds = args.SocketSendTimeoutSeconds,
+				SocketStallTimeoutSeconds = args.SocketStallTimeoutSeconds,
+				WebSocketKeepAliveTimeoutSeconds = args.WebSocketKeepAliveTimeoutSeconds,
+				EnforceSocketReliability = args.EnforceSocketReliability,
 				HealthPort = args.HealthPort,
 				LogOutputType = args.LogOutputType,
 				LogOutputPath = args.LogOutputPath,
@@ -123,6 +134,7 @@ namespace Beamable.Server
 				OtelExporterShouldRetry = args.OtelExporterShouldRetry,
 				UseLocalOtel = args.UseLocalOtel,
 				OtelExporterStandardEnabled = args.OtelExporterStandardEnabled,
+				OtelExportAllSpans = args.OtelExportAllSpans,
 				OtelExporterRetryMaxSize = args.OtelExporterRetryMaxSize,
 				SkipLocalEnv = args.SkipLocalEnv,
 				SkipAliasResolve = args.SkipAliasResolve,
@@ -172,7 +184,21 @@ namespace Beamable.Server
 		public string RefreshToken => Environment.GetEnvironmentVariable("REFRESH_TOKEN");
 		public string CustomerID => Environment.GetEnvironmentVariable("CID");
 		public string ProjectName => Environment.GetEnvironmentVariable("PID");
-		public string Zid => Environment.GetEnvironmentVariable("ZID");
+		// A deployed zone service only gets PID (holding the zone id); ZID is set by `generate-env` for local runs.
+		public string Zid
+		{
+			get
+			{
+				var zid = Environment.GetEnvironmentVariable("ZID");
+				if (!string.IsNullOrEmpty(zid))
+				{
+					return zid;
+				}
+
+				var pid = ProjectName;
+				return pid != null && pid.StartsWith("ZONE_", StringComparison.OrdinalIgnoreCase) ? pid : null;
+			}
+		}
 		public IDependencyProviderScope ServiceScope { get; }
 
 		private int? _freeHealthPort = null;
@@ -240,6 +266,23 @@ namespace Beamable.Server
 			IsEnvironmentVariableTrue("DISABLE_CUSTOM_INITIALIZATION_HOOKS");
 
 		public int RequestCancellationTimeoutSeconds => GetIntFromEnvironmentVariable("REQUEST_TIMEOUT_SECONDS", 10);
+
+		public int OutboundRequestTimeoutSeconds => GetSecondsFromEnvironmentVariable("BEAM_OUTBOUND_REQUEST_TIMEOUT_SECONDS", 30);
+		public int SocketSendTimeoutSeconds => GetSecondsFromEnvironmentVariable("WS_SEND_TIMEOUT_SECONDS", 30);
+		public int SocketStallTimeoutSeconds => GetSecondsFromEnvironmentVariable("WS_STALL_TIMEOUT_SECONDS", 60);
+		public int WebSocketKeepAliveTimeoutSeconds => GetSecondsFromEnvironmentVariable("WS_KEEPALIVE_TIMEOUT_SECONDS", 0);
+		public bool EnforceSocketReliability => IsEnvironmentVariableTrue("BEAM_SOCKET_RELIABILITY_ENFORCE");
+
+		/// <summary>
+		/// A duration in whole seconds, where 0 turns the feature off. Values that don't parse, or are negative, fall back
+		/// to the default; values above an hour are capped at an hour.
+		/// </summary>
+		static int GetSecondsFromEnvironmentVariable(string key, int defaultValue)
+		{
+			var val = GetIntFromEnvironmentVariable(key, defaultValue);
+			if (val < 0) return defaultValue;
+			return Math.Min(val, 3600);
+		}
 
 		public LogOutputType LogOutputType
 		{
@@ -313,6 +356,8 @@ namespace Beamable.Server
 		public bool EnableDangerousDeflateOptions => IsEnvironmentVariableTrue("WS_ENABLE_DANGEROUS_DEFLATE_OPTIONS");
 		public bool DisableOutboundWsCompression => IsEnvironmentVariableTrue("WS_DISABLE_OUTBOUND_COMPRESSION");
 		public bool UseLocalOtel => IsEnvironmentVariableTrue("BEAM_LOCAL_OTEL");
+		/// <summary>Send every span to the endpoint override, not only failed ones; for a local collector.</summary>
+		public bool OtelExportAllSpans => IsEnvironmentVariableTrue("BEAM_OTEL_EXPORT_ALL_SPANS");
 		public string MetadataUrl => Environment.GetEnvironmentVariable("ECS_CONTAINER_METADATA_URI_V4");
 		
 		public bool SkipLocalEnv => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BEAM_SKIP_LOCAL_ENV"));

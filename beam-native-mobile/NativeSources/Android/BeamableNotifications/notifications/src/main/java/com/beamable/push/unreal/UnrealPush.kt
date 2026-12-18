@@ -122,12 +122,12 @@ object UnrealPush {
      * The Unreal C++ side passes ONE canonical `OfferTrackRequest` JSON (matching iOS
      * `bmn_trackOfferClicked`), a FLAT object:
      *
-     *   {"campaignId","nodeId","gamerTag","accountId","cidPid","deeplink","offer":{...}}
+     *   {"journeyId","nodeId","gamerTag","accountId","cidPid","deeplink","offer":{...}}
      *
      * [PushManager.trackOfferClicked] instead expects TWO strings: the intent-data JSON
-     * (the campaign scalars) and the offer JSON. We therefore split the request: the
+     * (the journey scalars) and the offer JSON. We therefore split the request: the
      * `offer` sub-object becomes `offerJson`, and the remaining top-level scalars
-     * (campaignId/nodeId/gamerTag/accountId/cidPid/deeplink) are the intent-data JSON.
+     * (journeyId/nodeId/gamerTag/accountId/cidPid/deeplink) are the intent-data JSON.
      * [com.beamable.push.NotificationIntentData.fromJson] reads only those scalar keys, so
      * passing the request object minus `offer` is safe.
      */

@@ -171,7 +171,7 @@ class ReactPushModule(
      * Offer click funnel tracking. Emits a **Clicked** funnel event for an
      * in-app offer click, attributed to the originating notification's intent data.
      * [intentDataJson] is the notification's intent-data JSON; [offerJson] the single clicked
-     * offer (nullable). No-op unless campaignId + nodeId + scope + gamerTag are present.
+     * offer (nullable). No-op unless journeyId + nodeId + scope + gamerTag are present.
      */
     @ReactMethod
     fun trackOfferClicked(intentDataJson: String, offerJson: String?) =
@@ -201,7 +201,7 @@ class ReactPushModule(
         // Cold-start opens were detected but never funnel-tracked (only warm-start fires Opened,
         // via onNewIntent -> consumeIntent). Fire the Opened funnel here too — analytics ONLY, not
         // a listener re-emit, since JS pulls the payload from this method's return value on boot.
-        // trackFunnel is a no-op unless campaignId + nodeId + scope + gamerTag are present.
+        // trackFunnel is a no-op unless journeyId + nodeId + scope + gamerTag are present.
         if (payload != null) {
             try {
                 BeamableAnalytics.trackFunnel(

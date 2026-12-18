@@ -28,7 +28,8 @@ namespace Beamable.Tests.Content.Serialization.ClientContentSerializationTests
 			reflectionCache.RegisterTypeProvider(cache);
 			reflectionCache.RegisterReflectionSystem(cache);
 
-			var assembliesToSweep = AppDomain.CurrentDomain.GetAssemblies().Select(asm => asm.GetName().Name).ToList();
+			var assemblies = AssemblyDiscovery.GetLoadedAssemblies();
+			var assembliesToSweep = assemblies.Select(asm => asm.GetName().Name).ToList();
 			reflectionCache.GenerateReflectionCache(assembliesToSweep);
 		}
 
@@ -161,6 +162,54 @@ namespace Beamable.Tests.Content.Serialization.ClientContentSerializationTests
 			Assert.AreEqual(true, Mathf.Abs(o.sub.number - 3.21f) < .001f);
 			Assert.AreEqual("", o.sub.text);
 			Assert.AreEqual(15000000000000000000.0, o.sub.bigNumber);
+		}
+
+		[Test]
+		public void UnsignedLong_AboveTheLargestLong_SurvivesARoundTrip()
+		{
+			// the parser gives a whole number above long.MaxValue as a ulong, where it gave a double.
+			const ulong value = 9223372036854775808UL;
+			var c = new UnsignedLongContent
+			{
+				Id = "test.nothing",
+				unsignedId = value,
+				part = new UnsignedLongPart { unsignedId = ulong.MaxValue, bigNumber = 15000000000000000000.0 }
+			};
+
+			var s = new TestSerializer();
+			var json = s.Serialize(c);
+			StringAssert.Contains("9223372036854775808", json);
+			StringAssert.Contains("18446744073709551615", json);
+
+			var o = s.Deserialize<UnsignedLongContent>(json);
+
+			Assert.AreEqual(value, o.unsignedId);
+			Assert.AreEqual(ulong.MaxValue, o.part.unsignedId);
+			Assert.AreEqual(15000000000000000000.0, o.part.bigNumber);
+		}
+
+		[Test]
+		public void UnsignedLong_AboveTheLargestLong_InANestedField()
+		{
+			var json = @"{
+               ""id"": ""test.nothing"",
+               ""version"": ""123"",
+               ""properties"": {
+                  ""unsignedId"": { ""data"": 9223372036854775808 },
+                  ""part"": { ""data"": {
+                        ""unsignedId"": 18446744073709551615,
+                        ""bigNumber"": 15000000000000000000
+                     }
+                  },
+               },
+            }";
+
+			var s = new TestSerializer();
+			var o = s.Deserialize<UnsignedLongContent>(json);
+
+			Assert.AreEqual(9223372036854775808UL, o.unsignedId);
+			Assert.AreEqual(ulong.MaxValue, o.part.unsignedId);
+			Assert.AreEqual(15000000000000000000.0, o.part.bigNumber);
 		}
 
 		[Test]
@@ -1167,6 +1216,19 @@ namespace Beamable.Tests.Content.Serialization.ClientContentSerializationTests
 		class TestContentComplex : TestContentObject
 		{
 			public TestContent sub;
+		}
+
+		class UnsignedLongContent : TestContentObject
+		{
+			public ulong unsignedId;
+			public UnsignedLongPart part;
+		}
+
+		[System.Serializable]
+		class UnsignedLongPart
+		{
+			public ulong unsignedId;
+			public double bigNumber;
 		}
 
 		class TestOptional : TestContentObject

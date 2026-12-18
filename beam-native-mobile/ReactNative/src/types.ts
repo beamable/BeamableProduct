@@ -113,7 +113,7 @@ export interface PermissionResult {
 
 // ---------------------------------------------------------------------------
 // Notification Intent Data schema (shared by Android, iOS and the engines).
-// Free-form fields (`offers[].customData`, `campaignData`) are typed `T` only at this
+// Free-form fields (`offers[].customData`, `journeyData`) are typed `T` only at this
 // layer; on the wire they travel stringified inside a flat string→string map (Decision Q3).
 // ---------------------------------------------------------------------------
 
@@ -124,10 +124,10 @@ export interface NotificationOffer<TCustom = Record<string, unknown>> {
 }
 
 export interface NotificationIntentData<
-  TCampaign = Record<string, unknown>,
+  TJourney = Record<string, unknown>,
   TOfferCustom = Record<string, unknown>,
 > {
-  campaignId?: string;
+  journeyId?: string;
   nodeId?: string;
   gamerTag?: string;
   accountId?: string;
@@ -136,14 +136,14 @@ export interface NotificationIntentData<
    * The push's attribution stamp — the per-recipient join key (carried on the push as
    * `beam_outreach`) and the send's coordinates (`trackId`). Pass them back on `trackOfferClicked`:
    * the platform matches `outreachId` against the send it made to this recipient and counts the
-   * click against that send node, which is what makes the stage visible in the portal's campaign
+   * click against that send node, which is what makes the stage visible in the portal's journey
    * funnel. `trackId` is no longer needed to count, but still rides along for BI. Both are absent
-   * on a notification that did not come from a campaign send.
+   * on a notification that did not come from a journey send.
    */
   outreachId?: string;
   trackId?: string;
   offers?: NotificationOffer<TOfferCustom>[];
-  campaignData?: TCampaign;
+  journeyData?: TJourney;
   /** Raw deeplink — intentionally schema-less, passed through verbatim. */
   deeplink?: string;
 }
@@ -157,8 +157,8 @@ export interface NotificationData {
   deeplink?: string;
   actionId?: string;
   wasLaunch?: boolean;
-  // Campaign intent-data (all optional; present only for tracked campaigns).
-  campaignId?: string;
+  // Journey intent-data (all optional; present only for tracked journeys).
+  journeyId?: string;
   nodeId?: string;
   gamerTag?: string;
   accountId?: string;
@@ -167,7 +167,7 @@ export interface NotificationData {
   outreachId?: string;
   trackId?: string;
   offers?: NotificationOffer[];
-  campaignData?: Record<string, unknown>;
+  journeyData?: Record<string, unknown>;
   userInfo?: Record<string, unknown>;
 }
 

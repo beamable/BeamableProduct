@@ -103,7 +103,7 @@ export async function beamoPostManifests(requester: HttpRequester, payload: Beam
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param archived - Whether to include archived manifests. Defaults to true.
+ * @param archived - Whether to include archived entries in each manifest. Defaults to true.
  * @param limit - Maximum number of items to return.
  * @param offset - Number of items to skip.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
@@ -134,7 +134,7 @@ export async function beamoGetManifests(requester: HttpRequester, archived?: boo
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param manifestId - GUID identifier of the manifest.
- * @param archived - Whether to include archived manifests. Defaults to true.
+ * @param archived - Whether to include archived entries in the manifest. Defaults to true.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
@@ -160,7 +160,7 @@ export async function beamoGetManifestsByManifestId(requester: HttpRequester, ma
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param archived - Whether to include archived manifests. Defaults to true.
+ * @param archived - Whether to include archived entries in the manifest. Defaults to true.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */

@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace cli.Services.PortalExtension;
 
@@ -19,10 +20,9 @@ public class ExtensionBuildMetaData
 	public PortalExtensionPackageProperties Properties;
 
 	/// <summary>
-	/// The selector names this extension exposes via <c>&lt;BeamExtensionSite selector="..." /&gt;</c>
-	/// (e.g. <c>top</c>, <c>bottom</c>, <c>B-top</c>), scanned once at build time. Combined with
-	/// <see cref="Properties"/>'s <c>mount.page</c>, this tells the CLI/Portal which selectors live at
-	/// which URL. May be null/empty (or absent entirely in metadata built before this field existed).
+	/// The ids of the sites this extension declares (<c>beamable.sites[].id</c>) and renders with
+	/// <c>&lt;BeamExtensionSite site="…" /&gt;</c>. Filled from the declarations at build, never from the
+	/// source. May be null/empty (or absent entirely in metadata built before this field existed).
 	/// </summary>
 	public List<string> ExtensionSites;
 }
@@ -127,6 +127,17 @@ public class PortalExtensionObserver
 
 	public string MetadataPath => Path.Combine(AppFilesPath, "assets", "metadata.json");
 
+	/// <summary>The error of the most recent build, or null when it succeeded (or none ran yet).</summary>
+	public string LatestBuildError
+	{
+		get
+		{
+			if (_buildHistory == null || _buildHistory.Count == 0) return null;
+			var latest = _buildHistory.GetFirst();
+			return latest.IsError ? latest.ErrorMessage : null;
+		}
+	}
+
 	public List<string> FileExtensions = new List<string>();
 
 	public void CancelDiscovery()
@@ -188,6 +199,21 @@ public class PortalExtensionObserver
 			return;
 		}
 
+		// An invalid site declaration fails a build that compiled, like a compile error: the portal shows it, and the
+		// terminal says why.
+		var declarationError = PortalExtensionSiteDeclarationChecks.GetErrorMessage(_metaData.Name, _metaData.Properties);
+		if (declarationError != null)
+		{
+			Log.Error(declarationError);
+			_buildHistory.Add(new PortalExtensionBuild()
+			{
+				IsError = true,
+				ErrorMessage = declarationError,
+				Checksum = Guid.NewGuid().ToString()
+			});
+			return;
+		}
+
 		try
 		{
 			var build = CreateAppBuildData();
@@ -215,24 +241,99 @@ public class PortalExtensionObserver
 		}
 	}
 
-	public void InstallDeps()
+	/// <summary>
+	/// Installs the extension's dependencies as its lockfile pins them, then, given a <paramref name="localWebPackages"/>
+	/// overlay (a local run of a stack with the local web packages), puts those builds over them. A deploy passes none,
+	/// so it always ships what the lockfile pins.
+	/// </summary>
+	public void InstallDeps(WebPackagesOverlay localWebPackages = null)
 	{
 		using var childActivity = _rootActivity.CreateChild("Install Dependencies");
 
-		// An extension pinning a local developer build of the toolkit (0.0.123-*) can only resolve it from
-		// the local registry — npmjs has never heard of that version — so the install has to be routed
-		// there. Contributes nothing for a normal, published pin.
-		var installArgs = "install" + WebLocalRegistryService.InstallArgsFor(AppFilesPath);
+		// Vite resolves a file:-linked library's own imports (e.g. portal-ui's antlr4) from the library's folder,
+		// and npm never installs a linked package's deps, so each library needs its own node_modules (as CI does).
+		foreach (var libDir in LinkedLibraryDirs(AppFilesPath))
+			InstallLibraryDeps(libDir);
 
-		StartProcessResult result = StartProcessUtil.Run("npm", installArgs, useShell: true, workingDirectoryPath: AppFilesPath).WaitForResult();
+		StartProcessResult result = StartProcessUtil.Run("npm", "install", useShell: true, workingDirectoryPath: AppFilesPath).WaitForResult();
 		if (result.exit != 0)
 		{
 			throw new CliException($"Failed to generate portal extension dependencies. \nCheck errors: \n{result.stderr} \nAll logs: {result.stdout}"
 				.Trim());
 		}
 
+		var marker = Path.Combine(AppFilesPath, "node_modules", WebPackagesService.OverlayMarker);
+		if (localWebPackages != null)
+			WebPackagesService.ApplyOverlay(AppFilesPath, localWebPackages);
+		else if (File.Exists(marker))
+			File.Delete(marker); // the install above put the locked versions back
+
 		childActivity.SetTag(TelemetryAttributes.PortalExtensionName(_metaData.Name));
 		// Don't need to track for Duration for install as Activity already does it
+	}
+
+	/// <summary>The folders of the portal extension libraries <paramref name="packageDir"/> links with <c>file:</c>, transitively.</summary>
+	public static List<string> LinkedLibraryDirs(string packageDir)
+	{
+		var found = new List<string>();
+		var pending = new Stack<string>();
+		pending.Push(packageDir);
+		while (pending.Count > 0)
+		{
+			var dir = pending.Pop();
+			JObject root;
+			try { root = JObject.Parse(File.ReadAllText(Path.Combine(dir, "package.json"))); }
+			catch { continue; }
+
+			foreach (var block in new[] { "dependencies", "devDependencies" })
+			{
+				if (root[block] is not JObject deps) continue;
+				foreach (var (_, token) in deps)
+				{
+					var value = token?.ToString();
+					if (value == null || !value.StartsWith("file:")) continue;
+					var libDir = Path.GetFullPath(Path.Combine(dir, value.Substring("file:".Length)));
+					if (found.Contains(libDir, StringComparer.OrdinalIgnoreCase)) continue;
+					var info = BeamoLocalSystem.TryReadPortalExtensionPackage(Path.Combine(libDir, "package.json"));
+					if (info?.BeamableProperties?.IsPortalExtensionLib != true) continue;
+					found.Add(libDir);
+					pending.Push(libDir);
+				}
+			}
+		}
+
+		return found;
+	}
+
+	/// <summary>
+	/// Runs <c>npm install</c> in a library folder unless its last install is newer than its package.json and lockfile.
+	/// Extensions start as parallel processes that share libraries, so a machine-wide mutex keeps two installs out of
+	/// one folder.
+	/// </summary>
+	private static void InstallLibraryDeps(string libDir)
+	{
+		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(libDir.ToLowerInvariant())))[..32];
+		using var mutex = new Mutex(false, "beam-npm-install-" + key);
+		try { mutex.WaitOne(); }
+		catch (AbandonedMutexException) { /* a killed install held it; we own it now */ }
+
+		try
+		{
+			// npm rewrites node_modules/.package-lock.json last on every successful install.
+			var installed = File.GetLastWriteTimeUtc(Path.Combine(libDir, "node_modules", ".package-lock.json"));
+			if (installed >= File.GetLastWriteTimeUtc(Path.Combine(libDir, "package.json"))
+			    && installed >= File.GetLastWriteTimeUtc(Path.Combine(libDir, "package-lock.json")))
+				return;
+
+			var result = StartProcessUtil.Run("npm", "install", useShell: true, workingDirectoryPath: libDir).WaitForResult();
+			if (result.exit != 0)
+				throw new CliException($"Failed to install the dependencies of portal extension library [{libDir}]. \nCheck errors: \n{result.stderr} \nAll logs: {result.stdout}"
+					.Trim());
+		}
+		finally
+		{
+			mutex.ReleaseMutex();
+		}
 	}
 
 	/// <summary>
@@ -246,8 +347,8 @@ public class PortalExtensionObserver
 			Name = ExtensionMetaData.Name,
 			ToolkitVersion = ExtensionMetaData.GetToolkitVersion(),
 			Properties = ExtensionMetaData.Properties,
-			// Scan the source once, at build, so listing/creating extensions later never has to.
-			ExtensionSites = RemotePortalConfigService.ScanExtensionSiteSelectors(ExtensionMetaData.AbsolutePath)
+			// From the declarations only, never a scan of the source: this also runs after a failed build.
+			ExtensionSites = GetDeclaredSiteIds(ExtensionMetaData.Properties)
 		};
 
 		var metadataContentJson = JsonConvert.SerializeObject(metadataContent, Formatting.Indented);
@@ -280,6 +381,16 @@ public class PortalExtensionObserver
 			throw new CliException(
 				$"Failed to write the portal extension metadata file at [{MetadataPath}]. Message = [{e.Message}] StackTrace = [{e.StackTrace}]");
 		}
+	}
+
+	/// <summary>The ids of the sites the extension declares (<c>beamable.sites[].id</c>), once each, in order.</summary>
+	public static List<string> GetDeclaredSiteIds(PortalExtensionPackageProperties properties)
+	{
+		return (properties?.Sites ?? new List<PortalExtensionSiteDeclaration>())
+			.Select(s => s?.Id)
+			.Where(id => !string.IsNullOrEmpty(id))
+			.Distinct()
+			.ToList();
 	}
 
 	public PortalExtensionBuild CreateAppBuildData()

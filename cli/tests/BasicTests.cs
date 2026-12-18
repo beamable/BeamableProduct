@@ -34,6 +34,17 @@ public class Tests : CLITest
 		Assert.AreEqual(0, status);
 	}
 
+	[TestCase(@"{""status"":400,""error"":""BundleArtifactsInvalid"",""description"":""image tag is missing""}", "[/api/beamo/releases] request failed with status 400: BundleArtifactsInvalid: image tag is missing")]
+	[TestCase(@"{""status"":400,""service"":""gateway"",""error"":""InvalidScopeError"",""message"":""Invalid scope""}", "[/api/beamo/releases] request failed with status 400: InvalidScopeError: Invalid scope")]
+	[TestCase("", "[/api/beamo/releases] request failed with status 400.")]
+	[TestCase("Bad Gateway", "[/api/beamo/releases] request failed with status 400: Bad Gateway")]
+	public void DescribeRequestError_ShowsTheServerCodeAndDescription(string payload, string expected)
+	{
+		var error = new Beamable.Common.Api.RequesterException("Cli", "POST", "/api/beamo/releases", 400, payload);
+
+		Assert.AreEqual(expected, App.DescribeRequestError(error));
+	}
+
 	[Test]
 	public void NamingPass()
 	{
@@ -219,6 +230,22 @@ public class Tests : CLITest
 		Assert.AreEqual(0, status);
 	}
 	
+	[Test]
+	public void Generate_RetriesASpecTheBackendAnswered5xx()
+	{
+		// A backend answers the burst of parallel spec requests with the odd 504; that used to fail the whole run.
+		SwaggerService.OapiRetryDelay = TimeSpan.Zero;
+		Mock<ISwaggerStreamDownloader>(mock =>
+		{
+			mock.SetupSequence(x => x.GetStreamAsync(It.Is<string>(x => x.Contains("basic") && x.Contains("social"))))
+				.ThrowsAsync(new System.Net.Http.HttpRequestException("timeout", null, System.Net.HttpStatusCode.GatewayTimeout))
+				.ReturnsAsync(GenerateStreamFromString(OpenApiFixtures.SocialBasicOpenApi));
+		});
+
+		var status = Run("oapi", "generate", "--filter", "social,t:basic", "--engine", "unity");
+		Assert.AreEqual(0, status);
+	}
+
 	[Test]
 	public void GenerateInventoryBasic() // TODO: better name please
 	{
