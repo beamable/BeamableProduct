@@ -648,6 +648,8 @@ public partial class MyMicroservice : Microservice
 	[Fact]
 	public async Task Test_Diagnostic_Srv_MissingSerializableOnType()
 	{
+		Assert.NotEqual(Diagnostics.Srv.MissingSerializableAttributeOnType.Id, Diagnostics.Srv.MissingSerializableAttributeForArgument.Id);
+
 		const string UserCode = @"
 using Beamable.Server;
 using Beamable.Common;
@@ -675,6 +677,11 @@ public partial class MyMicroservice : Microservice
 	public NonSerializableEnum CallServiceEnum() 
 	{
 		return NonSerializableEnum.None;
+	}
+
+	[ClientCallable]
+	public void CallWithWrongArgument(object {|#3:wrongArgument|})
+	{
 	}
 }
 
@@ -721,6 +728,10 @@ public enum OtherNonSerializableEnum {
 			new DiagnosticResult(Diagnostics.Srv.MissingSerializableAttributeOnType)
 				.WithLocation(2)
 				.WithArguments("DTO_BeamGenSchemaAttribute"));
+		ctx.ExpectedDiagnostics.Add(
+			new DiagnosticResult(Diagnostics.Srv.MissingSerializableAttributeForArgument)
+				.WithLocation(3)
+				.WithArguments("Object", "wrongArgument"));
 		
 		PrepareForRun(ctx, UserCode);
 		
