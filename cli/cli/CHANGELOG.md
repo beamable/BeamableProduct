@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
 - A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
 - `beam unity release-shared-code` refuses an `--extra-source` destination, or a package relative path, that leads outside its target folder.
+- `content history` and `content snapshot` no longer hang forever on a zero-byte content, history or changelist file. A file that stays empty or locked is read five times, 250 ms apart, and then the command fails with an error that names the file. `content ps` already gave up after five reads; it now waits 250 ms between them instead of 25 ms.
 
 ### Added
 
