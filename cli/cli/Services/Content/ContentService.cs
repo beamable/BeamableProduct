@@ -1666,7 +1666,7 @@ public partial class ContentService
 			}
 			catch (Exception e)
 			{
-				throw new CliException($"Error deserializing content {fp}. ErrorMessage: {e.Message}");
+				throw new CliException($"Error loading content {fp}. ErrorMessage: {e.Message}");
 			}
 		});
 
