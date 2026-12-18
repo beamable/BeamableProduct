@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed slow `beam deploy plan` and local `beam deploy release` builds on clean checkouts with portal extensions. The CLI now restores missing NuGet imports before checking which services support batched portal client generation. CI no longer needs a separate restore step to enable batching.
+- Eligible services now share OpenAPI generation on clean builds as they do on incremental builds. Federation discovery and portal clients use the same specifications, avoiding repeated builds of shared libraries. Projects with unsupported targets and plans that omit portal dependencies still use MSBuild's generation hooks.
+- Fixed deployment plans hanging after restore or publish when MSBuild workers kept output streams open. Solution paths containing spaces now work during publish.
+- Portal clients and federation discovery now follow custom output paths supplied by restored packages. When build outputs may overlap Docker inputs, the CLI now finishes packaging Release images before running Debug builds. This protects shared libraries and extra files copied by custom Dockerfiles.
+- Fixed portal client generation writing clients with missing or outdated TypeScript declarations. On a clean checkout, available clients and their types are generated together. If a dependency is missing and existing files could be affected, the CLI preserves them and warns how to regenerate.
+- Fixed duplicate portal client generation during deployment with older runtimes such as 7.2.3. When a service or shared project has a portal generation target the CLI cannot disable, MSBuild retains control of generation.
+
 ### Changed
 
 - **Breaking: the Message Rail federation contract (`IFederatedMessageRail<T>`).** `SendMessage` is gone: the platform only calls `SendMessageBatch`. An answer is one `MessageRailResult` per outreach id in `MessageRailSendResponse.results`, with a status from the closed set in `MessageRailContract` (`sent`, `optedOut`, `invalid`, `notConfigured`, `network`, `overCapacity`); the platform decides retries, so `retriable`, `sentPlayers`, `errorPlayersWithStatus`, `sentPayloadFed` and `params` are gone, and `durable` replaces `params["delivery"]`. `MessageRailPayload.content` (a JSON object) replaces `extraDataFed`, `trackId` is the page's group id and `externalSystemTrackId` is gone. `UnregisterUserWithMessageRail` takes `registrationData` (empty removes everything). A player never registered with a channel is `optedOut`; `unknown` is gone. `MessageRailResults` and `MessageRailPayload.ContentFor` are optional helpers. The `beam-message-rail-federation` skill describes the new contract.

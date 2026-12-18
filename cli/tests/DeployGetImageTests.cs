@@ -1,4 +1,7 @@
 using System.Text;
+using System;
+using System.IO;
+using cli.DockerCommands;
 using cli;
 using NUnit.Framework;
 
@@ -6,6 +9,20 @@ namespace tests;
 
 public class DeployGetImageTests
 {
+    [Test]
+    public void OnlySuccessfulPreflightForTheSameExecutableIsReused()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var status = new DockerStatusCommandOutput { cliLocation = path, isCliAccessible = true };
+        for (var i = 0; i < 26; i++)
+            DockerStatusCommand.ValidateExecutable(path, status);
+
+        Assert.Throws<CliException>(() => DockerStatusCommand.ValidateExecutable(path + ".other", status));
+        Assert.Throws<CliException>(() => DockerStatusCommand.ValidateExecutable(path, null));
+        status.isCliAccessible = false;
+        Assert.Throws<CliException>(() => DockerStatusCommand.ValidateExecutable(path, status));
+    }
+
     [Test]
     public void Test()
     {

@@ -1,5 +1,6 @@
 using Beamable.Common.BeamCli;
 using Beamable.Common.Dependencies;
+using cli.Deployment.Services;
 using cli.Dotnet;
 using cli.Services;
 using CliWrap;
@@ -12,6 +13,7 @@ using System.Text.RegularExpressions;
 using Beamable.Server;
 using cli.OtelCommands;
 using cli.Utils;
+using cli.DockerCommands;
 using microservice.Extensions;
 
 #pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
@@ -206,13 +208,12 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		}
 	}
 
-	public static async Task<BuildImageSourceOutput> BuildLocalSource(
-		IDependencyProvider provider, 
-		string id, 
-		bool forceCpu,
-		Action<ServicesBuildCommandOutput> logMessage=null,
-		bool forDeployment=true
-	)
+	public static Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
+		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage=null, bool forDeployment=true) =>
+		BuildLocalSource(provider, id, forceCpu, logMessage, forDeployment, deferPortalClients: false);
+
+	internal static async Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
+		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage, bool forDeployment, bool deferPortalClients)
 	{
 		var beamoLocal = provider.GetService<BeamoLocalSystem>();
 		var app = provider.GetService<IAppContext>();
@@ -271,13 +272,20 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 			? $"--runtime unix-x64 -p:BeamPlatform=lin -p:BeamRunningArchitecture=x64 -p:BeamPublish=\"true\" -p:BeamCollectorPlatformArchArg=\"--platform {DownloadCollectorCommand.OS_LINUX} --arch {DownloadCollectorCommand.ARCH_X64}\" "
 			: $"--use-current-runtime ";
 		var buildArgs = $"publish {definition.AbsoluteProjectPath.EnquotePath()} --verbosity minimal --no-self-contained {runtimeArg} --disable-build-servers --configuration Release -p:Deterministic=\"True\" -p:ErrorLog=\"{errorPath}%2Cversion=2\" -p:BeamBakeCid={requester.Cid.EnquotePath()} -p:BeamBakePid={requester.Pid.EnquotePath()} {productionArgs} -o {buildDirSupport.EnquotePath()}";
+		if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
 		Log.Verbose($"Running dotnet publish {buildArgs}");
 		using var cts = new CancellationTokenSource();
 		File.Delete(errorPath);
 		var buildOutput = new BuildOutputBuffer();
 
+		var environment = new Dictionary<string, string>
+		{
+			["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1",
+			["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1"
+		};
+		if (deferPortalClients) environment[DeploymentBuild.PortalProperty] = "true";
 		var command = CliExtensions.GetDotnetCommand(dotnetPath, buildArgs)
-			.WithEnvironmentVariables(new Dictionary<string, string> { ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1", ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1", })
+			.WithEnvironmentVariables(environment)
 			.WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
 			{
 				if (line == null) return;
@@ -392,7 +400,9 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		bool forceCpu=false,
 		bool pull=false,
 		string[] tags=null,
-		BuildImageSourceOutput report=default)
+		BuildImageSourceOutput report=default,
+		DockerStatusCommandOutput dockerStatus = null,
+		CancellationToken cancellationToken = default)
 	{
 		// a fake number of "steps" that the tarball is allotted. 
 		const int tarBallSteps = 2; // TODO: there is no tarball step anymore, so the loading around it doesn't make sense
@@ -424,7 +434,9 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 
 		if (string.IsNullOrEmpty(report.service))
 		{
+			using var fallback = PublishTiming.Start("publish.fallback", id);
 			report = await BuildLocalSource(provider, id, forceCpu, logMessage);
+			fallback?.Finish(report.Success ? "ok" : "failed");
 		}
 		if (!report.Success){
 			return new BuildImageOutput
@@ -438,10 +450,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		
 		
 		var dockerPath = app.DockerPath;
-		if (!DockerPathOption.TryValidateDockerExec(dockerPath, out var dockerPathError))
-		{
-			throw new CliException(dockerPathError);
-		}
+		DockerStatusCommand.ValidateExecutable(dockerPath, dockerStatus);
 		
 		if (tags == null)
 		{
@@ -635,7 +644,9 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 				}
 			}));
 		
-		var result = await command.ExecuteAsync();
+		using var dockerBuild = PublishTiming.Start("docker.build", id);
+		var result = await command.ExecuteAsync(cancellationToken);
+		dockerBuild?.Finish(result.ExitCode == 0 ? "ok" : "failed");
 
 		// Resolve the built image's canonical store id via `docker inspect` on the tag we just applied.
 		// This is the id that `docker image save` and the registry push accept, and — with attestations
@@ -649,11 +660,13 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 			{
 				var primaryTag = $"{id.ToLowerInvariant()}:{tags[0]}";
 				var inspectBuffer = new StringBuilder();
-				await Cli.Wrap(dockerPath)
+				using var inspection = PublishTiming.Start("docker.inspect", id);
+				var inspectResult = await Cli.Wrap(dockerPath)
 					.WithArguments($"inspect {primaryTag} --format {{{{.Id}}}}")
 					.WithValidation(CommandResultValidation.None)
 					.WithStandardOutputPipe(PipeTarget.ToStringBuilder(inspectBuffer))
-					.ExecuteAsync();
+					.ExecuteAsync(cancellationToken);
+				inspection?.Finish(inspectResult.ExitCode == 0 ? "ok" : "failed");
 				var inspected = inspectBuffer.ToString().Trim();
 				if (inspected.StartsWith("sha256:"))
 				{
@@ -661,7 +674,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 					Log.Verbose($"identified image id for service=[{id}] via docker inspect image=[{imageId}]");
 				}
 			}
-			catch (Exception e)
+			catch (Exception e) when (e is not OperationCanceledException)
 			{
 				Log.Verbose($"Could not docker inspect image id for service=[{id}]; falling back to status scrape. {e.Message}");
 			}

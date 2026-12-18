@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Beamable.Server;
+using cli.Deployment.Services;
 using cli.OtelCommands;
 using cli.Services;
 using cli.Utils;
@@ -59,9 +60,12 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
     }
 
-    public static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args, 
-        bool forDeployment=true,
-        bool forceCpu=true)
+    public static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+        bool forDeployment=true, bool forceCpu=true) where TArgs : CommandArgs, IHasSolutionFileArg =>
+        (await Build(args, forDeployment, forceCpu, deferPortalClients: false)).Reports;
+
+    internal static async Task<(Dictionary<string, BuildImageSourceOutput> Reports, bool Succeeded)> Build<TArgs>(TArgs args,
+        bool forDeployment, bool forceCpu, bool deferPortalClients)
         where TArgs : CommandArgs, IHasSolutionFileArg
     {
         var beamo = args.BeamoLocalSystem;
@@ -89,7 +93,8 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         
         var dotnetPath = args.AppContext.DotnetPath;
         var slnPath = args.SolutionFilePath;
-        var buildLogFile = Path.Combine(errorPathDir, "publish.json");
+        // An early MSBuild failure may never start the logger. Never stage a prior invocation's reports.
+        var buildLogFile = Path.Combine(errorPathDir, $"publish-{Guid.NewGuid():N}.json");
 
 
         var customLoggerDllPath = Assembly.GetExecutingAssembly().Location;
@@ -101,7 +106,9 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         var runtimeArg = forceCpu
             ? $"--runtime unix-x64 -p:BeamPlatform=lin -p:BeamRunningArchitecture=x64 -p:BeamCollectorPlatformArchArg=\"--platform {DownloadCollectorCommand.OS_LINUX} --arch {DownloadCollectorCommand.ARCH_X64}\" "
             : $"--use-current-runtime ";
-        var buildArgs = $"publish {slnPath}" +
+        var buildArgs = $"publish {slnPath.EnquotePath()}" +
+                        // Keep reusable MSBuild workers from holding the CLI's output pipe open.
+                        $" -nodeReuse:false" +
                         $" --verbosity minimal" +
                         $" --no-self-contained {runtimeArg}" +
                         $" --configuration Release" +
@@ -126,23 +133,24 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
                         //  is enabled. 
                         $" -p:BeamPublish=\"true\"";
         
+        if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
         Log.Verbose($"Running dotnet publish {buildArgs}");
         using var cts = new CancellationTokenSource();
 
+        using var publish = PublishTiming.Start("publish.solution");
+        var environment = new Dictionary<string, string>
+        {
+            ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1",
+            ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
+            [MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = buildLogFile,
+            [MsBuildSolutionLogger.TIMING_ENV_VAR] = PublishTiming.Enabled ? "1" : null,
+            // Only microservices that explicitly opt in via BeamPublish should publish.
+            ["IsPublishable"] = "false"
+        };
+        // Pass the flag through the environment too so nested dotnet processes inherit it.
+        if (deferPortalClients) environment[DeploymentBuild.PortalProperty] = "true";
         var command = CliExtensions.GetDotnetCommand(dotnetPath, buildArgs)
-            .WithEnvironmentVariables(new Dictionary<string, string>
-            {
-                ["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1", 
-                ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
-                
-                // control where the custom log file goes
-                [MsBuildSolutionLogger.LOG_PATH_ENV_VAR] = buildLogFile,
-                
-                // this makes it so that no projects publish, unless those projects
-                //  explicitly set the `IsPublishable` property to true. Our
-                //  microservices do this in the .props file when BeamPublish it set.
-                ["IsPublishable"] = "false"
-            })
+            .WithEnvironmentVariables(environment)
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
             {
                 if (line == null) return;
@@ -150,18 +158,27 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
             }))
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(cts.Token);
-        await command;
+        var exit = await command;
+        publish?.Finish(exit.ExitCode == 0 ? "ok" : "failed");
+        using var staging = PublishTiming.Start("publish.stage");
 
         { // read the build log
             string json = "{}";
             if (File.Exists(buildLogFile))
             {
                 json = File.ReadAllText(buildLogFile);
+                File.Move(buildLogFile, Path.Combine(errorPathDir, "publish.json"), overwrite: true);
             }
             var results = JsonSerializer.Deserialize<SolutionLogs>(json, new JsonSerializerOptions
             {
                 IncludeFields = true
             });
+
+            if (results.timings != null)
+            {
+                foreach (var target in results.timings)
+                    publish?.BuildTarget(target);
+            }
 
             foreach (var (projectPath, result) in results.projects)
             {
@@ -227,6 +244,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
 
 
-        return resultMap;
+        staging?.Finish();
+        return (resultMap, exit.ExitCode == 0);
     }
 }
