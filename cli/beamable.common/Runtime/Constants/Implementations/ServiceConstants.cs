@@ -31,6 +31,8 @@ namespace Beamable.Common
 
 				public const int HEALTH_PORT = 6565;
 				public const int DISCOVERY_PORT = 8624;
+				public const string DISCOVERY_MULTICAST_ADDRESS = "239.255.86.24";
+				public const string ENV_DISCOVERY_BROADCAST = "BEAM_DISCOVERY_BROADCAST";
 
 				public const int DISCOVERY_BROADCAST_PERIOD_MS = 10;
 				public const int DISCOVERY_RECEIVE_PERIOD_MS = DISCOVERY_BROADCAST_PERIOD_MS * 2 + 1;

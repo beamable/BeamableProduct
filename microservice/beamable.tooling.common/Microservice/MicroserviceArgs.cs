@@ -49,6 +49,7 @@ namespace Beamable.Server
 		public int SocketStallTimeoutSeconds { get; set; }
 		public int WebSocketKeepAliveTimeoutSeconds { get; set; }
 		public bool EnforceSocketReliability { get; set; }
+		public bool DiscoveryBroadcast { get; set; }
 		public LogOutputType LogOutputType { get; set; }
 		public string LogOutputPath { get; set; }
 		public bool EnableDangerousDeflateOptions { get; set; }
@@ -119,6 +120,7 @@ namespace Beamable.Server
 				SocketStallTimeoutSeconds = args.SocketStallTimeoutSeconds,
 				WebSocketKeepAliveTimeoutSeconds = args.WebSocketKeepAliveTimeoutSeconds,
 				EnforceSocketReliability = args.EnforceSocketReliability,
+				DiscoveryBroadcast = args.DiscoveryBroadcast,
 				HealthPort = args.HealthPort,
 				LogOutputType = args.LogOutputType,
 				LogOutputPath = args.LogOutputPath,
@@ -272,6 +274,7 @@ namespace Beamable.Server
 		public int SocketStallTimeoutSeconds => GetSecondsFromEnvironmentVariable("WS_STALL_TIMEOUT_SECONDS", 60);
 		public int WebSocketKeepAliveTimeoutSeconds => GetSecondsFromEnvironmentVariable("WS_KEEPALIVE_TIMEOUT_SECONDS", 0);
 		public bool EnforceSocketReliability => IsEnvironmentVariableTrue("BEAM_SOCKET_RELIABILITY_ENFORCE");
+		public bool DiscoveryBroadcast => IsEnvironmentVariableTrue(Constants.Features.Services.ENV_DISCOVERY_BROADCAST);
 
 		/// <summary>
 		/// A duration in whole seconds, where 0 turns the feature off. Values that don't parse, or are negative, fall back

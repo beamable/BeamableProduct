@@ -608,7 +608,9 @@ public class DiscoveryService
 				// The beamoId is resolved from the broadcast serviceName below (a portal extension broadcasts a
 				// synthetic runtime name, not its beamoId).
 				var processIdToEntry = new Dictionary<(int processId, string beamoId), HostServiceDescriptor>();
-				var socketListener = new Socket(SocketType.Dgram, ProtocolType.Udp);
+				// IPv4 explicitly: without an address family this is an IPv6 dual-mode socket, and joining the
+				//  IPv4 discovery multicast group on it fails with "Invalid argument" on macOS.
+				var socketListener = new Socket(System.Net.Sockets.AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
 
 				var ed = new IPEndPoint(System.Net.IPAddress.Any, Beamable.Common.Constants.Features.Services.DISCOVERY_PORT);
 
@@ -625,6 +627,8 @@ public class DiscoveryService
 				socketListener.ReceiveBufferSize = 1024 * 1024;
 				socketListener.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
 				socketListener.Bind(ed);
+				socketListener.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership,
+					new MulticastOption(System.Net.IPAddress.Parse(Beamable.Common.Constants.Features.Services.DISCOVERY_MULTICAST_ADDRESS), System.Net.IPAddress.Loopback));
 
 				// Per-datagram scratch buffer. UDP datagrams from C#MS are well under 4 KB; this is
 				// independent from the kernel receive buffer above (which can queue many datagrams).

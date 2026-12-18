@@ -68,6 +68,12 @@ public interface IMicroserviceArgs : IRealmInfo, IActivityProviderArgs
     /// those checks only log a warning and record a metric. Set with <c>BEAM_SOCKET_RELIABILITY_ENFORCE</c>.
     /// </summary>
     public bool EnforceSocketReliability { get; }
+    /// <summary>
+    /// When true, local service discovery also broadcasts on the network, so CLIs older than the loopback
+    /// multicast change still discover this service. Set with <c>BEAM_DISCOVERY_BROADCAST=true</c>; false when an
+    /// implementation does not define it.
+    /// </summary>
+    public bool DiscoveryBroadcast => false;
     public LogOutputType LogOutputType { get; }
     public string LogOutputPath { get; }
     public bool EnableDangerousDeflateOptions { get; }
