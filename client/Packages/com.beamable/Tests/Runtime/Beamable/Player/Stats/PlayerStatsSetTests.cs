@@ -19,108 +19,119 @@ namespace Beamable.Tests.Runtime
 {
 	public class PlayerStatsSetTests : BeamContextTest
 	{
-		private const float SET_TIMEOUT_SECONDS = 5f;
+		private MockPlatformRoute<EmptyResponse> _write;
 
 		protected override void OnRegister(IDependencyBuilder builder)
 		{
 			base.OnRegister(builder);
 
-			// the real registration builds the stats service out of the concrete PlatformRequester,
-			// which the mock context removes, so build it out of the mock requester instead.
+			// The mock context replaces the concrete PlatformRequester used by the default registration.
 			builder.RemoveIfExists<StatsService>();
 			builder.AddScoped(provider => new StatsService(
-								  provider.GetService<IPlatformService>(),
-								  provider.GetService<IBeamableRequester>(),
-								  provider,
-								  UnityUserDataCache<Dictionary<string, string>>.CreateInstance,
-								  new OfflineCache(provider.GetService<IRuntimeConfigProvider>(), useOfflineCache: false)));
+				provider.GetService<IPlatformService>(),
+				provider.GetService<IBeamableRequester>(),
+				provider,
+				UnityUserDataCache<Dictionary<string, string>>.CreateInstance,
+				new OfflineCache(provider.GetService<IRuntimeConfigProvider>(), useOfflineCache: false)));
+		}
+
+		protected override void OnInit(MockBeamContext ctx)
+		{
+			base.OnInit(ctx);
+
+			// Both initial and post-write refreshes need an entry for the player, even with no stats.
+			var player = new BatchReadEntry { id = MockBeamContext.DEFAULT_DBID, stats = new List<StatEntry>() };
+			ctx.Requester.MockRequest<BatchReadStatsResponse>(Method.GET)
+			   .WithURIPrefix("/basic/stats/client/batch")
+			   .WithToken(MockBeamContext.ACCESS_TOKEN)
+			   .WithResponse(new BatchReadStatsResponse { results = new List<BatchReadEntry> { player } });
+
+			_write = ctx.Requester.MockRequest<EmptyResponse>(Method.POST)
+			            .WithURIPrefix($"/object/stats/client.public.player.{MockBeamContext.DEFAULT_DBID}")
+			            .WithToken(MockBeamContext.ACCESS_TOKEN);
+		}
+
+		[UnitySetUp]
+		public IEnumerator InitializeStats()
+		{
+			TriggerContextInit();
+			yield return WaitFor(() => Context.OnReady.IsCompleted, "Context initialization");
+			Context.OnReady.GetResult();
+			yield return WaitFor(() => Context.Stats.OnReady.IsCompleted, "Initial stats refresh");
+			Context.Stats.OnReady.GetResult();
 		}
 
 		[UnityTest]
 		public IEnumerator Set_FailsWithTheRequestError()
 		{
-			// the failing stat write produces promise errors that nothing in the SDK handles,
-			// so don't let the default uncaught promise handler fail the test.
-			PromiseBase.SetPotentialUncaughtErrorHandler((promise, err) => { });
-			LogAssert.ignoreFailingMessages = true;
+			var expected = new RequesterException("", "POST", "/object/stats", 503, "{}");
+			_write.WithResponse(expected);
 
-			var expectedError = new RequesterException("", "POST", "/object/stats", 503, "{}");
+			var error = CaptureError(Context.Stats.Set("key", "value"));
+			yield return WaitFor(() => _write.Called, "Stat POST");
+			yield return WaitFor(() => error.IsCompleted, "Failed Set");
 
-			TriggerContextInit(OnRegister, ctx =>
-			{
-				OnInit(ctx);
-				MockStatReads(ctx);
-				MockStatWrite(ctx).WithResponse(expectedError);
-			});
-			yield return Context.OnReady.ToYielder();
-			Assert.IsTrue(Context.OnReady.IsCompleted);
-
-			Exception caught = null;
-			var set = Context.Stats.Set("test-key", "test-value");
-			set.Error(err => caught = err);
-
-			yield return WaitForCompletion(set);
-
-			Assert.IsTrue(set.IsCompleted, "Set() never completed, so the caller can never learn that the stat write failed.");
-			Assert.IsTrue(set.IsFailed);
-			Assert.AreSame(expectedError, caught);
+			Assert.AreSame(expected, error.GetResult());
+			Assert.AreEqual(1, _write.CallCount);
 		}
 
 		[UnityTest]
 		public IEnumerator Set_CompletesWhenTheRequestSucceeds()
 		{
-			MockPlatformRoute<EmptyResponse> writeRoute = null;
+			_write.WithResponse(new EmptyResponse());
 
-			TriggerContextInit(OnRegister, ctx =>
+			var set = Context.Stats.Set("key", "value");
+			yield return WaitFor(() => set.IsCompleted, "Successful Set");
+
+			set.GetResult();
+			Assert.AreEqual(1, _write.CallCount);
+		}
+
+		[UnityTest]
+		public IEnumerator Set_SecondBatchFailsBeforeFirstSucceeds()
+		{
+			var firstResponse = new Promise<EmptyResponse>();
+			_write.WithPendingResponse(firstResponse);
+			var firstError = CaptureError(Context.Stats.Set("key", "first"));
+			yield return WaitFor(() => _write.CallCount == 1, "First POST");
+
+			var secondResponse = new Promise<EmptyResponse>();
+			_write.WithPendingResponse(secondResponse);
+			var secondError = CaptureError(Context.Stats.Set("key", "second"));
+			yield return WaitFor(() => _write.CallCount == 2, "Second POST");
+
+			Assert.IsFalse(secondError.IsCompleted);
+			var expected = new BeamableConnectionNotEstablishedException(new SDKRequesterOptions<EmptyResponse>());
+			secondResponse.CompleteError(expected);
+			yield return WaitFor(() => secondError.IsCompleted, "Second Set");
+			Assert.AreSame(expected, secondError.GetResult());
+			Assert.IsFalse(firstError.IsCompleted, "The second POST settled the first batch.");
+
+			firstResponse.CompleteSuccess(new EmptyResponse());
+			yield return WaitFor(() => firstError.IsCompleted, "First Set");
+			Assert.IsNull(firstError.GetResult());
+			Assert.AreEqual(2, _write.CallCount);
+		}
+
+		private static async Promise<Exception> CaptureError(Promise set)
+		{
+			try
 			{
-				OnInit(ctx);
-				MockStatReads(ctx);
-				writeRoute = MockStatWrite(ctx).WithResponse(new EmptyResponse());
-			});
-			yield return Context.OnReady.ToYielder();
-			Assert.IsTrue(Context.OnReady.IsCompleted);
-
-			var set = Context.Stats.Set("test-key", "test-value");
-
-			yield return WaitForCompletion(set);
-
-			Assert.IsTrue(set.IsCompleted, "Set() never completed.");
-			Assert.IsFalse(set.IsFailed);
-			Assert.IsTrue(writeRoute.Called);
-		}
-
-		private static void MockStatReads(MockBeamContext ctx)
-		{
-			// the player has no stats yet, but every requested object id needs an entry in the
-			// response, otherwise the stat refresh fails before the write is ever attempted.
-			ctx.Requester.MockRequest<BatchReadStatsResponse>(Method.GET)
-			   .WithURIPrefix("/basic/stats/client/batch")
-			   .WithResponse(new BatchReadStatsResponse
-			   {
-				   results = new List<BatchReadEntry>
-				   {
-					   new BatchReadEntry
-					   {
-						   id = MockBeamContext.DEFAULT_DBID,
-						   stats = new List<StatEntry>()
-					   }
-				   }
-			   })
-			   .WithToken(MockBeamContext.ACCESS_TOKEN);
-		}
-
-		private static MockPlatformRoute<EmptyResponse> MockStatWrite(MockBeamContext ctx)
-		{
-			return ctx.Requester.MockRequest<EmptyResponse>(Method.POST)
-					  .WithURIPrefix($"/object/stats/client.public.player.{MockBeamContext.DEFAULT_DBID}")
-					  .WithToken(MockBeamContext.ACCESS_TOKEN);
-		}
-
-		private static IEnumerator WaitForCompletion(Promise promise)
-		{
-			var startTime = Time.realtimeSinceStartup;
-			while (!promise.IsCompleted && Time.realtimeSinceStartup - startTime < SET_TIMEOUT_SECONDS)
+				await set;
+				return null;
+			}
+			catch (Exception error)
 			{
+				return error;
+			}
+		}
+
+		private static IEnumerator WaitFor(Func<bool> done, string operation)
+		{
+			var deadline = Time.realtimeSinceStartup + 5f;
+			while (!done())
+			{
+				if (Time.realtimeSinceStartup >= deadline) Assert.Fail($"{operation} timed out.");
 				yield return null;
 			}
 		}

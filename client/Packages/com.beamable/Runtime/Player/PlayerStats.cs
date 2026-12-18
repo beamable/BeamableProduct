@@ -68,7 +68,8 @@ namespace Beamable.Player
 		/// The desired stat value. This will override the existing value.
 		/// </param>
 		/// <returns>
-		/// A <see cref="Promise"/> representing the work. The promise won't complete until the stat value has been successfully set.
+		/// A <see cref="Promise"/> that succeeds after the write and the following refresh succeed.
+		/// If the refresh fails, the promise fails even though the server may have applied the write.
 		/// If the network update fails, the promise fails with the exception from the request, such as a <see cref="NoConnectivityException"/>.
 		/// </returns>
 		public Promise Set(string nextValue) => Group.Set(Key, nextValue);
@@ -129,6 +130,7 @@ namespace Beamable.Player
 		private readonly SdkEventConsumer _consumer;
 		private readonly Coroutine _updateRoutine;
 
+		// Initialized before event registration and replaced with a fresh promise at the start of each commit.
 		private Promise _commitSync = new Promise();
 		private Dictionary<string, string> _pendingUpdates = new Dictionary<string, string>();
 
@@ -234,7 +236,8 @@ namespace Beamable.Player
 		/// <param name="key">The stat key</param>
 		/// <param name="value">The desired stat value. This will override the existing value.</param>
 		/// <returns>
-		/// A <see cref="Promise"/> representing the work. The promise won't complete until the set is complete.
+		/// A <see cref="Promise"/> that succeeds after the write and the following refresh succeed.
+		/// If the refresh fails, the promise fails even though the server may have applied the write.
 		/// If the network update fails, the promise fails with the exception from the request, such as a <see cref="NoConnectivityException"/>.
 		/// </returns>
 		public async Promise Set(string key, string value)
