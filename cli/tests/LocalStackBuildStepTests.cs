@@ -418,6 +418,54 @@ public class LocalStackBuildStepTests
 		}
 	}
 
+	/// <summary>
+	/// A checkout whose worker list has the analytics, stats, datasets and bundles entries runs them as worker
+	/// processes on the ports of the programs they replaced, and none of those programs, even while their projects
+	/// are still on disk: both would bind the same ports and consume the same queues.
+	/// </summary>
+	[Test]
+	public void Emits_the_module_entries_instead_of_the_programs_they_replaced()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-local-modules-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			foreach (var project in new[] { "BeamableWorkerRuntime", "BeamableAnalyticsLoader", "BeamableDatasetRuntime", "BeamableBundleRuntime" })
+			{
+				Directory.CreateDirectory(Path.Combine(apiDir, project));
+				File.WriteAllText(Path.Combine(apiDir, project, project + ".csproj"), "<Project />");
+			}
+			File.WriteAllText(Path.Combine(apiDir, "BeamableWorkerRuntime", "services.json"),
+				"[{\"name\":\"worker\",\"modules\":[\"journey\"]},{\"name\":\"worker-federation\",\"modules\":[\"rail-delivery\"]}," +
+				"{\"name\":\"worker-analytics\",\"modules\":[\"analytics\"]},{\"name\":\"worker-stats\",\"modules\":[\"stats\"]}," +
+				"{\"name\":\"worker-datasets\",\"modules\":[\"datasets\"]},{\"name\":\"worker-bundles\",\"modules\":[\"bundles\"]}]");
+			var config = LocalStackTemplate.Create(new LocalStackTemplate.Options { apiDir = apiDir, scalaDir = ScalaDir, portalDir = PortalDir });
+
+			foreach (var (service, port) in new[]
+			{
+				("worker", 5045), ("worker-federation", 5030), ("worker-analytics", 5020), ("worker-stats", 5070),
+				("worker-datasets", 5065), ("worker-bundles", 5060)
+			})
+			{
+				var run = Step(config, $"c# {service}");
+				Assert.That(run, Is.Not.Null, $"missing c# {service}");
+				Assert.That(run.port, Is.EqualTo(port), service);
+				Assert.That(run.environment["Worker__Service"], Is.EqualTo(service));
+			}
+
+			foreach (var old in new[] { "c# analytics loader", "c# dataset runtime", "c# bundle runtime" })
+			{
+				Assert.That(Step(config, old), Is.Null, old);
+				Assert.That(Step(config, "build: " + old), Is.Null, "build: " + old);
+			}
+
+			Assert.That(config.steps.Where(s => s.port > 0 && (s.workingDirectory?.StartsWith(apiDir) ?? false)).Select(s => s.port), Is.Unique);
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
 	/// <summary>A checkout whose worker has no service list runs it as one process, with no service named.</summary>
 	[Test]
 	public void Emits_one_worker_process_without_a_service_list()

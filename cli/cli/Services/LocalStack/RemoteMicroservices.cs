@@ -396,10 +396,12 @@ public static class RemoteMicroservices
 		docker.environment["MS_REGISTRY_HOST"] = settings.RegistryHost;
 		docker.environment["MS_CLICKHOUSE_HOST"] = settings.ClickHouseHost;
 
-		// The bundle runtime deploys manifests too (installs and auto-updates), so it gets the same settings when the
-		// stack runs it.
-		var bundleRuntime = steps.FirstOrDefault(s => string.Equals(s.name, BundleRuntimeStepName, StringComparison.OrdinalIgnoreCase));
-		foreach (var deployer in new[] { gateway, bundleRuntime }.Where(s => s != null))
+		// Bundles deploy manifests too (installs and auto-updates), so the step that runs them gets the same settings:
+		// the worker process whose entry runs the bundles module, or the bundle runtime of a checkout from before it.
+		var bundles = steps.Where(s =>
+			string.Equals(s.name, BundleRuntimeStepName, StringComparison.OrdinalIgnoreCase) ||
+			LocalStackTemplate.StepRunsWorkerModule(s, "bundles"));
+		foreach (var deployer in new[] { gateway }.Concat(bundles))
 		{
 			deployer.environment ??= new Dictionary<string, string>();
 			// Subnets, roles and the registry secret: only for this run, so a stack without :remote-ms never starts Fargate
