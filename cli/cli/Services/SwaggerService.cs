@@ -739,8 +739,7 @@ public class SwaggerService
 			(nameof(ReduceProtoActorMimeTypes), ReduceProtoActorMimeTypes),
 			(nameof(RewriteInlineResultSchemasAsReferences), RewriteInlineResultSchemasAsReferences),
 			(nameof(SplitTagsIntoSeparateDocuments), SplitTagsIntoSeparateDocuments),
-			(nameof(ExtractBeamoV2Names), ExtractBeamoV2Names),
-			(nameof(ExtractAuthV2Names), ExtractAuthV2Names),
+			(nameof(ExtractV2Names), ExtractV2Names),
 			(nameof(AddTitlesToAllSchemasIfNone), AddTitlesToAllSchemasIfNone),
 			(nameof(RewriteObjectEnumsAsStrings), RewriteObjectEnumsAsStrings),
 			(nameof(DetectNonSelfReferentialTypes), DetectNonSelfReferentialTypes),
@@ -976,10 +975,33 @@ public class SwaggerService
 		};
 	}
 
-	private static List<OpenApiDocumentResult> ExtractBeamoV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("Beamo Actor", "BeamoV2")(swagger);
-	private static List<OpenApiDocumentResult> ExtractAuthV2Names(OpenApiDocumentResult swagger) =>
-		BuildProtoActorV2Extractor("Auth Actor", "AuthV2")(swagger);
+	// A C# port of a Scala service reuses Scala's type names (InventoryView,
+	// AnnouncementAttachment, ContentVisibility...), which shipped games compile against. Left
+	// alone, a clash renames Scala's type, or merges two enums whose values differ: every
+	// document of a port takes its service's prefix.
+	private static readonly (string title, string prefix)[] V2Prefixes =
+	{
+		("Beamo Actor", "BeamoV2"),
+		("Auth Actor", "AuthV2"),
+		("Inventory Actor", "InventoryV2"),
+		("PlayerInventory Actor", "InventoryV2"),
+		("Announcements Actor", "AnnouncementsV2"),
+		("PlayerAnnouncements Actor", "AnnouncementsV2"),
+		("ContentLocalization Actor", "ContentV2"),
+		("ContentManifest Actor", "ContentV2"),
+		("ContentObject Actor", "ContentV2"),
+		("Mail Actor", "MailV2"),
+		("PlayerMail Actor", "MailV2"),
+	};
+
+	private static List<OpenApiDocumentResult> ExtractV2Names(OpenApiDocumentResult swagger)
+	{
+		var (title, prefix) = V2Prefixes.FirstOrDefault(p => string.Equals(p.title,
+			swagger.Document.Info.Title, StringComparison.InvariantCultureIgnoreCase));
+		return title == null
+			? new List<OpenApiDocumentResult> { swagger }
+			: BuildProtoActorV2Extractor(title, prefix)(swagger);
+	}
 	
 	private static List<OpenApiDocumentResult> RewriteInlineResultSchemasAsReferences(OpenApiDocumentResult swagger)
 	{
@@ -1823,6 +1845,12 @@ public class NamedOpenApiSchema
 			differences.Add("formats are different");
 		}
 
+		// enum values must match, in order: they are what goes on the wire.
+		if (!a.Enum.Select(EnumValue).SequenceEqual(b.Enum.Select(EnumValue)))
+		{
+			differences.Add("enum values are different");
+		}
+
 		// required fields must set equal
 		if (!a.Required.SetEquals(b.Required))
 		{
@@ -1854,22 +1882,6 @@ public class NamedOpenApiSchema
 			if (!string.Equals(a.Reference.Id, b.Reference.Id))
 			{
 				differences.Add("reference ids are different");
-			}
-
-			// the host document must be the same.
-			// var aSchema = a.GetEffective(a.Reference.HostDocument);
-			// var bSchema = b.GetEffective(b.Reference.HostDocument);
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!AreEqual(aSchema, bSchema, out moreReasons))
-				{
-					differences.AddRange(moreReasons.Select(x => $"reference - {x}"));
-				}
-				// differences.Add("reference host document titles are different");
 			}
 		}
 		else if (a.Reference == null && b.Reference != null)
@@ -1921,6 +1933,15 @@ public class NamedOpenApiSchema
 		}
 
 		return differences.Count == 0;
+	}
+
+	private static string EnumValue(IOpenApiAny value)
+	{
+		using var sw = new StringWriter();
+		var writer = new OpenApiJsonWriter(sw);
+		value.Write(writer, OpenApiSpecVersion.OpenApi3_0);
+		writer.Flush();
+		return sw.ToString();
 	}
 
 	private static bool AreExtensionsEqual(
@@ -2006,17 +2027,6 @@ public class NamedOpenApiSchema
 			if (!string.Equals(a.Reference.Id, b.Reference.Id))
 			{
 				return false;
-			}
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!NamedOpenApiSchema.AreEqual(aSchema, bSchema, out _))
-				{
-					return false;
-				}
 			}
 		}
 		else if (a.Reference == null && b.Reference != null)

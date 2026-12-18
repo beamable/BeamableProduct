@@ -107,6 +107,7 @@ export function createStandaloneRequester(
       defaultTokenStorage({ pid: props.pid ?? props.cid, tag: props.tokenStorageTag }),
     useSignedRequest: !isBrowserEnv() && (props.useSignedRequest ?? false),
     pid: props.pid ?? props.cid,
+    cid: props.cid,
   });
 }
 

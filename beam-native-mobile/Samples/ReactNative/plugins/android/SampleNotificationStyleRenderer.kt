@@ -293,8 +293,9 @@ class SampleNotificationStyleRenderer : PushNotificationStyleRenderer {
     }
 
     /** Derives a stable notification id from the message id, masked to a non-negative int. */
+    // Keyed on the outreach, like the library's own pushes, so a rail retry replaces the shown notification (F-96).
     private fun notificationId(event: PushReceivedEvent): Int =
-        (event.messageId?.hashCode() ?: System.nanoTime().hashCode()) and Int.MAX_VALUE
+        ((event.intentData?.outreachId ?: event.messageId)?.hashCode() ?: System.nanoTime().hashCode()) and Int.MAX_VALUE
 
     /** Returns the string value, or null when the key is missing/JSON null/empty. */
     private fun JSONObject.optStringOrNull(key: String): String? {
