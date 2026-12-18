@@ -11,6 +11,7 @@
 | BEAM_SRV_O003 | Service     | Error    | BEAM_SRV_O003_AnalyzerName |
 | BEAM_SRV_O004 | Service     | Error    | BEAM_SRV_O004_AnalyzerName |
 | BEAM_SRV_O005 | Service     | Error    | BEAM_SRV_O005_AnalyzerName |
+| BEAM_SRV_0024 | BeamableSourceGenerator_Microservices | Error | ServicesAnalyzer |
 | BEAM_FED_O001 | Federations | Error    | BEAM_FED_O001_AnalyzerName |
 | BEAM_FED_O002 | Federations | Error    | BEAM_FED_O002_AnalyzerName |
 | BEAM_FED_O003 | Federations | Hidden   | BEAM_FED_O003_AnalyzerName |

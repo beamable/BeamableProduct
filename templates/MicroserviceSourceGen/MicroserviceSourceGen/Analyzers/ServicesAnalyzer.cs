@@ -669,18 +669,9 @@ public class ServicesAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		Diagnostic diagnostic;
-
-		// Try to get type location, if not found because it is out of scope, try to get the fallback.
-		// If none fallback is passed, use Location.None so we don't throw any Exception.
-		if (!string.IsNullOrWhiteSpace(parameterName))
-		{
-			diagnostic = Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeForArgument, location, typeSymbol.Name, parameterName);
-		}
-		else
-		{
-			diagnostic = Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeOnType, location, typeSymbol.Name);
-		}
+		var diagnostic = string.IsNullOrWhiteSpace(parameterName)
+			? Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeOnType, location, typeSymbol.Name)
+			: Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeForArgument, location, typeSymbol.Name, parameterName);
 		reportDiagnostic.Invoke(diagnostic);
 	}
 

@@ -648,6 +648,8 @@ public partial class MyMicroservice : Microservice
 	[Fact]
 	public async Task Test_Diagnostic_Srv_MissingSerializableOnType()
 	{
+		Assert.NotEqual(Diagnostics.Srv.MissingSerializableAttributeOnType.Id, Diagnostics.Srv.MissingSerializableAttributeForArgument.Id);
+
 		const string UserCode = @"
 using Beamable.Server;
 using Beamable.Common;
