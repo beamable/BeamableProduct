@@ -1,0 +1,25 @@
+# unity	2021.3.58f1
+# platform	OSXPlayer
+# cpu	Apple M4 Pro
+# debug	False
+# name	median ns	min ns	bytes (thread counter)	bytes (heap growth)
+Parse_Small	3816.3	3801.8	0	2410
+Parse_Medium	75947.1	75586.8	0	50112
+Parse_Large	2036500.0	2024279.6	0	1240502
+Parse_Large_Pretty	2353539.5	2333465.1	0	1240135
+Parse_Large_Bytes	2054485.4	2018877.1	0	1240490
+Parse_LongStrings	105811.4	105278.5	0	328047
+Parse_Numbers	736154.6	723777.3	0	401843
+WriteTree_Large	1871635.8	1864230.2	0	566561
+WriteTree_Numbers	3426113.8	3415537.9	0	408187
+WriteTree_LongStrings	128143.2	127299.5	0	282624
+ReadObject_Small	10971.6	10910.2	0	2015
+ReadObject_Large	5585722.2	5541411.1	0	1060181
+WriteObject_Small	6276.5	6223.6	0	1792
+WriteObject_Large	2982545.5	2958506.1	0	725984
+FromJson_Small	4979.1	4942.1	0	1724
+FromJson_Medium	96078.4	95277.2	0	37282
+FromJson_Large	2475157.5	2464967.5	0	925081
+ToJson_Small	4542.8	4512.8	0	1517
+ToJson_Medium	82591.2	81879.0	0	24134
+ToJson_Large	2111408.3	2091831.3	0	590336

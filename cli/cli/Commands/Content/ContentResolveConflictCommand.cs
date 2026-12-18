@@ -1,8 +1,6 @@
-using Beamable.Common.Api;
 using Beamable.Common.Content;
-using Beamable.Server;
+using Beamable.Common.BeamCli.Contracts;
 using System.CommandLine;
-using System.Text.Json;
 
 namespace cli.Content;
 
@@ -10,12 +8,15 @@ public class ContentResolveConflictCommand : AtomicCommand<ContentResolveConflic
 {
 	private ContentService _contentService;
 
-	public ContentResolveConflictCommand() : base("resolve", "Resolve between local changes ore realm based changes")
+	public ContentResolveConflictCommand() : base("resolve", "Resolve conflicts between local changes and realm-based changes")
 	{
 	}
 
 	public override void Configure()
 	{
+		AddOption(new Option<bool>("--preview", "Preview one selected item's local and realm values without reconciling"), (args, s) => args.Preview = s);
+		AddOption(new Option<string>("--expected-local-revision", "Reject reconciliation if the reviewed local file or realm values changed"), (args, s) => args.ExpectedLocalRevision = s);
+		AddOption(new Option<string>("--expected-manifest-uid", "Reject reconciliation if the reviewed publication is no longer latest"), (args, s) => args.ExpectedManifestUid = s);
 		AddOption(ContentCommand.MANIFESTS_FILTER_OPTION, (args, s) => args.ManifestIdsToReset = s);
 		AddOption(ContentCommand.FILTER_TYPE_OPTION, (args, s) => args.FilterType = s);
 		AddOption(ContentCommand.FILTER_OPTION, (args, s) => args.Filter = string.IsNullOrEmpty(s) ? Array.Empty<string>() : s.Split(','));
@@ -28,87 +29,64 @@ public class ContentResolveConflictCommand : AtomicCommand<ContentResolveConflic
 	{
 		_contentService = args.ContentService;
 
-		// Verify that the 
+		if (args.Preview || args.ExpectedLocalRevision != null)
+		{
+			if (args.ManifestIdsToReset?.Length != 1 || args.FilterType != ContentFilterType.ExactIds ||
+				args.Filter?.Length != 1 || string.IsNullOrWhiteSpace(args.Filter[0]))
+				throw new CliException("Preview and reviewed reconciliation require one manifest and one exact content ID.", 2, true);
+			if (args.Preview)
+			{
+				return new ContentResolveConflictResult
+				{
+					ResolvedContentIds = Array.Empty<string>(),
+					Preview = await _contentService.PreviewReconciliation(args.ManifestIdsToReset[0], args.Filter[0],
+						args.ExpectedManifestUid, args.Lifecycle.CancellationToken)
+				};
+			}
+			if (args.Use is not ("local" or "realm"))
+				throw new CliException("'--use' must be \"local\" or \"realm\".", 2, true);
+			return new ContentResolveConflictResult
+			{
+				ResolvedContentIds = await _contentService.ReconcileReviewedContent(args.ManifestIdsToReset[0], args.Filter[0],
+					args.Use == "local", args.ExpectedManifestUid, args.ExpectedLocalRevision, args.Lifecycle.CancellationToken)
+			};
+		}
+
 		if (args.Use is not ("local" or "realm"))
 			throw new CliException("\'--use\' must be \"local\" or \"realm\".", 2, true);
 
-		// Fetches the state relative to the latest manifest
-		var latestManifest = await _contentService.GetManifest(replaceLatest: true);
-		var fileTasks = new List<Task<LocalContentFiles>>();
+		var resolved = new List<string>();
 		foreach (var manifestId in args.ManifestIdsToReset)
 		{
-			var task = _contentService.GetAllContentFiles(latestManifest, manifestId, args.FilterType, args.Filter);
-			fileTasks.Add(task);
+			var latest = await _contentService.GetManifest(manifestId, replaceLatest: true);
+			var files = await _contentService.GetAllContentFiles(latest, manifestId, args.FilterType, args.Filter);
+			// Without a selection preserve the old command's conflict-only scope.
+			var ids = files.ContentFiles.Where(c => c.IsInConflict ||
+				(args.Filter?.Length > 0 && c.ChangeKind is ContentChangeKind.Unknown or ContentChangeKind.IncomingChange or ContentChangeKind.IncomingAddition or ContentChangeKind.IncomingDeletion))
+				.Select(c => c.Id).ToArray();
+			if (ids.Length == 0) continue;
+			resolved.AddRange(await _contentService.ReconcileContent(manifestId, ids, args.Use == "local", args.Lifecycle.CancellationToken,
+				args.ExpectedManifestUid ?? latest.uid.GetOrElse("")));
 		}
-
-		// Update the local files based on the use flag.
-		var files = await Task.WhenAll(fileTasks);
-		var saveTasks = new List<Task>();
-		var allConflicts = new List<string>();
-		foreach (LocalContentFiles lf in files)
-		{
-			var contentFolder = _contentService.EnsureContentPathForRealmExists(out _, args.AppContext.Pid, lf.ManifestId);
-			var conflicts = lf.ContentFiles.Where(c => c.IsInConflict).ToArray();
-			allConflicts.AddRange(conflicts.Select(c => c.Id));
-			if (args.Use == "local")
-			{
-				saveTasks.AddRange(conflicts.Select(c => Task.Run(async () =>
-				{
-					c.FetchedFromManifestUid = latestManifest.uid.GetOrElse("");
-					await _contentService.SaveContentFile(contentFolder, c);
-				})));
-			}
-
-			if (args.Use == "realm")
-			{
-				saveTasks.AddRange(conflicts.Select(c => Task.Run(async () =>
-				{
-					// Download and overwrite the local content for things that have changed based on the hash or don't exist.
-					Log.Verbose("Downloading content with id. ID={Id}", c.Id);
-					var j = await args.Requester.CustomRequest(Method.GET, c.ReferenceContent.uri, parser: s => JsonSerializer.Deserialize<JsonElement>(s));
-					c.Properties = j.GetProperty("properties");
-					c.Tags = JsonSerializer.SerializeToElement(c.ReferenceContent.tags);
-					c.FetchedFromManifestUid = latestManifest.uid.GetOrElse("");
-					Log.Verbose("Resolving conflict using realm for content with id. ID={Id}", c.Id);
-					await _contentService.SaveContentFile(contentFolder, c);
-				})));
-			}
-			// After resolving conflicts we can also update the manifest references for all contents that are not updated
-			var contentToUpdateManifestReference = lf.ContentFiles
-				.Where(c => c.CanUpdateReferenceWithTarget)
-				.ToArray();
-			foreach (ContentFile c in contentToUpdateManifestReference)
-			{
-				ContentFile contentFile = c;
-				// In some cases of conflict resolution the Reference Content could be null.
-				if (c.ReferenceContent != null)
-				{
-					contentFile.Tags = JsonSerializer.SerializeToElement(c.ReferenceContent.tags);
-				}
-				contentFile.FetchedFromManifestUid = latestManifest.uid.GetOrElse("");
-				saveTasks.Add(_contentService.SaveContentFile(contentFolder, contentFile));
-			}
-		}
-
-		await Task.WhenAll(saveTasks);
-		return new()
-		{
-			ResolvedContentIds = allConflicts.ToArray(),
-		};
+		return new() { ResolvedContentIds = resolved.ToArray() };
 	}
 }
 
 public class ContentResolveConflictCommandArgs : CommandArgs
 {
+	public bool Preview;
+	public string ExpectedLocalRevision;
 	public string[] ManifestIdsToReset;
 
 	public ContentFilterType FilterType;
 	public string[] Filter;
 
 	public string Use;
+	public string ExpectedManifestUid;
 }
 
 public class ContentResolveConflictResult
 {
 	public string[] ResolvedContentIds;
+	public ContentReconciliationPreview Preview;
 }

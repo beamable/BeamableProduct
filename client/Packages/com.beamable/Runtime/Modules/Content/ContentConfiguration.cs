@@ -27,18 +27,71 @@ namespace Beamable.Content
 		public bool multipleContentNamespacesSettingLocked;
 
 #if UNITY_EDITOR
-        [HideInInspector]
-        public string EditorManifestID = DEFAULT_MANIFEST_ID;
+		[HideInInspector]
+		[Obsolete("Local content mode uses the namespace selected in the Content window. This field is ignored.")]
+		public string EditorManifestID = DEFAULT_MANIFEST_ID;
 
         [Tooltip("In editor, when downloading content, this controls the batch size of the download. By default, it is 100.")]
         public OptionalInt EditorDownloadBatchSize;
+
+        /// <summary>
+        /// Controls the maximum parallel content-file downloads used by editor content sync. Leave unset to use the CLI default; use 0 for unbounded parallelism.
+        /// </summary>
+        [Tooltip("In editor, when syncing content from the realm, this controls how many content files can be downloaded in parallel. Leave unset to use the CLI default. Use 0 for unbounded parallelism.")]
+        public OptionalInt EditorSyncDownloadMaxParallelCount;
 #endif
 
 		[Tooltip("When enabled, content checksum will be calculated based on default object property order.")]
 		public bool EnablePropertyOrderDependenceForContentChecksum = true;
 
-		[Tooltip("When enabled, any content requests for the editor manifest will be resolved using your on-disk Scriptable Object content items, and any content from another manifest will be fetched from the remote realm. When disabled, all content is fetched from the remote realm.")]
-		public bool EnableLocalContentInEditor = false;
+		// Local Mode is a per-developer, per-project preference, never part of the shared asset:
+		// pulling a teammate's configuration must not change this developer's content source.
+		// Without a saved preference, Local Mode is off. Unsaved instances keep the value in memory.
+		[NonSerialized] private bool _transientLocalContent;
+#if UNITY_EDITOR
+		[NonSerialized] private bool _isProjectAsset;
+		// One Editor per project and the setter is the only writer, so the value can be cached.
+		private static string _localContentPreferenceKey;
+		private static bool? _localContentPreference;
+#endif
+		public bool EnableLocalContentInEditor
+		{
+			get
+			{
+#if UNITY_EDITOR
+				if (IsProjectAsset)
+					return _localContentPreference ??= UnityEditor.EditorPrefs.GetBool(LocalContentPreferenceKey, false);
+#endif
+				return _transientLocalContent;
+			}
+			set
+			{
+#if UNITY_EDITOR
+				if (IsProjectAsset)
+				{
+					UnityEditor.EditorPrefs.SetBool(LocalContentPreferenceKey, value);
+					_localContentPreference = value;
+					return;
+				}
+#endif
+				_transientLocalContent = value;
+			}
+		}
+
+#if UNITY_EDITOR
+		// An asset stays an asset for its lifetime; only unsaved instances keep asking.
+		private bool IsProjectAsset => _isProjectAsset || (_isProjectAsset = UnityEditor.AssetDatabase.Contains(this));
+		internal static string LocalContentPreferenceKey =>
+			_localContentPreferenceKey ??= LocalContentPreferenceKeyFor(Application.dataPath);
+		// For tests that write EditorPrefs directly.
+		internal static void ResetLocalContentPreferenceCache() => _localContentPreference = null;
+		internal static string LocalContentPreferenceKeyFor(string projectAssetsPath)
+		{
+			var path = System.IO.Path.GetFullPath(projectAssetsPath).Replace('\\', '/').TrimEnd('/');
+			if (Application.platform == RuntimePlatform.WindowsEditor) path = path.ToLowerInvariant();
+			return "Beamable.Content.LocalMode." + Hash128.Compute(path);
+		}
+#endif
 
 		[Tooltip("When using Local Content Mode In Editor, simulate how long each content reference will take to fetch.")]
 		public OptionalFloat LocalContentReferenceDelaySeconds;
@@ -55,8 +108,11 @@ namespace Beamable.Content
 			set => _runtimeManifestID = ValidateManifestID(value);
 		}
 		
-		[Tooltip("When enabled, the Beamable SDK will validate that the content schema is the same between the C# Definition and JSON data.")]
+		[Tooltip("Show schema mismatch notices for the local C# model. Turning this off hides notices only. Unsupported fields remain protected during normal edits, and an edit refused for that reason still offers the schema review.")]
 		public bool validateSchemaDifference = true;
+
+		[Tooltip("When enabled, the SDK asks the backend to omit content tags from the public manifest. This reduces manifest download size for games that use tags only for backend organization. Note: client-side tag-based ContentQuery filtering (e.g. \"tag:weapon\") will return no results when this is enabled, because the manifest does not carry tag data.")]
+		public bool OmitContentManifestTags = false;
 
 		[Header("Baking")]
 		[Tooltip("Create zip archive of content upon baking. Makes first content resolve call longer due to decompression.")]
@@ -80,6 +136,11 @@ namespace Beamable.Content
 		[Header("Content Editor")]
 		[Tooltip("This option will change the Max size of Content Items before showing it as a list.")]
 		public int MaxContentVisibleItems = 15;
+
+		[Tooltip("Controls how many published content history entries are shown per page in the Content Manager. Values are clamped between 10 and 50.")]
+		[Range(10, 50)]
+		public int HistoryEntriesPerPage = 10;
+
 		public ContentTextureConfiguration ContentTextureConfiguration;
 
 		public ContentParameterProvider ParameterProvider
@@ -95,7 +156,8 @@ namespace Beamable.Content
 				return new ContentParameterProvider()
 				{
 					manifestID = manifestID,
-					EnableLocalContentInEditor = EnableLocalContentInEditor
+					EnableLocalContentInEditor = EnableLocalContentInEditor,
+					OmitContentManifestTags = OmitContentManifestTags
 				};
 			}
 		}
@@ -103,11 +165,7 @@ namespace Beamable.Content
 		private void OnValidate()
 		{
 #if UNITY_EDITOR
-            if (!IsValidManifestID(EditorManifestID, out var message))
-            {
-                Debug.LogWarning($"Invalid manifest ID: {message}");
-                EditorManifestID = DEFAULT_MANIFEST_ID;
-            }
+			HistoryEntriesPerPage = Mathf.Clamp(HistoryEntriesPerPage, 10, 50);
 #endif
 
 			if (!EnableMultipleContentNamespaces)

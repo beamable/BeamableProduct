@@ -56,6 +56,8 @@
        develop a dependency on it. 
    -->
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="ModelContextProtocol" Version="1.2.0" />
     <PackageReference Include="NBomber" Version="4.1.0" />
     <PackageReference Include="NBomber.Http" Version="4.1.0" />
     <PackageReference Include="Serilog" Version="2.10.0" Condition="'$(BeamBuild)'!='true'">
@@ -65,16 +67,16 @@
   </ItemGroup>
   
   <ItemGroup Condition="'$(TargetFramework)'=='net8.0' OR '$(TargetFramework)'=='net9.0'">
-    <PackageReference Include="Microsoft.Build" Version="17.10.4" ExcludeAssets="runtime"/>
+    <PackageReference Include="Microsoft.Build" Version="17.10.4" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Locator" Version="1.7.8" />
     <PackageReference Include="Microsoft.NET.StringTools" Version="17.10.4" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.10.4" ExcludeAssets="runtime"/>
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.10.4" ExcludeAssets="runtime" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
-    <PackageReference Include="Microsoft.Build" Version="18.0.2" ExcludeAssets="runtime"/>
+    <PackageReference Include="Microsoft.Build" Version="18.0.2" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" />
-    <PackageReference Include="Microsoft.NET.StringTools" Version="18.0.2" ExcludeAssets="runtime" PrivateAssets="all"/>
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.0.2" ExcludeAssets="runtime"/>
+    <PackageReference Include="Microsoft.NET.StringTools" Version="18.0.2" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.0.2" ExcludeAssets="runtime" />
   </ItemGroup>
   
   <ItemGroup>
@@ -84,9 +86,9 @@
     <PackageReference Include="Errata" Version="0.12.0" />
     <PackageReference Include="JetBrains.Annotations" Version="2022.3.1" />
     <PackageReference Include="Markdig" Version="0.31.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
-    <PackageReference Include="Microsoft.OpenApi" Version="1.6.17" />
-    <PackageReference Include="Microsoft.OpenApi.Readers" Version="1.6.14" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.OpenApi" Version="1.6.31" />
+    <PackageReference Include="Microsoft.OpenApi.Readers" Version="1.6.31" />
     
 
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -96,30 +98,35 @@
     <PackageReference Include="Spectre.Console.Json" Version="0.47.0" />
     <PackageReference Include="System.CodeDom" Version="6.0.0" />
     <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
+    <PackageReference Include="YamlDotNet" Version="13.7.1" />
     <PackageReference Include="ZLogger" Version="2.5.10" />
 
-    <PackageReference Include="OpenTelemetry" Version="1.12.0" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.12.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Process" Version="1.12.0-beta.1" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.12.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry" Version="1.18.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Process" Version="1.18.0-rc.1" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.18.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.18.0" />
 
-    <PackageReference Include="ClickHouse.Client" Version="7.14.0"/>
-    <PackageReference Include="Dapper" Version="2.1.66"/>
-    
+    <PackageReference Include="ClickHouse.Client" Version="7.14.0" />
+    <PackageReference Include="Dapper" Version="2.1.66" />
+    <PackageReference Include="System.Management" Version="6.0.0" />
+    <PackageReference Include="spkl.Diffs" Version="2.1.0" />
+    <PackageReference Include="Scriban" Version="5.12.0" />
+
   </ItemGroup>
 
   <ItemGroup>
 
-    <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath=""/>
-    <None Include="$(MSBuildThisFileDirectory)/../../icon.jpg" Pack="true" PackagePath=""/>
-    <None Include="$(MSBuildThisFileDirectory)/../../dev.sh" Pack="false" PackagePath=""/>
-    <None Include="$(MSBuildThisFileDirectory)/../../setup.sh" Pack="false" PackagePath=""/>
+    <None Include="$(MSBuildThisFileDirectory)/../../LICENSE.txt" Pack="true" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)/../../icon.jpg" Pack="true" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)/../../dev.sh" Pack="false" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)/../../setup.sh" Pack="false" PackagePath="" />
     
 
     <ProjectReference Include="..\..\microservice\beamable.tooling.common\beamable.tooling.common.csproj" />
     <ProjectReference Include="..\..\cli\beamable.common\beamable.common.csproj" />
     <ProjectReference Include="..\..\cli\beamable.server.common\beamable.server.common.csproj" />
+    <ProjectReference Include="..\..\microservice\microservice\microservice.csproj" />
     <ProjectReference Include="..\beamable.otel.exporter\beamable.otel.exporter.csproj" />
     
   </ItemGroup>
@@ -127,20 +134,86 @@
   <ItemGroup>
     <None Remove="Docs\**\*.md" />
     <EmbeddedResource Include="Docs\**\*.md" />
+
+    <!-- Automatically add any files ending in .oapi.json in the /Resources folder. -->
+    <EmbeddedResource Include="openapi/**/*.oapi.json" />
+
+    <!-- Beamable content-type schema snapshots for MCP type discovery (split per section + combined) -->
+    <EmbeddedResource Include="Resources\beamable-types*.json" />
+
+    <!-- The local-stack agent skill `beam local setup` renders into the workspace. Kept out of Docs/SkillTemplates:
+         those are the MCP server's and `beam install-ai-skill`'s skills, which customers get. -->
+    <EmbeddedResource Include="Docs\LocalStack\*.md.scriban" />
+
+    <!-- The stacks every `beam local run` can start, versioned with the CLI. -->
+    <None Remove="Services\LocalStack\BuiltInStacks.json" />
+    <EmbeddedResource Include="Services\LocalStack\BuiltInStacks.json" />
   </ItemGroup>
 
+  <!-- The local web app (`beam local management`: local stacks and bundles), built from ../local-web into LocalWeb/
+       (git-ignored) and embedded as LocalWeb/<file> (see LocalWebAssets). Built once, before the per-framework builds,
+       and only when local-web changed. Without pnpm, in a container, or with BeamSkipLocalWeb=true the CLI is built
+       without it, and the command says so. -->
+  <PropertyGroup>
+    <LocalWebDir>$(MSBuildThisFileDirectory)..\local-web\</LocalWebDir>
+  </PropertyGroup>
   <ItemGroup>
-    <Folder Include="Resources\" />
+    <LocalWebSource Include="$(LocalWebDir)**\*" Exclude="$(LocalWebDir)node_modules\**" />
   </ItemGroup>
+  <!-- Collected in a target, after BuildLocalWeb: a static item is read when the project is loaded, before anything is
+       built, so a first build from a clean checkout (and every build reached through a project reference) embedded
+       nothing. -->
+  <Target Name="EmbedLocalWeb" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_LocalWebFile Include="LocalWeb\**\*" />
+      <EmbeddedResource Include="@(_LocalWebFile)" LogicalName="LocalWeb/%(_LocalWebFile.RecursiveDir)%(_LocalWebFile.Filename)%(_LocalWebFile.Extension)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildLocalWeb" BeforeTargets="DispatchToInnerBuilds;BeforeBuild"
+          Inputs="@(LocalWebSource)" Outputs="LocalWeb\index.html"
+          Condition="'$(BeamSkipLocalWeb)' != 'true' AND '$(DOTNET_RUNNING_IN_CONTAINER)' != 'true' AND Exists('$(LocalWebDir)package.json')">
+    <Exec Command="pnpm --version" IgnoreExitCode="true" StandardOutputImportance="low" EchoOff="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LocalWebPnpm" />
+    </Exec>
+    <Warning Condition="'$(_LocalWebPnpm)' != '0'" Text="pnpm was not found, so this CLI is built without its local web app (cli/local-web)." />
+    <Exec Condition="'$(_LocalWebPnpm)' == '0'" WorkingDirectory="$(LocalWebDir)" Command="pnpm install --frozen-lockfile &amp;&amp; pnpm build" ContinueOnError="WarnAndContinue" />
+    <Warning Condition="'$(_LocalWebPnpm)' == '0' AND !Exists('LocalWeb\index.html')" Text="The local web app (cli/local-web) failed to build, so this CLI is built without it; its output above says why." />
+  </Target>
 
-  <Target Name="BuildCLIInterface" AfterTargets="Pack" Condition="$(DOTNET_RUNNING_IN_CONTAINER)!=true AND $(SKIP_GENERATION)!=true">
+  <!-- Regenerate the type schema snapshot after each build so it stays current.
+       Prefers net8.0 to avoid re-running across multi-target builds; falls back to net10.0
+       when only net10.0 is built (e.g. dotnet build -f net10.0).
+       Skipped in containers and when SKIP_GENERATION is set (same gate as BuildCLIInterface). -->
+  <Target Name="RegenerateTypeSchema" AfterTargets="Build"
+          Condition="('$(TargetFramework)' == 'net8.0' OR ('$(TargetFramework)' == 'net10.0' AND !Exists('$(OutputPath)../net8.0/') AND !Exists('$(OutputPath)..\net8.0\'))) AND $(DOTNET_RUNNING_IN_CONTAINER)!=true AND $(SKIP_GENERATION)!=true">
+    <!-- Unix -->
+    <Exec Condition="'$(IsWindows)'!='true'"
+          Command="&quot;./$(OutputPath)$(AssemblyName)&quot; generate-type-schema --output-dir=&quot;$(MSBuildThisFileDirectory)Resources&quot;"
+          IgnoreExitCode="true" />
+    <!-- Windows -->
+    <Exec Condition="'$(IsWindows)'=='true'"
+          Command="&quot;.\$(OutputPath)$(AssemblyName)&quot; generate-type-schema --output-dir=&quot;$(MSBuildThisFileDirectory)Resources&quot;"
+          IgnoreExitCode="true" />
+  </Target>
+
+  <Target Name="RegenerateSkillDocs" AfterTargets="RegenerateTypeSchema"
+          Condition="('$(TargetFramework)' == 'net8.0' OR ('$(TargetFramework)' == 'net10.0' AND !Exists('$(OutputPath)../net8.0/') AND !Exists('$(OutputPath)..\net8.0\'))) AND $(DOTNET_RUNNING_IN_CONTAINER)!=true AND $(SKIP_GENERATION)!=true">
+    <Exec Condition="'$(IsWindows)'!='true'"
+          Command="&quot;./$(OutputPath)$(AssemblyName)&quot; generate-skill-docs --template-dir=&quot;$(MSBuildThisFileDirectory)Docs&quot;"
+          IgnoreExitCode="true" />
+    <Exec Condition="'$(IsWindows)'=='true'"
+          Command="&quot;.\$(OutputPath)$(AssemblyName)&quot; generate-skill-docs --template-dir=&quot;$(MSBuildThisFileDirectory)Docs&quot;"
+          IgnoreExitCode="true" />
+  </Target>
+
+  <Target Name="BuildCLIInterface" AfterTargets="Pack" Condition="'$(TargetFramework)' == 'net10.0' AND $(DOTNET_RUNNING_IN_CONTAINER)!=true AND $(SKIP_GENERATION)!=true">
     <Message Importance="high" Text="OutDir: $(OutputPath)" />
 
     <!-- Unix-Based -->
-    <Exec Condition="'$(IsWindows)'!='true' And Exists('$(OutputPath)net10.0/')" Command="./$(OutputPath)net10.0/$(AssemblyName) generate-interface --engine unity --output=../../client/Packages/com.beamable/Editor/BeamCli/Commands" />
-    
+    <Exec Condition="'$(IsWindows)'!='true'" Command="./$(OutputPath)$(AssemblyName) generate-interface --engine unity --output=../../client/Packages/com.beamable/Editor/BeamCli/Commands" />
+
     <!-- Windows-Based -->
-    <Exec Condition="'$(IsWindows)'=='true' And Exists('$(OutputPath)net10.0\')" Command=".\$(OutputPath)net10.0\$(AssemblyName) generate-interface --engine unity --output=..\..\client\Packages\com.beamable\Editor\BeamCli\Commands" />
+    <Exec Condition="'$(IsWindows)'=='true'" Command=".\$(OutputPath)$(AssemblyName) generate-interface --engine unity --output=..\..\client\Packages\com.beamable\Editor\BeamCli\Commands" />
   </Target>
   
   <ItemGroup>

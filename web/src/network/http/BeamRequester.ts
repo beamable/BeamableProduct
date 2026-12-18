@@ -20,6 +20,8 @@ type BeamRequesterConfig = {
   tokenStorage: TokenStorage;
   useSignedRequest: boolean;
   pid: string;
+  /** The customer id. A zone-scoped requester (pid `ZONE_…`) refreshes its token in this scope. */
+  cid?: string;
 };
 
 /**
@@ -36,12 +38,15 @@ export class BeamRequester implements HttpRequester {
   private readonly tokenStorage?: TokenStorage;
   private readonly useSignedRequest?: boolean;
   private readonly pid: string;
+  private readonly cid?: string;
+  private refreshPromise?: Promise<void>;
 
   constructor(config: BeamRequesterConfig) {
     this.inner = config.inner;
     this.tokenStorage = config.tokenStorage;
     this.useSignedRequest = config.useSignedRequest;
     this.pid = config.pid;
+    this.cid = config.cid;
   }
 
   async request<TRes = any, TReq = any>(
@@ -57,11 +62,10 @@ export class BeamRequester implements HttpRequester {
       !(body instanceof FormData)
     ) {
       body = JSON.stringify(body, BeamJsonUtils.replacer);
-    }
-
-    // If body is already a JSON string, try to parse it (applying the custom reviver),
-    // then re‐stringify with the replacer, so pre‐stringify payloads still honor the custom rules.
-    if (typeof body === 'string') {
+    } else if (typeof body === 'string') {
+      // If body is already a JSON string, try to parse it (applying the custom reviver),
+      // then re‐stringify with the replacer, so pre‐stringify payloads still honor the custom rules.
+      // Not for a body stringified above: re-parsing would round a JSON.rawJSON integer past 2^53.
       try {
         const parsed = JSON.parse(body, BeamJsonUtils.reviver);
         body = JSON.stringify(parsed, BeamJsonUtils.replacer);
@@ -134,7 +138,7 @@ export class BeamRequester implements HttpRequester {
 
     if (typeof response.body === 'string') {
       try {
-        newBody = JSON.parse(response.body, BeamJsonUtils.reviver);
+        newBody = BeamJsonUtils.parse(response.body);
       } catch {
         // leave response body as-is if invalid JSON
       }
@@ -184,14 +188,38 @@ export class BeamRequester implements HttpRequester {
     }
   }
 
-  private async handleRefresh(): Promise<void> {
+  // Concurrent 401s share one refresh; with refresh-token rotation a second refresh would invalidate the first.
+  private handleRefresh(): Promise<void> {
+    this.refreshPromise ??= this.refreshAccessToken().finally(() => {
+      this.refreshPromise = undefined;
+    });
+    return this.refreshPromise;
+  }
+
+  /**
+   * The requester a refresh goes through. A refresh carries no valid access token, and the gateway
+   * refuses a zone-scoped request without a zone role, so a zone requester refreshes in its customer's
+   * scope; any other keeps its own scope.
+   */
+  private refreshRequester(): HttpRequester {
+    if (!this.cid || !this.pid.startsWith('ZONE_')) return this;
+    const cid = this.cid;
+    return {
+      request: (req) =>
+        this.request({ ...req, headers: { ...req.headers, [HEADERS.BEAM_SCOPE]: cid } }),
+      set baseUrl(_url: string) {},
+      set defaultHeaders(_headers: Record<string, string>) {},
+    };
+  }
+
+  private async refreshAccessToken(): Promise<void> {
     const tokenData = await this.tokenStorage?.getTokenData();
     const refreshToken = tokenData?.refreshToken ?? null;
     if (!refreshToken) {
       throw new NoRefreshTokenError();
     }
 
-    const response = await authPostTokenBasic(this, {
+    const response = await authPostTokenBasic(this.refreshRequester(), {
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });

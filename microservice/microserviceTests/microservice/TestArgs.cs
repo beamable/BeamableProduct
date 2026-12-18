@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using microserviceTests.microservice.Util;
 using Microsoft.Extensions.Logging;
+using ZLogger;
 
 namespace microserviceTests.microservice
 {
@@ -18,6 +19,7 @@ namespace microserviceTests.microservice
 	{
 		private readonly IConnectionProvider _provider;
 		public IBeamableService Service { get; set; }
+		internal LoggingUtil.TestLogs StartupLogs { get; } = new();
 		private IContentResolver _resolver;
 		private MicroserviceResult _instances;
 
@@ -28,10 +30,11 @@ namespace microserviceTests.microservice
 			_provider = provider;
 		}
 
-		public async Task Start<T>(TestArgs dudArgs=null, Action<IDependencyBuilder> configurator=null) where T : Microservice
+		public async Task Start<T>(TestArgs dudArgs = null, Action<IDependencyBuilder> configurator = null,
+			Func<IDependencyProviderScope, Task> perServiceInitializer = null) where T : Microservice
 		{
-			var args = new TestArgs();
-		
+			var args = dudArgs ?? new TestArgs();
+
 
 			var attr = typeof(T).GetCustomAttribute<MicroserviceAttribute>();
 			_instances = await new BeamServiceConfigBuilder(attr)
@@ -77,7 +80,14 @@ namespace microserviceTests.microservice
 				.OverrideConfig(c =>
 				{
 					c.Args = args;
-					c.LogFactory = () => LoggingUtil.testLogger;
+					if (perServiceInitializer != null) c.PerServiceInitializers.Add(perServiceInitializer);
+					c.AddLoggerProvider = (builder, _) =>
+					{
+						builder.ClearProviders();
+						builder.SetMinimumLevel(LogLevel.Trace);
+						builder.AddZLoggerLogProcessor(StartupLogs);
+						return null;
+					};
 					c.FirstConnectionHandler = (service) =>
 					{
 						Service = service;
@@ -87,9 +97,64 @@ namespace microserviceTests.microservice
 			
 		}
 
-		public async Task OnShutdown(object sender, EventArgs args)
+		/// <summary>
+		/// Janky groundwork: boots <typeparamref name="T"/> as a ZONE-scoped service. The API is still taking
+		/// shape — notably, zone traffic will eventually carry a <c>zid</c> instead of a <c>pid</c>. For now we
+		/// force zone scope by handing the bootstrapper a zone-scoped <see cref="DefaultMicroserviceAttributes"/>
+		/// and give the service args no pid (only a zid). Only scope-neutral services are overridden here; the
+		/// realm SDK is never registered for a zone service (and the ScopedDependencyBuilder would reject it).
+		/// </summary>
+		public async Task StartZone<T>(Action<IDependencyBuilder> configurator = null) where T : ZoneMicroservice
 		{
-			Service.OnShutdown(sender, args);
+			var attr = typeof(T).GetCustomAttribute<MicroserviceAttribute>();
+			var zoneAttributes = new DefaultMicroserviceAttributes
+			{
+				MicroserviceName = attr.MicroserviceName,
+				ServiceScope = "zone",
+				EnableEagerContentLoading = false,
+				DisableAllBeamableEvents = true,
+			};
+
+			// zone services have no realm; represent that with an empty pid + a zid.
+			var args = new TestArgs { ProjectName = "", Zid = "testzid" };
+
+			_instances = await new BeamServiceConfigBuilder(zoneAttributes)
+				.IncludeRoutes<T>(routePrefix: "")
+				.ConfigureServices(builder =>
+				{
+					builder.RemoveIfExists<IActivityProvider>();
+					builder.AddSingleton<IActivityProvider, NoopActivityProvider>();
+
+					builder.RemoveIfExists<ILoggerFactory>();
+					builder.AddSingleton<ILoggerFactory>(LoggingUtil.testFactory);
+
+					builder.RemoveIfExists<ILoggingContextService>();
+					builder.AddSingleton<ILoggingContextService>(_ => new MockLoggingContextService());
+
+					builder.RemoveIfExists<IConnectionProvider>();
+					builder.AddSingleton(_provider);
+
+					configurator?.Invoke(builder);
+				})
+				.OverrideConfig(c =>
+				{
+					c.Args = args;
+					c.AddLoggerProvider = (loggerBuilder, _) =>
+					{
+						loggerBuilder.ClearProviders();
+						var testLogs = new LoggingUtil.TestLogs();
+						loggerBuilder.SetMinimumLevel(LogLevel.Trace);
+						loggerBuilder.AddZLoggerLogProcessor(testLogs);
+						return null;
+					};
+					c.FirstConnectionHandler = (service) => { Service = service; };
+				})
+				.Run();
+		}
+
+		public Task OnShutdown(object sender, EventArgs args)
+		{
+			return Service.OnShutdown(sender, args);
 		}
 	}
 	
@@ -119,6 +184,8 @@ namespace microserviceTests.microservice
 	   
       public string CustomerID { get; set; } = "testcid";
       public string ProjectName { get; set; } = "testpid";
+      // groundwork: zone services are scoped by a zid instead of a pid. Not yet on IMicroserviceArgs.
+      public string Zid { get; set; } = "testzid";
       public IDependencyProviderScope ServiceScope { get; set; }
       public int HealthPort => 6565;
       public string Host { get; set; } = "testhost";
@@ -145,11 +212,19 @@ namespace microserviceTests.microservice
       public int RateLimitCPUOffset => 0;
       public int ReceiveChunkSize => 1024;
       public int SendChunkSize { get; set; } = 1024;
-      public int BeamInstanceCount => 1;
+      public int BeamInstanceCount { get; set; } = 1;
       public int RequestCancellationTimeoutSeconds => 10;
+      // Socket reliability settings. Tests default to the production defaults; tests of the
+      // reliability features opt into enforcement with short timeouts.
+      public int OutboundRequestTimeoutSeconds { get; set; } = 30;
+      public int SocketSendTimeoutSeconds { get; set; } = 30;
+      public int SocketStallTimeoutSeconds { get; set; } = 60;
+      public int WebSocketKeepAliveTimeoutSeconds { get; set; } = 0;
+      public bool EnforceSocketReliability { get; set; } = false;
       public LogOutputType LogOutputType => LogOutputType.DEFAULT;
       public string LogOutputPath { get; }
       public bool EnableDangerousDeflateOptions => false;
+      public bool DisableOutboundWsCompression => false;
       public string MetadataUrl { get; }
 	  public string RefreshToken { get; }
 	  public long AccountId => 0;
@@ -161,8 +236,10 @@ namespace microserviceTests.microservice
 	  public bool UseLocalOtel => false;
 	  public bool OtelExporterShouldRetry { get; }
 	  public bool OtelExporterStandardEnabled => false;
+	  public bool OtelExportAllSpans => false;
 	  public string OtelExporterRetryMaxSize { get; }
 	  public bool AllowStartupWithoutBeamableSettings => false;
+	  public int MaxUniqueEventBindingCount => 100;
 	  public bool SkipLocalEnv => true;
 	  public bool SkipAliasResolve => true;
 

@@ -9,4 +9,5 @@ export type MessageRequest = {
   pid?: string | null; 
   playerId?: string | null; 
   realmId?: string | null; 
+  singleDelivery?: boolean; 
 };

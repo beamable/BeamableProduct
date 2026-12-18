@@ -330,9 +330,14 @@ namespace Beamable.Microservice.Tests.Socket
 	        return req => req.Succeed(generator());
         }
 
-        public static TestSocketResponseGenerator AuthFailure()
+        public static TestSocketResponseGeneratorAsync AuthFailure(int delayMs=0)
         {
-            return req => req.AuthFailure();
+            return async req =>
+            {
+                if (delayMs > 0)
+                    await Task.Delay(delayMs);
+                return req.AuthFailure();
+            };
         }
         
         public static TestSocketResponseGenerator TimeoutFailure()
@@ -657,12 +662,23 @@ namespace Beamable.Microservice.Tests.Socket
 
     }
 
-    public class TestSocket : IConnection
+    /// <summary>
+    /// A connection for tests. It hands over the text of a message, as the connection of a running service does,
+    /// so the service reads a test's message the way it reads a real one.
+    /// </summary>
+    public class TestSocket : IRawMessageConnection
     {
 	    public const int DEFAULT_FIRST_BEAMABLE_REQUEST = -6;
 	    
         private event Action<TestSocket> _onConnectionCallbacks;
         private Action<IConnection, JsonDocument, long, Stopwatch> _onMessageCallbacks = (s, m, id, sw) => { };
+        private Func<ReadOnlyMemory<byte>, Action<IConnection, long, Stopwatch>> _readRawMessage;
+
+        /// <summary>
+        /// The exception from reading a message, which ended this connection, as it ends a real one. Null when
+        /// every message could be read.
+        /// </summary>
+        public Exception ReceiveFailure;
 
         public Action MockConnect;
         public Action<Action<TestSocket>> MockOnConnect;
@@ -682,7 +698,9 @@ namespace Beamable.Microservice.Tests.Socket
         private List<MockTestRequestHandler> _handlers = new List<MockTestRequestHandler>();
 
 
-        public WebSocketState State => WebSocketState.Open;
+        /// <summary>What <see cref="State"/> reports. Set it to stand in for a connection that closed without a callback.</summary>
+        public WebSocketState MockState = WebSocketState.Open;
+        public WebSocketState State => MockState;
         private bool _failOnException = true;
         private Exception _failureEx;
 
@@ -957,8 +975,38 @@ namespace Beamable.Microservice.Tests.Socket
         public void SendToClient(string msg)
         {
             var next = Interlocked.Increment(ref id);
+            var readRaw = _readRawMessage;
+            if (readRaw != null)
+            {
+                // as the real connection does: the message is read where it arrives, and one that cannot be
+                // read ends the connection.
+                Action<IConnection, long, Stopwatch> handle;
+                try
+                {
+                    handle = readRaw(System.Text.Encoding.UTF8.GetBytes(msg));
+                }
+                catch (Exception ex)
+                {
+                    ReceiveFailure = ex;
+                    Fault();
+                    return;
+                }
+
+                handle(this, next, null);
+                return;
+            }
+
             var doc = JsonDocument.Parse(msg);
             _onMessageCallbacks(this, doc, next, null);
+        }
+
+        /// <summary>
+        /// Hands a document to the handlers of documents, as a connection that parses its messages itself does.
+        /// </summary>
+        public void SendToClient(JsonDocument document)
+        {
+            var next = Interlocked.Increment(ref id);
+            _onMessageCallbacks(this, document, next, null);
         }
 
         public void SendToClient<T>(T obj)
@@ -989,6 +1037,15 @@ namespace Beamable.Microservice.Tests.Socket
             _onDisconnectionCallbacks?.Invoke(this, false);
         }
 
+        /// <summary>Why the service aborted this connection, or null if it didn't.</summary>
+        public string AbortReason;
+
+        public void Abort(string reason)
+        {
+	        AbortReason = reason;
+	        Fault();
+        }
+
         public bool MockIsConnectionOpen = true;
         public async Task SendMessage(string message, Stopwatch sw=null)
         {
@@ -997,6 +1054,16 @@ namespace Beamable.Microservice.Tests.Socket
                 throw new Exception("Connection is not open");
             }
             await HandleRequestWithResponders(message);
+        }
+
+        public async Task SendBinaryMessage(byte[] data, Stopwatch sw = null)
+        {
+            if (!MockIsConnectionOpen)
+            {
+                throw new Exception("Connection is not open");
+            }
+            var decompressed = SocketCompression.Decompress(data);
+            await HandleRequestWithResponders(decompressed);
         }
 
         public IConnection OnConnect(Action<IConnection> onConnect)
@@ -1019,6 +1086,20 @@ namespace Beamable.Microservice.Tests.Socket
 
         public IConnection OnMessage(Action<IConnection, JsonDocument, long> onMessage) =>
 	        OnMessage((c, msg, id, _) => onMessage(c, msg, id));
+
+        public IConnection OnRawMessage<TRead>(Func<ReadOnlyMemory<byte>, TRead> read, Action<IConnection, TRead, long, Stopwatch> handle)
+        {
+	        _readRawMessage = message =>
+	        {
+		        var result = read(message);
+		        return (connection, number, sw) => handle(connection, result, number, sw);
+	        };
+
+	        // MockOnMessage is how a test sees the service set its handler of messages, and holds it up there.
+	        // It still is: it gets a handler that does nothing, as the messages go to the one above.
+	        MockOnMessage?.Invoke((_, _, _, _) => { });
+	        return this;
+        }
 
 
         public bool AllMocksCalled()

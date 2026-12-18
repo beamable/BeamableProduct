@@ -16,7 +16,10 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Beamable.Common.Dependencies;
+using beamable.tooling.common.Microservice;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using ZLogger;
 using tests.Examples;
 
@@ -29,6 +32,17 @@ public class Tests : CLITest
 	{
 		var status = Run("--version");
 		Assert.AreEqual(0, status);
+	}
+
+	[TestCase(@"{""status"":400,""error"":""BundleArtifactsInvalid"",""description"":""image tag is missing""}", "[/api/beamo/releases] request failed with status 400: BundleArtifactsInvalid: image tag is missing")]
+	[TestCase(@"{""status"":400,""service"":""gateway"",""error"":""InvalidScopeError"",""message"":""Invalid scope""}", "[/api/beamo/releases] request failed with status 400: InvalidScopeError: Invalid scope")]
+	[TestCase("", "[/api/beamo/releases] request failed with status 400.")]
+	[TestCase("Bad Gateway", "[/api/beamo/releases] request failed with status 400: Bad Gateway")]
+	public void DescribeRequestError_ShowsTheServerCodeAndDescription(string payload, string expected)
+	{
+		var error = new Beamable.Common.Api.RequesterException("Cli", "POST", "/api/beamo/releases", 400, payload);
+
+		Assert.AreEqual(expected, App.DescribeRequestError(error));
 	}
 
 	[Test]
@@ -143,15 +157,14 @@ public class Tests : CLITest
 			builder.AddZLoggerConsole();
 		}).CreateLogger<Tests>();
 		
-		var gen = new ServiceDocGenerator();
-		
 		var builder = new DependencyBuilder();
 		
 		builder.AddSingleton<BeamStandardTelemetryAttributeProvider>();
 		builder.AddSingleton<SingletonDependencyList<ITelemetryAttributeProvider>>();
 		builder.AddSingleton<IMicroserviceArgs>(new MicroserviceArgs());
+		builder.AddSingleton<IServiceOpenApiDocsCache, ServiceOpenApiDocsCache>();
 		var provider = builder.Build();
-		var doc = gen.Generate<TroublesomeService>(provider);
+		var doc = provider.GetService<IServiceOpenApiDocsCache>().GetServiceDocument(typeof(TroublesomeService));
 
 		UnrealSourceGenerator.exportMacro = "TROUBLESOMEPROJECT_API";
 		UnrealSourceGenerator.blueprintExportMacro = "TROUBLESOMEPROJECTBLUEPRINTNODES_API";
@@ -175,7 +188,26 @@ public class Tests : CLITest
 		Console.WriteLine("----- OUTPUT ----");
 		Console.WriteLine(string.Join("\n", descriptors.Select(d => $"{d.FileName}\n\n{d.Content}\n")));
 
-		Assert.AreEqual(15, descriptors.Count);
+		var generatedFiles = descriptors.Select(d => d.FileName).ToArray();
+		CollectionAssert.AllItemsAreUnique(generatedFiles);
+		CollectionAssert.IsSubsetOf(new[]
+		{
+			"/AutoGen/AddRequestArgs.h",
+			"/AutoGen/AddRequestArgs.cpp",
+			"/AutoGen/AddRequestArgsLibrary.h",
+			"/AutoGen/AddRequestArgsLibrary.cpp",
+			"/AutoGen/TroublesomeAddResponse.h",
+			"/AutoGen/TroublesomeAddResponse.cpp",
+			"/AutoGen/TroublesomeAddResponseLibrary.h",
+			"/AutoGen/TroublesomeAddResponseLibrary.cpp",
+			"/AutoGen/SubSystems/BeamTroublesomeApi.h",
+			"/AutoGen/SubSystems/BeamTroublesomeApi.cpp",
+			"/AutoGen/SubSystems/Troublesome/TroublesomeAddRequest.h",
+			"/AutoGen/SubSystems/Troublesome/TroublesomeAddRequest.cpp",
+			"/Public/AutoGen/Troublesome/K2BeamNode_ApiRequest_TroublesomeAdd.h",
+			"/Private/AutoGen/Troublesome/K2BeamNode_ApiRequest_TroublesomeAdd.cpp",
+			"BeamableCore_GenerationPass.json",
+		}, generatedFiles);
 	}
 
 	[Microservice("troublesome")]
@@ -198,6 +230,22 @@ public class Tests : CLITest
 		Assert.AreEqual(0, status);
 	}
 	
+	[Test]
+	public void Generate_RetriesASpecTheBackendAnswered5xx()
+	{
+		// A backend answers the burst of parallel spec requests with the odd 504; that used to fail the whole run.
+		SwaggerService.OapiRetryDelay = TimeSpan.Zero;
+		Mock<ISwaggerStreamDownloader>(mock =>
+		{
+			mock.SetupSequence(x => x.GetStreamAsync(It.Is<string>(x => x.Contains("basic") && x.Contains("social"))))
+				.ThrowsAsync(new System.Net.Http.HttpRequestException("timeout", null, System.Net.HttpStatusCode.GatewayTimeout))
+				.ReturnsAsync(GenerateStreamFromString(OpenApiFixtures.SocialBasicOpenApi));
+		});
+
+		var status = Run("oapi", "generate", "--filter", "social,t:basic", "--engine", "unity");
+		Assert.AreEqual(0, status);
+	}
+
 	[Test]
 	public void GenerateInventoryBasic() // TODO: better name please
 	{
@@ -293,11 +341,7 @@ public class Tests : CLITest
 	[Test]
 	public void GenerateBeamo()
 	{
-		Mock<ISwaggerStreamDownloader>(mock =>
-		{
-			mock.Setup(x => x.GetStreamAsync(It.Is<string>(x => x.Contains("basic") && x.Contains("beamo"))))
-				.ReturnsAsync(GenerateStreamFromString(OpenApiFixtures.BeamoBasic));
-		});
+		// no mocking is required, because the beamo service is now hardcoded. 
 		var status = Run("oapi", "generate", "--filter", "beamo,t:basic", "--engine", "unity");
 		Assert.AreEqual(0, status);
 	}

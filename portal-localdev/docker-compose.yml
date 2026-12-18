@@ -1,0 +1,26 @@
+# Named like the local stack's other containers (beam_backend, beam_backend_scala), so Docker lists them together.
+name: beam_web
+
+services:
+  verdaccio:
+    image: verdaccio/verdaccio:6
+    ports:
+      - "4873:4873"
+    volumes:
+      - ./verdaccio/config.yml:/verdaccio/conf/config.yaml
+      - verdaccio-storage:/verdaccio/storage
+    environment:
+      - VERDACCIO_PUBLIC_URL=http://localhost:4873
+
+  local-unpkg:
+    build: ./local-unpkg
+    ports:
+      - "4874:4874"
+    environment:
+      - VERDACCIO_URL=http://verdaccio:4873
+      - PORT=4874
+    depends_on:
+      - verdaccio
+
+volumes:
+  verdaccio-storage:

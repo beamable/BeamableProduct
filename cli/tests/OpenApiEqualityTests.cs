@@ -1,4 +1,5 @@
 using cli;
+using Microsoft.OpenApi.Any;
 using Microsoft.OpenApi.Models;
 using NUnit.Framework;
 using System;
@@ -17,6 +18,26 @@ public class OpenApiEqualityTests
 		var schemaB = new OpenApiSchema { Required = new HashSet<string>(b) };
 
 		var isEqual = NamedOpenApiSchema.AreEqual(schemaA, schemaB, out var differences);
+		foreach (var diff in differences)
+		{
+			Console.WriteLine(diff);
+		}
+		Assert.AreEqual(expected, isEqual);
+	}
+
+	[TestCase(true, new[] { "public", "private" }, new[] { "public", "private" })]
+	[TestCase(false, new[] { "public", "private" }, new[] { "Public", "Private" })]
+	[TestCase(false, new[] { "public", "private" }, new[] { "private", "public" })]
+	[TestCase(false, new[] { "public" }, new[] { "public", "private" })]
+	public void Equality_Enum(bool expected, string[] a, string[] b)
+	{
+		OpenApiSchema Schema(string[] values) => new OpenApiSchema
+		{
+			Type = "string",
+			Enum = Array.ConvertAll(values, v => (IOpenApiAny)new OpenApiString(v))
+		};
+
+		var isEqual = NamedOpenApiSchema.AreEqual(Schema(a), Schema(b), out var differences);
 		foreach (var diff in differences)
 		{
 			Console.WriteLine(diff);

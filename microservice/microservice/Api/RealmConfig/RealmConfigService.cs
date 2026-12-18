@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Beamable.Common;
 using Beamable.Common.Api;
@@ -20,6 +21,7 @@ namespace Beamable.Server.Api.RealmConfig
       private readonly IMicroserviceArgs _args;
 
       private RealmConfig _config;
+      public event Action<RealmConfig> ConfigChanged;
 
 
       public RealmConfigService(IBeamableRequester requester, SocketRequesterContext ctx, MicroserviceAttribute serviceAttribute, IMicroserviceArgs args)
@@ -81,13 +83,6 @@ namespace Beamable.Server.Api.RealmConfig
          return realmData;
       }
 
-      [System.Serializable]
-      private class GetRealmConfigResponse
-      {
-	      // ReSharper disable once InconsistentNaming
-	      public Dictionary<string, string> config;
-      }
-
       private static bool TryExtract(KeyValuePair<string, string> kvp, out string nameSpace, out string setting, out string configValue)
       {
 	      nameSpace = null;
@@ -136,10 +131,14 @@ namespace Beamable.Server.Api.RealmConfig
 	      return RealmConfig.From(nameSpaceToSettings);
       }
       
-      public async Promise<RealmConfig> GetRealmConfigSettings()
+      public Promise<RealmConfig> GetRealmConfigSettings() => GetRealmConfigSettings(null);
+
+      internal async Promise<RealmConfig> GetRealmConfigSettings(PlatformReplyWait replies)
       {
-	      var latest = await GetRealmConfig();
+	      // ConfigChanged subscribers run after the platform has already answered.
+	      var latest = replies == null ? await GetRealmConfig() : await replies.Wait("realm config", GetRealmConfig);
 	      _config = Add(latest.config, null);
+	      ConfigChanged?.Invoke(_config);
 	      return _config;
       }
    }

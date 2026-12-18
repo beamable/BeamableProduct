@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Beamable.Common;
 using Beamable.Common.BeamCli.Contracts;
 using Beamable.Common.Content;
@@ -31,7 +31,12 @@ namespace Beamable.Editor.UI.ContentWindow
 		private ContentConfiguration _contentConfiguration;
 		private Vector2 _horizontalScrollPosition;
 		private int _lastManifestChangedCount;
+		private int _lastProgressUpdateVersion;
+		private int _lastContentHistoryVersion;
+		private int _lastContentMetadataVersion;
+		private ContentAutoSyncState _lastAutoSyncState;
 		private EditorGUISplitView _mainSplitter;
+		private bool _importingDefaultContent;
 
 		static ContentWindow()
 		{
@@ -62,11 +67,23 @@ namespace Beamable.Editor.UI.ContentWindow
 			{
 				ChangeWindowStatus(ContentWindowStatus.Building, false);
 				_contentService = Scope.GetService<CliContentService>();
-				_ = _contentService.Reload().Then(_ =>
+				_ = _contentService.Reload().Then(_ => FinishInitialBuild()).Error(error =>
 				{
-					ChangeWindowStatus(ContentWindowStatus.Normal, false);
-					Build();
+					Debug.LogException(error);
+					FinishInitialBuild();
 				});
+
+				// Build the header on failure too, so the developer can refresh content from this window.
+				void FinishInitialBuild()
+				{
+					if (this == null) return;
+					if (_windowStatus == ContentWindowStatus.Building)
+					{
+						ChangeWindowStatus(ContentWindowStatus.Normal, false);
+					}
+
+					Build();
+				}
 				return;
 			}
 			
@@ -88,16 +105,35 @@ namespace Beamable.Editor.UI.ContentWindow
 		public override void OnEnable()
 		{
 			base.OnEnable();
+			wantsMouseMove = true;
+			wantsMouseEnterLeaveWindow = true;
+			EnsureHistoryCopyManifestContent();
 			EditorApplication.update += OnEditorUpdate;
 		}
 
 		private void OnDisable()
 		{
+			_createdItemSelection = null;
+			ResetButtonTooltip();
 			EditorApplication.update -= OnEditorUpdate;
+			ResetHistorySelection();
+			_contentService?.StopContentHistory().Error(error => Debug.LogException(error));
 		}
 
 		private void OnEditorUpdate()
 		{
+			if (_contentService != null &&
+			    (_contentService.ContentMetadataVersion != _lastContentMetadataVersion || _contentService.AutoSyncState != _lastAutoSyncState))
+			{
+				_lastContentMetadataVersion = _contentService.ContentMetadataVersion;
+				_lastAutoSyncState = _contentService.AutoSyncState;
+				Repaint();
+			}
+			if (_buttonTooltipCandidate != null && _buttonTooltipText != null && !_buttonTooltipVisible &&
+			    EditorApplication.timeSinceStartup >= _buttonTooltipShowAt)
+			{
+				Repaint();
+			}
 			// We can use this to force Unity to repaint the window even if it isn't focused, making the Content Window more smoother when renaming and changing contents in the Inspector
 			if (_contentService != null && _contentService.ManifestChangedCount != _lastManifestChangedCount)
 			{
@@ -105,17 +141,32 @@ namespace Beamable.Editor.UI.ContentWindow
 				ReloadData();
 				Repaint(); 
 			}
+
+			if (_contentService != null && _contentService.ProgressUpdateVersion != _lastProgressUpdateVersion)
+			{
+				_lastProgressUpdateVersion = _contentService.ProgressUpdateVersion;
+				Repaint();
+			}
+
+			if (_contentService != null && _contentService.ContentHistoryVersion != _lastContentHistoryVersion)
+			{
+				_lastContentHistoryVersion = _contentService.ContentHistoryVersion;
+				Repaint();
+			}
 		}
 
 		private void ReloadData()
 		{
+			// Publications can introduce types that have no class in this Unity project.
+			if (_contentTypeReflectionCache != null) BuildContentTypeHierarchy();
 			ClearCaches();
 			_allTags = _contentService.TagsCache;
 			SetEditorSelection();
 			
-			if(!_contentService.HasChangedContents)
+			// The publish panel explains why it is closing, including when only incoming items remain.
+			if(!_contentService.HasChangedContents && _windowStatus != ContentWindowStatus.Publish && _windowStatus != ContentWindowStatus.SnapshotManager && _windowStatus != ContentWindowStatus.History)
 			{
-				ChangeWindowStatus(ContentWindowStatus.Normal);
+				ChangeWindowStatusDelayed(ContentWindowStatus.Normal);
 			}
 		}
 
@@ -139,6 +190,7 @@ namespace Beamable.Editor.UI.ContentWindow
 		
 		protected override void DrawGUI()
 		{
+			BeginButtonTooltipFrame();
 			BuildHeaderStyles();
 			
 			BuildMigrationStyles();
@@ -172,8 +224,13 @@ namespace Beamable.Editor.UI.ContentWindow
 				ReloadData();
 			}
 			
+			HandleContentSearchInput();
+			using (new EditorGUI.DisabledScope(_contentService.CurrentProgress.IsActive))
+			{
 			DrawHeader();
 			GUILayout.Space(1);
+			if (_windowStatus != ContentWindowStatus.Publish && _windowStatus != ContentWindowStatus.Revert)
+				DrawContentOperationProgress();
 			switch (_windowStatus)
 			{
 				case ContentWindowStatus.Normal:
@@ -191,21 +248,44 @@ namespace Beamable.Editor.UI.ContentWindow
 				case ContentWindowStatus.SnapshotManager:
 					DrawSnapshotManager();
 					break;
+				case ContentWindowStatus.History:
+					DrawContentHistory();
+					break;
+			}
 			}
 			
+			DrawButtonTooltip();
 			RunDelayedActions();
 		}
 
 		private void DrawContentData()
 		{
+			if (_contentService.ContentWatcherError != null)
+			{
+				EditorGUILayout.HelpBox(_contentService.ContentWatcherError, MessageType.Error);
+				return;
+			}
+
 			if (NeedsMigration)
 			{
 				DrawNestedContent(DrawMigration);
 				return;
 			}
 
-			
-			
+			if (_importingDefaultContent)
+			{
+				DrawBlockLoading("Importing default content...");
+				return;
+			}
+
+			if (ShouldShowDefaultContentPrompt())
+			{
+				DrawDefaultContentPrompt();
+				return;
+			}
+
+
+
 			EditorGUILayout.BeginVertical();
 			_horizontalScrollPosition = EditorGUILayout.BeginScrollView(_horizontalScrollPosition);
 			
@@ -243,52 +323,97 @@ namespace Beamable.Editor.UI.ContentWindow
 			var bottomRect = EditorGUILayout.GetControlRect( GUILayout.Height(30f));
 			
 			var bottomRectController = new EditorGUIRectController(bottomRect);
-
-			var createdContents = _contentService.GetAllContentFromStatus(ContentStatus.Created);
-			if (createdContents.Count > 0)
+			int createdCount = 0, modifiedCount = 0, deletedCount = 0, issueCount = 0;
+			foreach (var entry in _contentService.EntriesCache.Values)
 			{
-				DrawFooterButton($"{createdContents.Count}  created", BeamGUI.iconStatusAdded, ContentFilterStatus.Created);
+				switch (GetLocalFilterStatus(entry))
+				{
+					case ContentStatus.Created: createdCount++; break;
+					case ContentStatus.Modified: modifiedCount++; break;
+					case ContentStatus.Deleted: deletedCount++; break;
+				}
+				if (HasContentIssue(entry)) issueCount++;
+			}
+			int footerCount = (createdCount > 0 ? 1 : 0) + (modifiedCount > 0 ? 1 : 0) +
+				(deletedCount > 0 ? 1 : 0) + (issueCount > 0 ? 1 : 0);
+			if (createdCount > 0)
+			{
+				DrawFooterButton($"{createdCount}  created", BeamGUI.iconStatusAdded, ContentFilterStatus.Created);
 				bottomRectController.ReserveWidth(BASE_PADDING);
 			}
-			
-			var modifiedContents = _contentService.GetAllContentFromStatus(ContentStatus.Modified);
-			if (modifiedContents.Count > 0)
+
+			if (modifiedCount > 0)
 			{
-				DrawFooterButton($"{modifiedContents.Count}  modified", BeamGUI.iconStatusModified, ContentFilterStatus.Modified);
+				DrawFooterButton($"{modifiedCount}  modified", BeamGUI.iconStatusModified, ContentFilterStatus.Modified);
 				bottomRectController.ReserveWidth(BASE_PADDING);
 			}
-			
-			var deletedContents = _contentService.GetAllContentFromStatus(ContentStatus.Deleted);
-			if (deletedContents.Count > 0)
-			{
-				DrawFooterButton($"{deletedContents.Count}  deleted", BeamGUI.iconStatusDeleted, ContentFilterStatus.Deleted);
-			}
-			
 
-			void DrawFooterButton(string buttonText, Texture buttonIcon, ContentFilterStatus statusEnum)
+			if (deletedCount > 0)
+			{
+				DrawFooterButton($"{deletedCount}  deleted", BeamGUI.iconStatusDeleted, ContentFilterStatus.Deleted);
+				bottomRectController.ReserveWidth(BASE_PADDING);
+			}
+
+			if (issueCount > 0)
+			{
+				DrawFooterButton(issueCount == 1 ? "1 issue" : $"{issueCount} issues",
+					BeamGUI.iconStatusInvalid, ContentFilterStatus.Issues,
+					"Validation errors, conflicts, incoming changes, and unverified content. Clear all issues before publishing.");
+			}
+
+			void DrawFooterButton(string buttonText, Texture buttonIcon, ContentFilterStatus statusEnum, string tooltip = null)
 			{
 				float lineSize = EditorGUIUtility.singleLineHeight;
-				GUIStyle buttonStyle = new GUIStyle(EditorStyles.label)
+				_footerButtonStyle ??= new GUIStyle(EditorStyles.label)
 				{
 					fixedHeight = lineSize,
 					alignment = TextAnchor.MiddleRight,
 					padding = new RectOffset(BASE_PADDING, BASE_PADDING, 0,0)
 				};
 				
+				var buttonStyle = _footerButtonStyle;
 				var btnContent = new GUIContent(buttonText);
 				var btnSize = buttonStyle.CalcSize(btnContent);
-				Rect footerAreaRect = bottomRectController.ReserveWidth(btnSize.x + lineSize + BASE_PADDING * 3);
+				float desiredWidth = btnSize.x + lineSize + BASE_PADDING * 3;
+				float width = CalculateFooterButtonWidth(bottomRect.width, footerCount, desiredWidth);
+				if (width < desiredWidth) btnContent.text = buttonText.Substring(0, buttonText.IndexOf(' '));
+				Rect footerAreaRect = bottomRectController.ReserveWidth(width);
 				var buttonRect = new Rect(footerAreaRect.x,  footerAreaRect.center.y - lineSize/2f, footerAreaRect.width, btnSize.y);
+				bool isSelected = _activeFilters.TryGetValue(ContentSearchFilterType.Status, out var activeStatuses) &&
+				                  activeStatuses.Contains(StatusMapToString[statusEnum]);
+				if (isSelected && Event.current.type == EventType.Repaint)
+				{
+					var highlightRect = new Rect(buttonRect.x, buttonRect.y - 3f, buttonRect.width, buttonRect.height + 6f);
+					GUI.DrawTexture(highlightRect, _rowSelectedItemStyle.normal.background);
+				}
 				
-				var iconRect = new Rect(buttonRect.xMin + BASE_PADDING + lineSize/2f, buttonRect.center.y - lineSize/2f, lineSize, lineSize);
+				var iconRect = new Rect(buttonRect.xMin + BASE_PADDING, buttonRect.center.y - lineSize/2f, lineSize, lineSize);
 				GUI.DrawTexture(iconRect, buttonIcon, ScaleMode.ScaleToFit, true);
 				EditorGUIUtility.AddCursorRect(buttonRect, MouseCursor.Link);
-				if (GUI.Button(buttonRect, btnContent, buttonStyle))
+				RegisterButtonTooltip(buttonRect, string.IsNullOrEmpty(tooltip) ? buttonText : buttonText + ". " + tooltip, above: true);
+
+				var textRect = buttonRect;
+				textRect.xMin = Mathf.Min(buttonRect.xMax, iconRect.xMax + BASE_PADDING);
+				GUI.Label(textRect, btnContent, buttonStyle);
+				if (!GUI.Button(buttonRect, GUIContent.none, buttonStyle))
+				{
+					return;
+				}
+
+				// Review shortcuts clear previous filters and search so no pending items stay hidden.
+				// Other statuses replace the active filters while preserving the name search.
+				if (statusEnum == ContentFilterStatus.Issues)
+				{
+					ShowContentIssues();
+				}
+				else
 				{
 					_activeFilters.Clear();
-					HashSet<string> statusFilter = GetFilterTypeActiveItems(ContentSearchFilterType.Status);
-					string item = StatusMapToString[statusEnum];
-					statusFilter.Add(item);
+
+					GetFilterTypeActiveItems(ContentSearchFilterType.Status)
+						.Add(StatusMapToString[statusEnum]);
+
+					ClearCaches();
 					UpdateActiveFilterSearchText();
 				}
 			}
@@ -338,6 +463,91 @@ namespace Beamable.Editor.UI.ContentWindow
 			}
 		}
 		
+		/// <summary>
+		/// Whether to offer the opt-in default-content import. Only shown when the realm's remote
+		/// manifest is confirmed empty (not merely still loading or errored), there is no content
+		/// at all yet, and the user hasn't dismissed the prompt for this realm.
+		/// </summary>
+		private bool ShouldShowDefaultContentPrompt()
+		{
+			if (_contentService == null)
+				return false;
+			if (!_contentService.RemoteManifestsLoaded || _contentService.RemoteManifestsErrored)
+				return false;
+			if (_contentService.RemoteManifestCount > 0)
+				return false;
+			if (_contentService.EntriesCache.Count > 0)
+				return false;
+
+			var cid = _cli?.CurrentRealm?.Cid;
+			var pid = _cli?.CurrentRealm?.Pid;
+			if (string.IsNullOrEmpty(cid) || string.IsNullOrEmpty(pid))
+				return false;
+
+			return !DefaultContentImporter.IsDismissed(cid, pid);
+		}
+
+		private void DrawDefaultContentPrompt()
+		{
+			EditorGUILayout.BeginVertical(new GUIStyle(EditorStyles.helpBox)
+			{
+				padding = new RectOffset(12, 12, 12, 12),
+				margin = new RectOffset(10, 10, 10, 10)
+			});
+
+			EditorGUILayout.TextArea(
+				"This realm doesn't have any content yet. " +
+				"\n\n" +
+				"Would you like to import Beamable's default content? This creates the gems and coins " +
+				"currencies and copies their icon sprites into Assets/Beamable/DefaultAssets, " +
+				"registering them as Addressables. The content is added locally so you can review and " +
+				"publish it yourself.",
+				new GUIStyle(EditorStyles.label) { wordWrap = true });
+
+			EditorGUILayout.BeginHorizontal(new GUIStyle
+			{
+				margin = new RectOffset(0, 0, 12, 12)
+			});
+
+			EditorGUILayout.Space(5, true);
+			EditorGUILayout.Space(5, true);
+
+			var clickedNotNow = BeamGUI.CancelButton("Not now");
+			var clickedImport = BeamGUI.PrimaryButton(new GUIContent("Import"));
+
+			EditorGUILayout.EndHorizontal();
+			EditorGUILayout.EndVertical();
+
+			if (clickedNotNow)
+			{
+				DefaultContentImporter.SetDismissed(_cli?.CurrentRealm?.Cid, _cli?.CurrentRealm?.Pid);
+				Repaint();
+			}
+			else if (clickedImport)
+			{
+				StartDefaultContentImport();
+			}
+		}
+
+		private async void StartDefaultContentImport()
+		{
+			if (_importingDefaultContent)
+				return;
+
+			_importingDefaultContent = true;
+			Repaint();
+			try
+			{
+				// Awaited continuations resume on Unity's main-thread synchronization context.
+				await DefaultContentImporter.ImportDefaultContent();
+			}
+			finally
+			{
+				_importingDefaultContent = false;
+				Repaint();
+			}
+		}
+
 		private List<LocalContentManifestEntry> GetCachedManifestEntries()
 		{
 			var localContentManifestEntries = new List<LocalContentManifestEntry>();
@@ -347,6 +557,10 @@ namespace Beamable.Editor.UI.ContentWindow
 			}
 			return localContentManifestEntries;
 		}
+
+		private GUIStyle _footerButtonStyle;
+		private static float CalculateFooterButtonWidth(float available, int count, float desired) =>
+			Mathf.Max(0, Mathf.Min(desired, (available - BASE_PADDING * (count - 1)) / Mathf.Max(1, count)));
 
 		public void DrawNestedContent(Action drawContent)
 		{
@@ -366,8 +580,9 @@ namespace Beamable.Editor.UI.ContentWindow
 		Publish,
 		Building,
 		Revert,
-		Validate,
-		SnapshotManager,
-	}
+			Validate,
+			SnapshotManager,
+			History,
+		}
 	
 }

@@ -58,16 +58,16 @@ public partial class BeamableSourceGeneratorTests : IDisposable
 	}
 
 	private static void PrepareForRun<T>(CSharpAnalyzerTest<T, DefaultVerifier> ctx,
-		string userCode, string[]? extraGlobalConfigs = null) where T : DiagnosticAnalyzer, new()
+		string userCode, string[]? extraGlobalConfigs = null, bool enableUnrealBlueprintCompatibility = true) where T : DiagnosticAnalyzer, new()
 	{
 		ctx.DisabledDiagnostics.Add("BEAM_DBG_0001");
 		AddAssemblyReferences(ctx.TestState);
 
 		ctx.TestCode = userCode;
 
-		string globalConfig = @"
+		string globalConfig = $@"
 is_global = true 
-build_property.EnableUnrealBlueprintCompatibility = true";
+build_property.EnableUnrealBlueprintCompatibility = {(enableUnrealBlueprintCompatibility ? "true" : "false")}";
 		if (extraGlobalConfigs != null)
 		{
 			foreach (string extraGlobalConfig in extraGlobalConfigs)
@@ -142,6 +142,11 @@ build_property.EnableUnrealBlueprintCompatibility = true";
 		state.AdditionalReferences.Add(serverAssembly!);
 		state.AdditionalReferences.Add(runtimeAssembly!);
 		state.AdditionalReferences.Add(unityAssembly!);
+		// SmallerJSON is its own assembly (Beamable.SmallerJSON); Beamable.Common only forwards its types.
+		// Code that touches one of them, such as a requester method with an IRawJsonProvider overload,
+		// does not compile without it.
+		var smallerJsonAssembly = Assembly.GetAssembly(typeof(Beamable.Serialization.SmallerJSON.IRawJsonProvider));
+		state.AdditionalReferences.Add(smallerJsonAssembly!);
 	}
 
 	public void Dispose()

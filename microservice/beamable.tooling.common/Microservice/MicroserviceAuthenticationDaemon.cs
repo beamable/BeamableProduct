@@ -98,6 +98,11 @@ public class MicroserviceAuthenticationDaemon
 	private readonly MicroserviceRequester _requester;
 
 	/// <summary>
+	/// The preferred codec negotiated with the server during authentication, or null if none.
+	/// </summary>
+	public string NegotiatedCodec { get; private set; }
+
+	/// <summary>
 	/// Tracks the number of requests that failed due to <see cref="UnauthenticatedException"/>.
 	/// </summary>
 	public int AuthorizationCounter = 0; // https://stackoverflow.com/questions/29411961/c-sharp-and-thread-safety-of-a-bool
@@ -137,10 +142,24 @@ public class MicroserviceAuthenticationDaemon
 			
 			// Declare a variable we'll use to track if the auth actually completed.
 			var authHappened = false;
+			var failedAttempts = 0;
 			try
 			{
 				while (!authHappened)
 				{
+					if (failedAttempts > 0)
+					{
+						// back off between failed attempts, instead of hammering the gateway.
+						var backoff = TimeSpan.FromMilliseconds(Math.Min(250 * (1 << Math.Min(failedAttempts - 1, 5)), 5000));
+						try
+						{
+							await Task.Delay(backoff, cancellationTokenSource.Token);
+						}
+						catch (OperationCanceledException)
+						{
+							return;
+						}
+					}
 					try
 					{
 						// If we need to run authenticate --- let's do that and reset the counter so that all request tasks waiting for auth get released.
@@ -169,6 +188,7 @@ public class MicroserviceAuthenticationDaemon
 
 					if (!authHappened)
 					{
+						failedAttempts++;
 						BeamableZLoggerProvider.LogContext.Value.LogTrace("Authorization Daemon failed to authenticate. Trying again...");
 					}
 				}
@@ -181,17 +201,24 @@ public class MicroserviceAuthenticationDaemon
 
 			// Wait until all requests that can fail, have actually failed or succeeded by waiting until the number of requests we've attempted since we started the auth process
 			// is the same or above the number of made requests that have been processed.
-			bool stillProcessingPotentiallyFailedReqs;
-			do
+			// Every request ends by its deadline, so this wait is bounded; the limit only guards against requests without
+			// a deadline. Reset before each check, so the wait sleeps until the next request finishes instead of spinning
+			// on a handle that a finished request left set.
+			var expectedReqsProcessed = outgoingReqsProcessedAtStart + (outgoingReqsCountAtEnd - outgoingReqsCountAtStart);
+			var drainLimit = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Max(_env.OutboundRequestTimeoutSeconds, 15) + 5);
+			while (true)
 			{
-				var expectedReqsProcessed = outgoingReqsProcessedAtStart + (outgoingReqsCountAtEnd - outgoingReqsCountAtStart);
-				stillProcessingPotentiallyFailedReqs = expectedReqsProcessed > Interlocked.Read(ref _OutgoingRequestProcessedCounter);
-				
-				//
-				AUTH_THREAD_WAIT_FOR_REQUESTS_TO_FINISH_HANDLE.WaitOne();
-			} while (stillProcessingPotentiallyFailedReqs);
+				AUTH_THREAD_WAIT_FOR_REQUESTS_TO_FINISH_HANDLE.Reset();
+				var unfinished = expectedReqsProcessed - Interlocked.Read(ref _OutgoingRequestProcessedCounter);
+				if (unfinished <= 0) break;
+				if (DateTime.UtcNow > drainLimit)
+				{
+					BeamableZLoggerProvider.LogContext.Value.ZLogWarning($"Authorization Daemon stopped waiting for {unfinished} request(s) sent during authentication to finish.");
+					break;
+				}
 
-			AUTH_THREAD_WAIT_FOR_REQUESTS_TO_FINISH_HANDLE.Reset();
+				AUTH_THREAD_WAIT_FOR_REQUESTS_TO_FINISH_HANDLE.WaitOne(TimeSpan.FromMilliseconds(500));
+			}
 
 			{
 				// This solves an extremely unlikely race condition
@@ -206,6 +233,9 @@ public class MicroserviceAuthenticationDaemon
 	
 	async Task<MicroserviceAuthResponse> AuthWithRefreshToken()
 	{
+		// TODO(zones): a zone-scoped service is scoped by cid.zid, not cid.pid. When the service is
+		// BeamServiceScope.Zone, this should be `_env.CustomerID + "." + _env.Zid`. Left as cid.pid for now;
+		// requires the backend to accept a zone:cid authenticated session first.
 		var tempRequester = new MicroserviceHttpRequester(_env, new HttpClient())
 		{
 			ScopeHeader = _env.CustomerID + "." + _env.ProjectName
@@ -213,12 +243,20 @@ public class MicroserviceAuthenticationDaemon
 		var authApi = new AuthApi(tempRequester);
 		var  res = await authApi.PostToken(new TokenRequestWrapper
 		{
-			grant_type = "refresh_token", 
+			grant_type = "refresh_token",
 			refresh_token = _env.RefreshToken
 		});
 		var accessToken = res.access_token.GetOrThrow();
-		
-		var req = new MicroserviceAuthRequestWithToken { cid = _env.CustomerID, pid = _env.ProjectName, token = accessToken };
+
+		var req = new MicroserviceAuthRequestWithToken
+		{
+			cid = _env.CustomerID,
+			// TODO(zones): for a zone service, send `zid = _env.Zid` (and omit pid) so the platform
+			// authenticates a zone:cid session. Kept as pid for now (backend zone auth not yet available).
+			pid = _env.ProjectName,
+			token = accessToken,
+			codecs = SocketCompression.SupportedCodecs
+		};
 		return await _requester.Request<MicroserviceAuthResponse>(Method.POST, "gateway/auth", req);
 	}
 
@@ -235,7 +273,15 @@ public class MicroserviceAuthenticationDaemon
 		var res = await _requester.Request<MicroserviceNonceResponse>(Method.GET, "gateway/nonce");
 		BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Got nonce ThreadID at = {Thread.CurrentThread.ManagedThreadId}");
 		var sig = CalculateSignature(_env.Secret + res.nonce);
-		var req = new MicroserviceAuthRequest { cid = _env.CustomerID, pid = _env.ProjectName, signature = sig };
+		var req = new MicroserviceAuthRequest
+		{
+			cid = _env.CustomerID,
+			// TODO(zones): for a zone service, send `zid = _env.Zid` (and omit pid) to authenticate a
+			// zone:cid session. Kept as pid for now (backend zone auth not yet available).
+			pid = _env.ProjectName,
+			signature = sig,
+			codecs = SocketCompression.SupportedCodecs
+		};
 		return await _requester.Request<MicroserviceAuthResponse>(Method.POST, "gateway/auth", req);
 	}
 	
@@ -257,6 +303,12 @@ public class MicroserviceAuthenticationDaemon
 		{
 			BeamableZLoggerProvider.LogContext.Value.ZLogError($"Authorization failed. result=[{authRes.result}]");
 			throw new BeamableWebsocketAuthException(authRes.result);
+		}
+
+		if (authRes.codecs?.Length > 0)
+		{
+			NegotiatedCodec = SocketCompression.GetPreferredCodec(authRes.codecs);
+			BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Using websocket codec {NegotiatedCodec}");
 		}
 
 		BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Authorization complete at ThreadID = {Thread.CurrentThread.ManagedThreadId}");

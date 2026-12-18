@@ -70,6 +70,30 @@ describe('BeamRequester', () => {
     );
   });
 
+  it('keeps a JSON.rawJSON integer past 2^53 exact in an object body', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValue({ status: 200, headers: {}, body: '' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+
+    const id = (JSON as any).rawJSON('1234567890123456789');
+    await requester.request({ url: '/test', body: { id } });
+
+    expect((inner.request as any).mock.calls[0][0].body).toBe(
+      '{"id":1234567890123456789}',
+    );
+  });
+
   it('parses and re-serializes JSON string body', async () => {
     const inner = {
       request: vi
@@ -213,6 +237,77 @@ describe('BeamRequester', () => {
       expect.objectContaining({ accessToken: 'at', refreshToken: 'nrt' }),
     );
     expect(res.body).toBe('ok');
+  });
+
+  it('refreshes a zone-scoped requester in its customer scope', async () => {
+    // The real refresh call, not an earlier test's spy on it.
+    vi.restoreAllMocks();
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: {},
+          body: '{"access_token":"at","refresh_token":"nrt"}',
+        })
+        .mockResolvedValueOnce({ status: 200, headers: {}, body: '"ok"' }),
+    } as unknown as HttpRequester;
+    (tokenStorage.getTokenData as any).mockResolvedValue({
+      accessToken: 'test_token',
+      refreshToken: 'rt',
+      expiresIn: null,
+    });
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid: 'ZONE_9',
+      cid: '123',
+      useSignedRequest: false,
+    });
+    const res = await requester.request<unknown, unknown>({ url: '/test' });
+    const refresh = (inner.request as any).mock.calls[1][0];
+    expect(refresh.url).toContain('/basic/auth/token');
+    // The gateway refuses a zone-scoped refresh: it goes out in the customer's scope.
+    expect(refresh.headers['X-BEAM-SCOPE']).toBe('123');
+    expect((inner.request as any).mock.calls[2][0].headers?.['X-BEAM-SCOPE']).toBeUndefined();
+    expect(res.body).toBe('ok');
+  });
+
+  it('shares one token refresh between concurrent 401s', async () => {
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValue({ status: 200, headers: {}, body: '"ok"' }),
+      setBaseUrl: vi.fn(),
+      setDefaultHeader: vi.fn(),
+      setTokenProvider: vi.fn(),
+    } as unknown as HttpRequester;
+    (tokenStorage.getTokenData as any).mockResolvedValue({
+      accessToken: 'test_token',
+      refreshToken: 'rt',
+      expiresIn: null,
+    });
+    vi.spyOn(apis, 'authPostTokenBasic').mockResolvedValue({
+      status: 200,
+      headers: {},
+      body: { access_token: 'at', refresh_token: 'nrt' },
+    } as any);
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid,
+      useSignedRequest: false,
+    });
+    const [a, b] = await Promise.all([
+      requester.request<unknown, unknown>({ url: '/a' }),
+      requester.request<unknown, unknown>({ url: '/b' }),
+    ]);
+    expect(apis.authPostTokenBasic).toHaveBeenCalledTimes(1);
+    expect(inner.request).toHaveBeenCalledTimes(4);
+    expect([a.body, b.body]).toEqual(['ok', 'ok']);
   });
 
   it('throws NoRefreshTokenError if no refresh token is available', async () => {

@@ -27,16 +27,16 @@ jobs:
           echo dryRun=${{ inputs.dryRun }}
           echo commit=${{ inputs.commit }}
          
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: 
           ref: ${{ github.event.inputs.commit }}
 
       - name: Setup .NET Core SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20.x'
           registry-url: https://nexus.beamable.com/nexus/content/repositories/unity-dev
@@ -47,9 +47,33 @@ jobs:
           sudo apt-get install jq
           jq --version
 
+      # Beamable.SmallerJSON is released with the other packages. Its package holds two builds of
+      # the library, and both are tested before anything is uploaded.
+      - name: Test SmallerJSON (net8.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests
+
+      - name: Test SmallerJSON (netstandard2.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+
+      # In Unity the files under Streams are compiled into the Common assembly. This fails when
+      # they use something that is not public in the rest of the library.
+      - name: Check the SmallerJSON Unity layout
+        run: dotnet build --configuration Release ./smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+
       - name: Add collector version
         run: |
             sh ./build/bin/set-collector-version-property.sh
+
+      # The CLI embeds its local web app (cli/local-web). Built here so a release without it fails instead of
+      # shipping a page that says it wasn't built.
+      - name: Build the CLI's local web app
+        working-directory: cli/local-web
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+        run: |
+          npm install -g pnpm@10.8.0
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Install CLI
         working-directory: ./
@@ -103,7 +127,7 @@ jobs:
           cat ./client/Packages/com.beamable/Runtime/Environment/Resources/versions-default.json
 
       - name: Copy Nuget Code Over
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@v4
         with:
           timeout_minutes: 15
           max_attempts: 10

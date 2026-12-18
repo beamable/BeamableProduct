@@ -6,7 +6,9 @@
 export enum FederationType {
   IFederatedPlayerInit = "IFederatedPlayerInit",
   IFederatedInventory = "IFederatedInventory",
+  IFederatedVirtualOffer = "IFederatedVirtualOffer",
   IFederatedLogin = "IFederatedLogin",
   IFederatedGameServer = "IFederatedGameServer",
-  IFederatedCommerce = "IFederatedCommerce"
+  IFederatedCommerce = "IFederatedCommerce",
+  IFederatedMessageRail = "IFederatedMessageRail"
 }

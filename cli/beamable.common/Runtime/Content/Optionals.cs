@@ -371,6 +371,22 @@ namespace Beamable.Common.Content
 
 	[System.Serializable]
 	[Agnostic]
+	public class OptionalArrayOfArrayOfString : OptionalArray<string[]>
+	{
+		public OptionalArrayOfArrayOfString()
+		{
+
+		}
+
+		public OptionalArrayOfArrayOfString(IEnumerable<string[]> data)
+		{
+			Value = data.ToArray();
+			HasValue = true;
+		}
+	}
+
+	[System.Serializable]
+	[Agnostic]
 	public class OptionalArrayOfFloat : OptionalArray<float> { }
 
 	[System.Serializable]
@@ -391,6 +407,23 @@ namespace Beamable.Common.Content
 		}
 
 		public OptionalArrayOfLong(IEnumerable<long> data)
+		{
+			Value = data.ToArray();
+			HasValue = true;
+		}
+
+	}
+
+	[System.Serializable]
+	[Agnostic]
+	public class OptionalArrayOfGuid : OptionalArray<Guid>
+	{
+		public OptionalArrayOfGuid()
+		{
+
+		}
+
+		public OptionalArrayOfGuid(IEnumerable<Guid> data)
 		{
 			Value = data.ToArray();
 			HasValue = true;

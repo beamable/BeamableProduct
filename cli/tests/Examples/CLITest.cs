@@ -1,4 +1,5 @@
 using Beamable.Common.Api;
+using Beamable.Common.Api.Auth;
 using Beamable.Common.Dependencies;
 using cli;
 using cli.Services;
@@ -11,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Extensions.Logging;
+using tests.MoqExtensions;
 using ZLogger;
 
 #pragma warning disable CS8618
@@ -31,6 +33,7 @@ public class CLITest
 	protected string TestId { get; private set; }
 
 	protected Mock<IRequester> _mockRequester;
+	protected Mock<IAuthApi> _mockAuth;
 	protected BeamLogSwitch _logSwitch;
 	private Action<IDependencyBuilder> _configurator;
 
@@ -64,6 +67,17 @@ public class CLITest
 
 		_logSwitch = new BeamLogSwitch() { Level = LogLevel.Trace };
 		_mockRequester = new Mock<IRequester>();
+		_mockAuth = new Mock<IAuthApi>();
+		
+		_mockAuth.Setup(x => x.LoginRefreshToken(It.IsAny<string>()))
+				.ReturnsPromise(new TokenResponse
+				{
+					refresh_token = "refresh",
+					access_token = "access",
+					token_type = "token",
+					expires_in = (long)TimeSpan.FromMinutes(30).TotalMilliseconds
+				});
+
 	}
 
 
@@ -79,12 +93,79 @@ public class CLITest
 		DisposeDockerClient();
 		ResetConfigurator();
 		Directory.SetCurrentDirectory(OriginalWorkingDir);
-		Directory.Delete(WorkingDir, true);
+		DeleteDirectoryRobust(WorkingDir);
 
 		foreach (var mock in _mockObjects)
 		{
 			mock.VerifyAll();
 		}
+	}
+
+
+	/// <summary>
+	/// Recursively deletes a test's working directory, tolerating the two things a real `npm install` leaves
+	/// behind that plain <see cref="Directory.Delete(string, bool)"/> cannot handle on Windows.
+	///
+	/// A `file:` dependency is materialised as a JUNCTION under `node_modules` (see
+	/// PortalExtensionAddLibraryCommand), and a recursive delete that walks into a reparse point instead of
+	/// unlinking it fails with "The parameter is incorrect" — an IOException raised in TearDown, which NUnit
+	/// reports as a failure even though the test itself passed. Read-only files (npm and git both write some)
+	/// are the other reliable way to break the built-in delete.
+	///
+	/// A short retry covers the transient Windows case where a just-exited child process or a virus scanner
+	/// still holds a handle.
+	/// </summary>
+	private static void DeleteDirectoryRobust(string path)
+	{
+		for (var attempt = 0; ; attempt++)
+		{
+			try
+			{
+				DeleteDirectoryCore(path);
+				return;
+			}
+			catch (Exception) when (attempt < 4)
+			{
+				// Give whoever still holds a handle a moment to let go.
+				System.Threading.Thread.Sleep(100 * (attempt + 1));
+			}
+		}
+	}
+
+	private static void DeleteDirectoryCore(string path)
+	{
+		if (!Directory.Exists(path))
+		{
+			return;
+		}
+
+		var dir = new DirectoryInfo(path);
+
+		foreach (var sub in dir.EnumerateDirectories())
+		{
+			// A junction/symlink: delete the LINK, never what it points at. Recursing through one would also
+			// delete the real library the test scaffolded elsewhere in the tree.
+			if (sub.Attributes.HasFlag(FileAttributes.ReparsePoint))
+			{
+				sub.Delete();
+			}
+			else
+			{
+				DeleteDirectoryCore(sub.FullName);
+			}
+		}
+
+		foreach (var file in dir.EnumerateFiles())
+		{
+			if (file.Attributes.HasFlag(FileAttributes.ReadOnly))
+			{
+				file.Attributes = FileAttributes.Normal;
+			}
+
+			file.Delete();
+		}
+
+		dir.Delete(false);
 	}
 
 	protected void Configure(Action<IDependencyBuilder> configurator)
@@ -120,6 +201,9 @@ public class CLITest
 			builder.Remove<IBeamableRequester>();
 			builder.Remove<IRequester>();
 			builder.Remove<CliRequester>();
+			builder.Remove<IAuthApi>();
+			
+			builder.AddSingleton<IAuthApi>(_mockAuth.Object);
 			builder.AddSingleton<IRequester>(_mockRequester.Object);
 			builder.AddSingleton<IBeamableRequester>(_mockRequester.Object);
 

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using Beamable.Common;
 using Beamable.Common.Dependencies;
 using cli.Unreal;
@@ -5,6 +7,7 @@ using Microsoft.OpenApi;
 using Microsoft.OpenApi.Any;
 using Microsoft.OpenApi.Exceptions;
 using Microsoft.OpenApi.Extensions;
+using Microsoft.OpenApi.Interfaces;
 using Microsoft.OpenApi.Models;
 using Microsoft.OpenApi.Readers;
 using Microsoft.OpenApi.Writers;
@@ -12,7 +15,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Beamable.Server;
 using Microsoft.OpenApi.Services;
-using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace cli;
 
@@ -30,7 +33,7 @@ public class SwaggerService
 
 		// behold the list of Beamable scala Apis
 		BeamableApis.BasicService("content"),
-		BeamableApis.BasicService("beamo"),
+		BeamableApis.HardcodedBasicService("beamo", "beamo_basic_dec_02_2026.oapi.json"),
 		BeamableApis.ObjectService("event-players"),
 		BeamableApis.BasicService("events"),
 		BeamableApis.ObjectService("events"),
@@ -46,13 +49,13 @@ public class SwaggerService
 		BeamableApis.ObjectService("stats"),
 		BeamableApis.BasicService("tournaments"),
 		BeamableApis.ObjectService("tournaments"),
-		BeamableApis.BasicService("auth"),
+		BeamableApis.HardcodedBasicService("auth", "auth_basic_feb_12_2026.oapi.json"),
 		BeamableApis.BasicService("cloudsaving"),
 		BeamableApis.BasicService("payments"),
 		BeamableApis.ObjectService("payments"),
 		BeamableApis.BasicService("push"),
 		BeamableApis.BasicService("notification"),
-		BeamableApis.BasicService("realms"),
+		BeamableApis.HardcodedBasicService("realms", "realms_basic_jan_16_2026.oapi.json"),
 		BeamableApis.BasicService("social"),
 		// TODO: At the moment, this relies on pubnub and we are moving away from it; add this back in once done.
 		BeamableApis.ObjectService("chatV2").WithoutSDKs(TARGET_ENGINE_NAME_UNITY, TARGET_ENGINE_NAME_UNREAL, TARGET_ENGINE_NAME_WEB),
@@ -239,6 +242,7 @@ public class SwaggerService
 
 			foreach ((string _, OpenApiSchema propData) in properties)
 			{
+				if (propData == null) continue;
 				var isPropArray = propData.Type == "array";
 
 				if (isPropArray && propData?.Items?.Reference != null)
@@ -366,7 +370,7 @@ public class SwaggerService
 
 							foreach (var property in schema.Properties)
 							{
-								if (property.Value.Reference?.Id == oldName)
+								if (property.Value?.Reference?.Id == oldName)
 								{
 									property.Value.Reference.Id = newName;
 								}
@@ -431,10 +435,32 @@ public class SwaggerService
 		var combinedDocument = new OpenApiDocument(apis.FirstOrDefault()!.Document);
 		foreach (var documentResult in apis.Skip(1))
 		{
+			if (documentResult.Document.Info.Extensions != null)
+			{
+				foreach (var extension in documentResult.Document.Info.Extensions)
+				{
+					if (!combinedDocument.Info.Extensions.ContainsKey(extension.Key))
+					{
+						combinedDocument.Info.Extensions.Add(extension);
+					}
+				}
+			}
 			foreach (var path in documentResult.Document.Paths)
 			{
 				if(combinedDocument.Paths.ContainsKey(path.Key))
+				{
+					var existingPath = combinedDocument.Paths[path.Key];
+					var areEqual = ArePathItemsEqual(existingPath, path.Value, out var pathDifferences);
+					if (areEqual)
+					{
+						Log.Verbose($"Skipping duplicate path [{path.Key}] - path items are identical");
+					}
+					else
+					{
+						Log.Information($"Cannot merge path [{path.Key}] - different operations exist. Keeping original. Differences: {string.Join(", ", pathDifferences)}");
+					}
 					continue;
+				}
 				combinedDocument.Paths.Add(path.Key, path.Value);
 			}
 
@@ -442,8 +468,12 @@ public class SwaggerService
 			{
 				if(combinedDocument.Components.Schemas.TryGetValue(component.Value.Reference.Id, out var schema))
 				{
-					if(NamedOpenApiSchema.AreEqual(schema, component.Value, out _))
+					if(NamedOpenApiSchema.AreEqual(schema, component.Value, out var schemaDifferences))
 						continue;
+
+					MergeSchemasWithExtensionMerge(schema, component.Value, schemaDifferences);
+					Log.Verbose($"Merged schema [{component.Value.Reference.Id}] with extension merge - schema differences: {string.Join(", ", schemaDifferences)}");
+					continue;
 				}
 
 				if (combinedDocument.Components.Schemas.ContainsKey(component.Value.Reference.Id))
@@ -523,6 +553,132 @@ public class SwaggerService
 		return combinedDocument;
 	}
 
+
+	private const int OapiDownloadAttempts = 4;
+
+	// Grows by this much per attempt, so the three retries span ~12s: past the gateway's provider timeout. Tests set it to zero.
+	public static TimeSpan OapiRetryDelay = TimeSpan.FromSeconds(2);
+
+	public static async Task<(string url, string content)> GetOapiStringReader(
+		IAppContext context, 
+		ISwaggerStreamDownloader downloader, 
+		BeamableApiDescriptor api)
+	{
+		switch (api.Location)
+		{
+			case BeamableApiLocation.Web:
+			{
+				var url = $"{context.Host}/{api.RelativeUrl}";
+				Log.Information("Downloading OAPI: {url}", url);
+				// Every spec is requested at once, and a backend answers that burst with the odd 5xx (a local Scala
+				// gateway gives up on its providers after ~10s under it). One such answer used to fail the whole run.
+				for (var attempt = 1; ; attempt++)
+				{
+					try
+					{
+						using var sr = new StreamReader(await downloader.GetStreamAsync(url));
+						return new(url, await sr.ReadToEndAsync());
+					}
+					catch (HttpRequestException ex) when ((int?)ex.StatusCode >= 500 && attempt < OapiDownloadAttempts)
+					{
+						Log.Warning("Downloading OAPI {url} answered {status}; retrying ({attempt}/{max})", url,
+							(int?)ex.StatusCode, attempt, OapiDownloadAttempts - 1);
+						await Task.Delay(OapiRetryDelay * attempt);
+					}
+					catch (HttpRequestException ex)
+					{
+						throw new HttpRequestException($"{ex.Message} ({url})", ex, ex.StatusCode);
+					}
+				}
+			}
+			case BeamableApiLocation.Embedded:
+			{
+				var assembly = Assembly.GetExecutingAssembly();
+				var resourceName = "cli.openapi." + api.RelativeUrl;
+				Log.Information("Unpacking OAPI: {url}", resourceName);
+				using var stream = assembly.GetManifestResourceStream(resourceName);
+				using var reader = new StreamReader(stream!);
+				var content = await reader.ReadToEndAsync();
+				return (resourceName, content);
+			}
+			default:
+				throw new NotImplementedException();
+		}
+	}
+	
+	private static bool ArePathItemsEqual(OpenApiPathItem a, OpenApiPathItem b, out List<string> differences)
+	{
+		differences = new List<string>();
+
+		if (a.Operations.Count != b.Operations.Count)
+		{
+			differences.Add($"operation count differs: {a.Operations.Count} vs {b.Operations.Count}");
+		}
+
+		var aMethods = new HashSet<OperationType>(a.Operations.Keys);
+		var bMethods = new HashSet<OperationType>(b.Operations.Keys);
+
+		if (!aMethods.SetEquals(bMethods))
+		{
+			differences.Add($"HTTP methods differ");
+			return false;
+		}
+
+		foreach (var method in aMethods)
+		{
+			var aOp = a.Operations[method];
+			var bOp = b.Operations[method];
+
+			if (aOp.RequestBody == null && bOp.RequestBody != null)
+			{
+				differences.Add($"[{method}] request body exists only in second document");
+			}
+			else if (aOp.RequestBody != null && bOp.RequestBody == null)
+			{
+				differences.Add($"[{method}] request body exists only in first document");
+			}
+			else if (aOp.RequestBody != null && bOp.RequestBody != null)
+			{
+				var aContent = aOp.RequestBody.Content;
+				var bContent = bOp.RequestBody.Content;
+
+				if (aContent.Count != bContent.Count)
+				{
+					differences.Add($"[{method}] content type count differs");
+				}
+			}
+
+			if (aOp.Responses.Count != bOp.Responses.Count)
+			{
+				differences.Add($"[{method}] response count differs: {aOp.Responses.Count} vs {bOp.Responses.Count}");
+			}
+		}
+
+		return differences.Count == 0;
+	}
+
+	private static OpenApiSchema MergeSchemasWithExtensionMerge(OpenApiSchema original, OpenApiSchema incoming, List<string> schemaDifferences)
+	{
+		var mergedExtensions = new Dictionary<string, IOpenApiExtension>(original.Extensions);
+
+		foreach (var ext in incoming.Extensions)
+		{
+			if (!mergedExtensions.ContainsKey(ext.Key))
+			{
+				mergedExtensions.Add(ext.Key, ext.Value);
+				Log.Verbose($"Added extension [{ext.Key}] to schema [{original.Reference?.Id ?? "inline"}]");
+			}
+		}
+
+		original.Extensions.Clear();
+		foreach (var ext in mergedExtensions)
+		{
+			original.Extensions.Add(ext.Key, ext.Value);
+		}
+
+		return original;
+	}
+
 	/// <summary>
 	/// Download a set of open api documents given the <see cref="openApiUrls"/>
 	/// </summary>
@@ -537,14 +693,10 @@ public class SwaggerService
 			var pinnedApi = api;
 			tasks.Add(Task.Run(async () =>
 			{
-				var url = $"{_context.Host}/{api.RelativeUrl}";
-				Log.Information("Downloading OAPI: {url}", url);
 				try
 				{
-					var stream = await downloader.GetStreamAsync(url);
-					var sr = new StreamReader(stream);
-					var content = await sr.ReadToEndAsync();
-
+					var (url, content) = await GetOapiStringReader(_context, downloader, api);
+					
 					foreach (var (oldName, newName) in pinnedApi.schemaRenames)
 					{
 						content = content.Replace(oldName, newName);
@@ -571,7 +723,7 @@ public class SwaggerService
 				}
 				catch (Exception ex)
 				{
-					Log.Error(url + " / " + ex.Message);
+					Log.Error(api.RelativeUrl + " / " + ex.Message);
 					throw;
 				}
 			}));
@@ -587,7 +739,7 @@ public class SwaggerService
 			(nameof(ReduceProtoActorMimeTypes), ReduceProtoActorMimeTypes),
 			(nameof(RewriteInlineResultSchemasAsReferences), RewriteInlineResultSchemasAsReferences),
 			(nameof(SplitTagsIntoSeparateDocuments), SplitTagsIntoSeparateDocuments),
-			(nameof(ExtractBeamoV2Names), ExtractBeamoV2Names),
+			(nameof(ExtractV2Names), ExtractV2Names),
 			(nameof(AddTitlesToAllSchemasIfNone), AddTitlesToAllSchemasIfNone),
 			(nameof(RewriteObjectEnumsAsStrings), RewriteObjectEnumsAsStrings),
 			(nameof(DetectNonSelfReferentialTypes), DetectNonSelfReferentialTypes),
@@ -625,7 +777,7 @@ public class SwaggerService
 		string output = Regex.Replace(input, pattern, "");
 
 		// // Remove all non-alphanumeric characters and join the remaining parts of the string
-		output = string.Join("", output.Split(new char[] { '/', '-' }).Select(part =>
+		output = string.Join("", Regex.Split(output, @"\W").Select(part =>
 		{
 			if (part.Length > 0) // Check if the length of the part is greater than zero
 			{
@@ -775,42 +927,80 @@ public class SwaggerService
 		return output;
 	}
 
-	private static List<OpenApiDocumentResult> ExtractBeamoV2Names(OpenApiDocumentResult swagger)
+	private static Func<OpenApiDocumentResult, List<OpenApiDocumentResult>> BuildProtoActorV2Extractor(string docTitle, string newPrefix, string newTitle=null)
 	{
-		if (!string.Equals(swagger.Document.Info.Title, "Beamo Actor", StringComparison.InvariantCultureIgnoreCase))
+		return (swagger) =>
 		{
+			if (!string.Equals(swagger.Document.Info.Title, docTitle, StringComparison.InvariantCultureIgnoreCase))
+			{
+				return new List<OpenApiDocumentResult>
+				{
+					swagger
+				};
+			}
+
+			
+			
+			// This extractor is used when a legacy service and a new ProtoActor-based service
+			// need to coexist. For backward compatibility, the original service's codegen and
+			// schemas must remain available, while the ProtoActor service defines new schemas.
+			// To avoid schema name collisions (and resulting breaking changes), the ProtoActor
+			// service's schemas are renamed with a distinct prefix.
+
+			string ConvertSchemaName(string oldName) => newPrefix + oldName;
+
+			var next = Reserailize(swagger)[0];
+			if (newTitle != null)
+			{
+				next.Document.Info.Title = newTitle;
+			}
+			var doc = next.Document;
+
+			foreach (var (name, schema) in doc.Components.Schemas)
+			{
+				if (!string.IsNullOrEmpty(schema.Reference?.Id))
+				{
+					schema.Reference.Id = ConvertSchemaName(schema.Reference.Id);
+				}
+			}
+
+			doc.Components.Schemas = doc.Components.Schemas.ToDictionary(keySelector: kvp => ConvertSchemaName(kvp.Key),
+				elementSelector: kvp => kvp.Value);
+
+
 			return new List<OpenApiDocumentResult>
 			{
-				swagger
+				next
 			};
-		}
-		
-		// the original version of beamo was written as a basic scala service.
-		//  for legacy reasons, the code-gen for that service must remain for a while.
-		//  and the NEW version of beamo exists as an actor in ProtoActor.
-		//  The actor's schemas need to be unique from the old scala schemas, otherwise
-		//  there are potential breaking changes. 
-
-		string ConvertSchemaName(string oldName) => "BeamoV2" + oldName;
-		
-		var next = Reserailize(swagger)[0];
-		var doc = next.Document;
-		
-		foreach (var (name, schema) in doc.Components.Schemas)
-		{
-			if (!string.IsNullOrEmpty(schema.Reference?.Id))
-			{
-				schema.Reference.Id = ConvertSchemaName(schema.Reference.Id);
-			}
-		}
-
-		doc.Components.Schemas = doc.Components.Schemas.ToDictionary(keySelector: kvp => ConvertSchemaName(kvp.Key), elementSelector: kvp => kvp.Value);
-		
-		
-		return new List<OpenApiDocumentResult>
-		{
-			next
 		};
+	}
+
+	// A C# port of a Scala service reuses Scala's type names (InventoryView,
+	// AnnouncementAttachment, ContentVisibility...), which shipped games compile against. Left
+	// alone, a clash renames Scala's type, or merges two enums whose values differ: every
+	// document of a port takes its service's prefix.
+	private static readonly (string title, string prefix)[] V2Prefixes =
+	{
+		("Beamo Actor", "BeamoV2"),
+		("Auth Actor", "AuthV2"),
+		("Inventory Actor", "InventoryV2"),
+		("PlayerInventory Actor", "InventoryV2"),
+		("Announcements Actor", "AnnouncementsV2"),
+		("PlayerAnnouncements Actor", "AnnouncementsV2"),
+		("ContentLocalization Actor", "ContentV2"),
+		("ContentManifest Actor", "ContentV2"),
+		("ContentObject Actor", "ContentV2"),
+		("Mail Actor", "MailV2"),
+		("PlayerMail Actor", "MailV2"),
+	};
+
+	private static List<OpenApiDocumentResult> ExtractV2Names(OpenApiDocumentResult swagger)
+	{
+		var (title, prefix) = V2Prefixes.FirstOrDefault(p => string.Equals(p.title,
+			swagger.Document.Info.Title, StringComparison.InvariantCultureIgnoreCase));
+		return title == null
+			? new List<OpenApiDocumentResult> { swagger }
+			: BuildProtoActorV2Extractor(title, prefix)(swagger);
 	}
 	
 	private static List<OpenApiDocumentResult> RewriteInlineResultSchemasAsReferences(OpenApiDocumentResult swagger)
@@ -874,7 +1064,7 @@ public class SwaggerService
 
 	private static List<OpenApiDocumentResult> SplitTagsIntoSeparateDocuments(OpenApiDocumentResult swagger)
 	{
-		var tagsToSkip = Array.Empty<string>();
+		var tagsToSkip = new[] { "Account" };
 		var output = new List<OpenApiDocumentResult>();
 
 		var opCount = 0;
@@ -1182,34 +1372,79 @@ public class SwaggerService
 	{
 		foreach ((string key, OpenApiSchema value) in swagger.Document.Components.Schemas)
 		{
-			var recursiveCheck = new Stack<OpenApiSchema>();
-
-			foreach ((_, OpenApiSchema propertySchema) in value.Properties)
-				recursiveCheck.Push(propertySchema);
-
 			bool isSelfReferential = false;
-			OpenApiSchema curr = null;
-			while (recursiveCheck.TryPop(out curr))
+
+			// reference equality: detects the same schema object reappearing as its own ancestor
+			var onPath = new HashSet<OpenApiSchema>();
+			var path = new List<string>();
+			var stack = new Stack<TraversalFrame>();
+
+			// seed with the top-level schema's properties (matches the original traversal)
+			foreach ((string propName, OpenApiSchema propertySchema) in value.Properties)
 			{
-				if (curr.Reference != null && value.Reference != null && curr.Reference.Id.Equals(value.Reference.Id))
+				stack.Push(new TraversalFrame(propertySchema, propName, isExit: false));
+			}
+
+			while (stack.TryPop(out var frame))
+			{
+				var node = frame.Node;
+
+				if (frame.IsExit)
+				{
+					// subtree fully processed: leave the node
+					onPath.Remove(node);
+					path.RemoveAt(path.Count - 1);
+					continue;
+				}
+
+				if (node.Reference != null && value.Reference != null && node.Reference.Id.Equals(value.Reference.Id))
 				{
 					isSelfReferential = true;
 				}
 
-				foreach ((_, OpenApiSchema propertySchema) in curr.Properties)
-					recursiveCheck.Push(propertySchema);
+				onPath.Add(node);
+				path.Add(frame.Property);
+
+				// cleanup marker: popped only after this node's whole subtree is done
+				stack.Push(new TraversalFrame(node, frame.Property, isExit: true));
+
+				foreach ((string propName, OpenApiSchema child) in node.Properties)
+				{
+					if (onPath.Contains(child))
+					{
+						break;
+					}
+
+					stack.Push(new TraversalFrame(child, propName, isExit: false));
+				}
 			}
 
 			if (isSelfReferential)
 			{
-				value.Extensions.Add(Constants.EXTENSION_BEAMABLE_SELF_REFERENTIAL_TYPE, new OpenApiString(Constants.EXTENSION_BEAMABLE_SELF_REFERENTIAL_TYPE));
+				// A schema shared by two documents is reached twice; marking it again is a no-op.
+				value.Extensions[Constants.EXTENSION_BEAMABLE_SELF_REFERENTIAL_TYPE] = new OpenApiString(Constants.EXTENSION_BEAMABLE_SELF_REFERENTIAL_TYPE);
 			}
 		}
 
 		return new List<OpenApiDocumentResult> { swagger };
 	}
 
+	private readonly struct TraversalFrame
+	{
+		public readonly OpenApiSchema Node;
+		public readonly string Property;
+		public readonly bool IsExit;
 
+		public TraversalFrame(OpenApiSchema node, string property, bool isExit)
+		{
+			Node = node;
+			Property = property;
+			IsExit = isExit;
+		}
+	}
+
+
+	[DebuggerDisplay("[{Descriptor.Service}] {Document.Info.Title}")]
 	public class OpenApiDocumentResult
 	{
 		public OpenApiDocument Document;
@@ -1253,6 +1488,7 @@ public class SwaggerService
 public class BeamableApiDescriptor
 {
 	public BeamableApiSource Source;
+	public BeamableApiLocation Location = BeamableApiLocation.Web;
 	public string RelativeUrl;
 	public string Service;
 	public string[] SkippedSDKs = Array.Empty<string>();
@@ -1341,6 +1577,11 @@ public static class BeamableApis
 	{
 		return new BeamableApiDescriptor { Source = BeamableApiSource.PLAT_THOR_BASIC, RelativeUrl = $"basic/{service}/platform/docs", Service = service };
 	}
+
+	public static BeamableApiDescriptor HardcodedBasicService(string service, string embeddedPath)
+	{
+		return new BeamableApiDescriptor { Source = BeamableApiSource.PLAT_THOR_BASIC, RelativeUrl = embeddedPath, Service = service, Location = BeamableApiLocation.Embedded};
+	}
 }
 
 [Flags]
@@ -1349,6 +1590,19 @@ public enum BeamableApiSource
 	PLAT_THOR_OBJECT = 1,
 	PLAT_THOR_BASIC = 2,
 	PLAT_PROTO = 4
+}
+
+public enum BeamableApiLocation
+{
+	/// <summary>
+	/// When the oapi document is fetched via HTTPs from the currently deployed server stack.
+	/// </summary>
+	Web,
+	
+	/// <summary>
+	/// When the oapi document is hardcoded as an embedded resource
+	/// </summary>
+	Embedded
 }
 
 public static class BeamableApiSourceExtensions
@@ -1591,6 +1845,12 @@ public class NamedOpenApiSchema
 			differences.Add("formats are different");
 		}
 
+		// enum values must match, in order: they are what goes on the wire.
+		if (!a.Enum.Select(EnumValue).SequenceEqual(b.Enum.Select(EnumValue)))
+		{
+			differences.Add("enum values are different");
+		}
+
 		// required fields must set equal
 		if (!a.Required.SetEquals(b.Required))
 		{
@@ -1622,22 +1882,6 @@ public class NamedOpenApiSchema
 			if (!string.Equals(a.Reference.Id, b.Reference.Id))
 			{
 				differences.Add("reference ids are different");
-			}
-
-			// the host document must be the same.
-			// var aSchema = a.GetEffective(a.Reference.HostDocument);
-			// var bSchema = b.GetEffective(b.Reference.HostDocument);
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!AreEqual(aSchema, bSchema, out moreReasons))
-				{
-					differences.AddRange(moreReasons.Select(x => $"reference - {x}"));
-				}
-				// differences.Add("reference host document titles are different");
 			}
 		}
 		else if (a.Reference == null && b.Reference != null)
@@ -1683,6 +1927,61 @@ public class NamedOpenApiSchema
 			differences.Add("a has properties, but b doesn't");
 		}
 
+		if (!AreExtensionsEqual(a.Extensions, b.Extensions, out var extDifferences))
+		{
+			differences.AddRange(extDifferences);
+		}
+
+		return differences.Count == 0;
+	}
+
+	private static string EnumValue(IOpenApiAny value)
+	{
+		using var sw = new StringWriter();
+		var writer = new OpenApiJsonWriter(sw);
+		value.Write(writer, OpenApiSpecVersion.OpenApi3_0);
+		writer.Flush();
+		return sw.ToString();
+	}
+
+	private static bool AreExtensionsEqual(
+		IDictionary<string, IOpenApiExtension> a,
+		IDictionary<string, IOpenApiExtension> b,
+		out List<string> differences)
+	{
+		differences = new List<string>();
+
+		if (a.Count != b.Count)
+		{
+			differences.Add($"extension count differs: {a.Count} vs {b.Count}");
+		}
+
+		var allKeys = new HashSet<string>(a.Keys);
+		allKeys.UnionWith(b.Keys);
+
+		foreach (var key in allKeys)
+		{
+			var aHasKey = a.TryGetValue(key, out var aExt);
+			var bHasKey = b.TryGetValue(key, out var bExt);
+
+			if (!aHasKey && bHasKey)
+			{
+				differences.Add($"extension [{key}] missing in first schema");
+			}
+			else if (aHasKey && !bHasKey)
+			{
+				differences.Add($"extension [{key}] missing in second schema");
+			}
+			else if (aHasKey && bHasKey)
+			{
+				var aVal = aExt?.ToString() ?? "";
+				var bVal = bExt?.ToString() ?? "";
+				if (aVal != bVal)
+				{
+					differences.Add($"extension [{key}] values differ: [{aVal}] vs [{bVal}]");
+				}
+			}
+		}
 
 		return differences.Count == 0;
 	}
@@ -1728,17 +2027,6 @@ public class NamedOpenApiSchema
 			if (!string.Equals(a.Reference.Id, b.Reference.Id))
 			{
 				return false;
-			}
-
-
-			if (!string.Equals(a.Reference.HostDocument?.Info?.Title, b.Reference.HostDocument?.Info?.Title))
-			{
-				var aSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				var bSchema = a.Reference.HostDocument.Components.Schemas[a.Reference.Id];
-				if (!NamedOpenApiSchema.AreEqual(aSchema, bSchema, out _))
-				{
-					return false;
-				}
 			}
 		}
 		else if (a.Reference == null && b.Reference != null)

@@ -32,7 +32,7 @@ public class {|#0:MyFederation|} : IFederationId {
 [Microservice(""some_user_service"")]
 public partial class SomeUserMicroservice : Microservice, IFederatedPlayerInit<MyFederation>
 {		
-	public Promise<PlayerInitResult> CreatePlayer(Account account, Dictionary<string, string> properties)
+	public Promise<PlayerInitResult> CreatePlayer(FederatedPlayerAccount account, Dictionary<string, string> properties)
     {
         throw new System.NotImplementedException();
     }
@@ -205,7 +205,7 @@ public class {|#0:MyFederation|} : IFederationId {
 [Microservice(""some_user_service"")]
 public partial class SomeUserMicroservice : Microservice, IFederatedPlayerInit<MyFederation>
 {		
-	public Promise<PlayerInitResult> CreatePlayer(Account account, Dictionary<string, string> properties)
+	public Promise<PlayerInitResult> CreatePlayer(FederatedPlayerAccount account, Dictionary<string, string> properties)
     {
         throw new System.NotImplementedException();
     }
@@ -228,13 +228,15 @@ public class MyFederation : IFederationId {
 [Microservice(""some_user_service"")]
 public partial class SomeUserMicroservice : Microservice, IFederatedPlayerInit<MyFederation>
 {		
-	public Promise<PlayerInitResult> CreatePlayer(Account account, Dictionary<string, string> properties)
+	public Promise<PlayerInitResult> CreatePlayer(FederatedPlayerAccount account, Dictionary<string, string> properties)
     {
         throw new System.NotImplementedException();
     }
 }
 ";
 		var ctx = new CSharpCodeFixTest<FederationAnalyzer, FederationDefaultIDFixer, DefaultVerifier>();
+		// The analyzer reports this diagnostic on the referenced federation type while analyzing the microservice type.
+		ctx.CodeFixTestBehaviors = CodeFixTestBehaviors.SkipLocalDiagnosticCheck;
 		
 		PrepareForRun(ctx, UserCode, FixedCode);
 
@@ -291,6 +293,8 @@ public partial class SomeUserMicroservice : Microservice, IFederatedGameServer<M
 }
 ";
 		var ctx = new CSharpCodeFixTest<FederationAnalyzer, FederationIdNameFixer, DefaultVerifier>();
+		// The analyzer reports this diagnostic on the referenced federation type while analyzing the microservice type.
+		ctx.CodeFixTestBehaviors = CodeFixTestBehaviors.SkipLocalDiagnosticCheck;
 		
 		PrepareForRun(ctx, UserCode, FixedCode);
 

@@ -12,6 +12,7 @@ using Microsoft.OpenApi.Models;
 using Microsoft.OpenApi.Readers;
 using System.Reflection;
 using Beamable.Common.Dependencies;
+using Beamable.Common.Semantics;
 using ZLogger;
 
 namespace Beamable.Tooling.Common.OpenAPI;
@@ -30,6 +31,7 @@ public class ServiceDocGenerator
 	private const string V2_COMPONENT_FEDERATION_CLASS_NAME = Constants.Features.Services.MICROSERVICE_FEDERATED_COMPONENTS_V2_FEDERATION_CLASS_NAME_KEY;
 	private const string SCHEMA_IS_OPTIONAL_KEY = Constants.Features.Services.SCHEMA_IS_OPTIONAL_KEY;
 	private const string SCHEMA_OPTIONAL_TYPE_KEY = Constants.Features.Services.SCHEMA_OPTIONAL_TYPE_NAME_KEY;
+	private const string SCHEMA_SEMANTIC_TYPE_NAME_KEY = Constants.Features.Services.SCHEMA_SEMANTIC_TYPE_NAME_KEY;
 
 
 	private static OpenApiSecurityScheme _userSecurityScheme = new OpenApiSecurityScheme
@@ -195,30 +197,11 @@ public class ServiceDocGenerator
 		// in any serializable type here that follows microservice serialization rules).
 		var allTypesFromRoutes = SchemaGenerator.FindAllTypesForOAPI(methods).ToList();
 		allTypesFromRoutes.AddRange(extraSchemas.Select(ex => new SchemaGenerator.OAPIType(null, ex)));
-		foreach (var oapiType in allTypesFromRoutes)
+		var requiredTypes = new HashSet<Type>();
+		var routesFromSchemas = SchemaGenerator.ToOpenApiSchemasDictionary(allTypesFromRoutes, ref requiredTypes);
+		foreach (var (key, schema) in routesFromSchemas)
 		{
-			// We check because the same type can both be an extra type (declared via BeamGenerateSchema) AND be used in a signature; so we de-duplicate the concatenated lists.
-			// If all usages of this type (within a sub-graph of types starting from a ServiceMethod) is set to NOT generate the client code, we won't.
-			// Otherwise, even if just a single usage of the type wants the client code to be generated, we do generate it.
-			// That's what this thing does.
-			var type = oapiType.Type;
-			var key = SchemaGenerator.GetQualifiedReferenceName(type);
-			if (doc.Components.Schemas.TryGetValue(key, out var existingSchema))
-			{
-				var shouldGenerate = !oapiType.ShouldNotGenerateClientCode();
-				if (shouldGenerate) existingSchema.AddExtension(Constants.Features.Services.METHOD_SKIP_CLIENT_GENERATION_KEY, new OpenApiBoolean(false));
-
-				BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Tried to add Schema more than once. Type={type.FullName}, SchemaKey={key}, WillGenClient={oapiType.ShouldNotGenerateClientCode()}");
-			}
-			else
-			{
-				// Convert the type into a schema, then set this schema's client-code generation extension based on whether the OAPI type so our code-gen pipelines can decide whether to output it. 
-				var schema = SchemaGenerator.Convert(type);
-				schema.AddExtension(Constants.Features.Services.METHOD_SKIP_CLIENT_GENERATION_KEY, new OpenApiBoolean(oapiType.ShouldNotGenerateClientCode()));
-
-				BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Adding Schema to Microservice OAPI docs. Type={type.FullName}, WillGenClient={oapiType.ShouldNotGenerateClientCode()}");
-				doc.Components.Schemas.Add(key, schema);
-			}
+			doc.Components.Schemas.Add(key, schema);
 		}
 
 		var methodsSkippedForClientCodeGen = new List<string>();
@@ -232,12 +215,14 @@ public class ServiceDocGenerator
 
 			var returnType = GetTypeFromPromiseOrTask(method.Method.ReturnType);
 
-			OpenApiSchema openApiSchema = SchemaGenerator.Convert(returnType, 0);
+			OpenApiSchema openApiSchema = SchemaGenerator.Convert(returnType, ref requiredTypes, 0);
 			var returnJson = new OpenApiMediaType { Schema = openApiSchema };
 			if (openApiSchema.Reference != null && !doc.Components.Schemas.ContainsKey(openApiSchema.Reference.Id))
 			{
-				returnJson.Extensions.Add(Constants.Features.Services.MICROSERVICE_EXTENSION_BEAMABLE_TYPE_ASSEMBLY_QUALIFIED_NAME, new OpenApiString(returnType.GetGenericSanitizedFullName()));
+				returnJson.Extensions.Add(Constants.Features.Services.MICROSERVICE_EXTENSION_BEAMABLE_TYPE_ASSEMBLY_QUALIFIED_NAME, new OpenApiString(returnType.GetSanitizedFullName()));
 			}
+			
+			
 
 			var response = new OpenApiResponse() { Description = comments.Returns ?? "", };
 			if (!IsEmptyResponseType(returnType))
@@ -266,7 +251,7 @@ public class ServiceDocGenerator
 			for (var i = 0; i < method.ParameterInfos.Count; i++)
 			{
 				Type parameterType = method.ParameterInfos[i].ParameterType;
-				var parameterSchema = SchemaGenerator.Convert(parameterType, 0);
+				var parameterSchema = SchemaGenerator.Convert(parameterType, ref requiredTypes,0);
 				var parameterName = method.ParameterNames[i];
 				var parameterSource = method.ParameterSources[parameterName];
 				
@@ -285,7 +270,7 @@ public class ServiceDocGenerator
 					case ParameterSource.Body:
 						if (parameterSchema.Reference != null && !doc.Components.Schemas.ContainsKey(parameterSchema.Reference.Id))
 						{
-							requestSchema.Properties[parameterName] = SchemaGenerator.Convert(parameterType, 1, true);
+							requestSchema.Properties[parameterName] = SchemaGenerator.Convert(parameterType, ref requiredTypes,1, true);
 						}
 						else
 						{
@@ -358,14 +343,14 @@ public class ServiceDocGenerator
 			doc.Paths.Add("/" + method.Path, pathItem);
 		}
 
+		SchemaGenerator.TryAddMissingSchemaTypes(ref doc, requiredTypes);
+
 		var skippedForClientCodeGenArray = new OpenApiArray();
 		skippedForClientCodeGenArray.AddRange(methodsSkippedForClientCodeGen.Select(item => new OpenApiString(item)));
 		doc.Extensions.Add(Constants.Features.Services.MICROSERVICE_METHODS_TO_SKIP_GENERATION_KEY, skippedForClientCodeGenArray);
 
 		var outputString = doc.Serialize(OpenApiSpecVersion.OpenApi3_0, OpenApiFormat.Json);
-		doc = new OpenApiStringReader().Read(outputString, out var diag);
-
-		return doc;
+		return ReadGeneratedDocument(outputString);
 	}
 
 	/// <summary>
@@ -384,19 +369,31 @@ public class ServiceDocGenerator
 			}
 		};
 		doc.Extensions = new Dictionary<string, IOpenApiExtension>();
-
+		var requiredTypes = new HashSet<Type>();
 		// Generate the list of schemas
 		foreach (var type in schemas)
 		{
-			var schema = SchemaGenerator.Convert(type);
+			var schema = SchemaGenerator.Convert(type, ref requiredTypes);
 			BeamableZLoggerProvider.LogContext.Value.ZLogDebug($"Adding Schema to Microservice OAPI docs. Type={type.FullName}");
-			doc.Components.Schemas.Add(SchemaGenerator.GetQualifiedReferenceName(type), schema);
+			doc.Components.Schemas.Add(SchemaGenerator.GetSchemaId(type), schema);
 		}
 
+		SchemaGenerator.TryAddMissingSchemaTypes(ref doc, requiredTypes);
 		var outputString = doc.Serialize(OpenApiSpecVersion.OpenApi3_0, OpenApiFormat.Json);
-		doc = new OpenApiStringReader().Read(outputString, out var diag);
+		doc = ReadGeneratedDocument(outputString);
 
 		return doc;
+	}
+
+	private static OpenApiDocument ReadGeneratedDocument(string json)
+	{
+		var document = new OpenApiStringReader().Read(json, out var diagnostic);
+		if (diagnostic.Errors.Count > 0)
+		{
+			throw new InvalidOperationException("Generated invalid OpenAPI: " +
+				string.Join("; ", diagnostic.Errors.Select(error => $"{error.Message} ({error.Pointer})")));
+		}
+		return document;
 	}
 
 	/// <summary>
@@ -474,19 +471,33 @@ public static class DocGenExtensions
 	/// <returns>An OpenApiDocument containing the generated documentation.</returns>
 	public static OpenApiDocument Generate<TMicroservice>(this ServiceDocGenerator generator, IDependencyProvider provider) where TMicroservice : Microservice
 	{
-		var attr = typeof(TMicroservice).GetCustomAttribute(typeof(MicroserviceAttribute)) as MicroserviceAttribute;
-		var startupContext = new StartupContext
+		return generator.GenerateDocumentByType(provider, typeof(TMicroservice));
+	}
+    
+	/// <summary>
+	/// Generates OpenAPI documentation for a specified microservice type.
+	/// </summary>
+	/// <typeparam name="TMicroservice">The type of the microservice to generate documentation for.</typeparam>
+	/// <param name="adminRoutes">The administrative routes associated with the microservice.</param>
+	/// <returns>An OpenApiDocument containing the generated documentation.</returns>
+	public static OpenApiDocument GenerateDocumentByType(this ServiceDocGenerator generator, IDependencyProvider provider, Type type, StartupContext context = null)
+	{
+		if (context == null)
 		{
-			routeSources = new BeamRouteSource[]
+			var attr = type.GetCustomAttribute(typeof(MicroserviceAttribute)) as MicroserviceAttribute;
+			context = new StartupContext
 			{
-				new BeamRouteSource
+				routeSources = new BeamRouteSource[]
 				{
-					InstanceType = typeof(TMicroservice)
-				}
-			},
-			attributes = attr,
-			args = provider.GetService<IMicroserviceArgs>()
-		};
-		return generator.Generate(startupContext, provider);
+					new BeamRouteSource
+					{
+						InstanceType = type
+					}
+				},
+				attributes = attr,
+				args = provider.GetService<IMicroserviceArgs>()
+			};
+		}
+		return generator.Generate(context, provider);
 	}
 }

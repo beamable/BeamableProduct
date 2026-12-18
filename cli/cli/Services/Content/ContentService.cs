@@ -22,6 +22,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -36,6 +37,7 @@ namespace cli.Content;
 public class LocalContentFileChanges
 {
 	public List<ChangedContentFile> AllFileChanges;
+	public bool RequiresFullRescan;
 }
 
 public struct RemoteContentPublished
@@ -46,6 +48,7 @@ public struct RemoteContentPublished
 	public string PublisherEmail;
 	public string ReferenceUid;
 
+	// Null when the listener observes publications without synchronizing local files.
 	public ContentSyncReport AutoSyncReport;
 }
 
@@ -53,6 +56,7 @@ public struct ChangedContentFile
 {
 	public string OwnerPid;
 	public string OwnerManifestId;
+	public bool RequiresFullRescan;
 
 	public string OldContentId;
 	public string ContentId;
@@ -66,7 +70,7 @@ public struct ChangedContentFile
 	public bool WasChanged() => !WasCreated() && !WasDeleted() && FullFilePath == OldFullFilePath;
 }
 
-public class ContentService
+public partial class ContentService
 {
 	/// <summary>
 	/// <see cref="PublishContent"/>
@@ -74,9 +78,59 @@ public class ContentService
 	private const int ERR_CODE_PUBLISH_FAILED_INVALID_REFERENCE_MANIFEST = 3;
 
 	/// <summary>
+	/// Target POST body size for each content-publish batch.
+	/// Set to 1 MiB — 12.5 % of the gateway's 8 MiB hard limit — to keep
+	/// individual requests well within the rejection threshold for catalogs of
+	/// large content items, while still consolidating many small items into
+	/// fewer requests than the old fixed-count approach.
+	/// </summary>
+	private const long CONTENT_PUBLISH_TARGET_BATCH_BYTES = 1 * 1024 * 1024; // 1 MiB
+
+	/// <summary>
+	/// Maximum number of content items per batch POST, regardless of their
+	/// serialized byte size.  Caps the amount of server-side work in a single
+	/// request so that the content service does not time out while processing
+	/// a batch of many tiny items that would otherwise be well under the byte
+	/// limit.  Both <see cref="CONTENT_PUBLISH_TARGET_BATCH_BYTES"/> and this
+	/// constant must be satisfied simultaneously: a batch is flushed as soon
+	/// as either threshold is reached.
+	/// </summary>
+	private const int CONTENT_PUBLISH_MAX_ITEMS_PER_BATCH = 50;
+
+	/// <summary>
+	/// Maximum number of content-publish POST requests that may be in flight
+	/// at the same time.  Limits connection-pool pressure and gateway load
+	/// regardless of how many batches the size-aware splitter produces.
+	/// </summary>
+	private const int CONTENT_PUBLISH_MAX_CONCURRENCY = 8;
+
+	/// <summary>
+	/// How many times a single batch POST may be retried after a transient
+	/// gateway error (429, 502, 503, 504) before the whole publish is aborted.
+	/// Delays follow an exponential back-off of 2^(attempt+1) seconds
+	/// (2 s → 4 s → 8 s) with ±20 % random jitter.
+	/// </summary>
+	private const int CONTENT_PUBLISH_MAX_RETRIES = 3;
+
+	/// <summary>
 	/// <see cref="CreateFakeEmptyManifest"/> and <see cref="GetManifest"/>.
 	/// </summary>
 	private const string FAKE_EMPTY_MANIFEST_UID = "EmptyManifest";
+
+	private const int CONTENT_DOWNLOAD_MAX_ATTEMPTS = 4;
+	private const int DEFAULT_CONTENT_DOWNLOAD_MAX_CONCURRENCY = 64;
+	private const int CONTENT_DOWNLOAD_RETRY_BASE_DELAY_MS = 250;
+	private const int CONTENT_DOWNLOAD_RETRY_JITTER_MS = 250;
+	private const int CONTENT_FILE_READ_MAX_ATTEMPTS = 5;
+	private const int CONTENT_FILE_READ_RETRY_DELAY_MS = 25;
+
+	/// <summary>
+	/// Shared client for CDN content-file downloads during sync.
+	/// </summary>
+	/// <remarks>
+	/// This intentionally bypasses the generic CLI requester to avoid per-file verbose request/response logging while preserving connection reuse.
+	/// </remarks>
+	private static readonly HttpClient _contentDownloadClient = new(CreateContentDownloadHandler());
 
 	private readonly CliRequester _requester;
 	private readonly ConfigService _config;
@@ -84,6 +138,7 @@ public class ContentService
 	private readonly IAccountsApi _accountsApi;
 	private readonly IRealmsApi _realmsApi;
 	private readonly IAuthApi _authApi;
+	private readonly IAppContext _appContext;
 
 	/// <summary>
 	/// We use this to ensure only one thread is ever running the <see cref="GetAllContentFiles"/> function as well as any other group of file system operations:
@@ -97,6 +152,7 @@ public class ContentService
 	private readonly Channel<RemoteContentPublished> _channelRemoteContentPublishes;
 
 	private static readonly ConcurrentDictionary<string, ClientManifestJsonResponse> _cachedManifests = new();
+	private static readonly ConcurrentDictionary<string, bool> _unavailableManifests = new();
 	private static readonly ConcurrentDictionary<long, string> _cachedAccountEmails = new();
 
 	/// <summary>
@@ -104,7 +160,7 @@ public class ContentService
 	/// </summary>
 	public static readonly HashSet<ContentFilterType> UNSUPPORTED_FILTERS_BEFORE_LOADING = new() { ContentFilterType.Tags };
 
-	public ContentService(CliRequester requester, ConfigService config, IContentApi api, IAccountsApi accountsApi, IRealmsApi realmsApi, IAuthApi authApi)
+	public ContentService(CliRequester requester, ConfigService config, IContentApi api, IAccountsApi accountsApi, IRealmsApi realmsApi, IAuthApi authApi, IAppContext appContext)
 	{
 		_requester = requester;
 		_config = config;
@@ -112,9 +168,77 @@ public class ContentService
 		_accountsApi = accountsApi;
 		_realmsApi = realmsApi;
 		_authApi = authApi;
+		_appContext = appContext;
 
 		_channelChangedContentFiles = Channel.CreateUnbounded<ChangedContentFile>(new UnboundedChannelOptions() { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = true, });
 		_channelRemoteContentPublishes = Channel.CreateUnbounded<RemoteContentPublished>(new UnboundedChannelOptions() { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = true, });
+		
+		// Initialize local content-history channels used by the History partial class
+		_channelContentHistoryEntries = Channel.CreateUnbounded<ChangedContentHistoryEntryFile>(new UnboundedChannelOptions() { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = true });
+		_channelContentHistoryChangelists = Channel.CreateUnbounded<ChangedContentHistoryChangelistFile>(new UnboundedChannelOptions() { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = true });
+	}
+
+	public static bool TryCreateWatcherRecoveryChange(Exception exception, string pid, string manifestId,
+		out ChangedContentFile recoveryChange)
+	{
+		if (exception is not InternalBufferOverflowException)
+		{
+			recoveryChange = default;
+			return false;
+		}
+
+		recoveryChange = new ChangedContentFile
+		{
+			OwnerPid = pid,
+			OwnerManifestId = manifestId,
+			RequiresFullRescan = true
+		};
+		return true;
+	}
+
+	public static void HandleWatcherError(Exception exception, string pid, string manifestId, ILogger logger,
+		ChannelWriter<ChangedContentFile> changedContentFiles)
+	{
+		if (TryCreateWatcherRecoveryChange(exception, pid, manifestId, out var recoveryChange))
+		{
+			logger.LogWarning(
+				"Content filesystem notifications were lost. Scheduling a full local content rescan. " +
+				"PID={Pid}, ManifestId={ManifestId}",
+				pid,
+				manifestId);
+			changedContentFiles.TryWrite(recoveryChange);
+			return;
+		}
+
+		logger.LogError(
+			exception,
+			"Content filesystem watcher failed. PID={Pid}, ManifestId={ManifestId}",
+			pid,
+			manifestId);
+	}
+
+	public static LocalContentFileChanges BatchLocalFileChanges(IEnumerable<ChangedContentFile> changes, string pid,
+		string manifestId)
+	{
+		var batch = new LocalContentFileChanges { AllFileChanges = new List<ChangedContentFile>() };
+		foreach (var changed in changes)
+		{
+			if (changed.OwnerPid != pid || changed.OwnerManifestId != manifestId)
+			{
+				continue;
+			}
+
+			if (changed.RequiresFullRescan)
+			{
+				// Multiple overflow notifications in the same batch collapse into one full rescan.
+				batch.RequiresFullRescan = true;
+				continue;
+			}
+
+			batch.AllFileChanges.Add(changed);
+		}
+
+		return batch;
 	}
 
 	private string RootContentPath => _config.GetConfigPath(ConfigService.CONTENT_DIR);
@@ -221,7 +345,8 @@ public class ContentService
 		var contentFolder = EnsureContentPathForRealmExists(out var created, _requester.Pid, manifestId);
 		Debug.Assert(!created, "This should never happen. If does, this is a bug --- please report it to Beamable.");
 
-		_watchers.Add((pid, manifestId), new FileSystemWatcher());
+		using var watcher = new FileSystemWatcher();
+		_watchers.Add((pid, manifestId), watcher);
 
 		// We need to keep track of the last write time for each content file in order to disambiguate multiple events firing simultaneously for the same file.
 		// For example, on Windows, a Created event is always fired alongside a Changed event of the same file (because of "reasons", I guess)
@@ -229,62 +354,70 @@ public class ContentService
 		var eventDisambiguationHelper = new Dictionary<string, long>();
 		
 		// Set up the file watcher...
-		var watcher = _watchers[(pid, manifestId)];
-		watcher.BeginInit();
-		watcher.Path = contentFolder;
-		watcher.IncludeSubdirectories = true;
-		watcher.Filter = "*.json";
-		watcher.EnableRaisingEvents = true;
-		watcher.NotifyFilter = (NotifyFilters.Attributes |
-		                        NotifyFilters.CreationTime |
-		                        NotifyFilters.DirectoryName |
-		                        NotifyFilters.FileName |
-		                        NotifyFilters.LastWrite);
-		watcher.Error += (_, e) => Log.Error(e.GetException().ToString());
-		watcher.Disposed += (_, e) => Log.Error($"Disposed {e}");
-		watcher.Created += (_, e) => { OnLocalRealmContentFilesChanged(e); };
-		watcher.Deleted += (_, e) => { OnLocalRealmContentFilesChanged(e); };
-		watcher.Renamed += (_, e) => { OnLocalRealmContentFilesChanged(e); };
-		watcher.Changed += (_, e) => { OnLocalRealmContentFilesChanged(e); };
-		watcher.EndInit();
-
-		// Keep waiting for messages from the set up file watcher.
-		var reader = _channelChangedContentFiles.Reader;
-		
-		while (true)
+		try
 		{
-			// If the operation was cancelled, we break out.
-			if (token.IsCancellationRequested)
+			watcher.BeginInit();
+			watcher.Path = contentFolder;
+			watcher.IncludeSubdirectories = true;
+			watcher.Filter = "*.json";
+			watcher.EnableRaisingEvents = true;
+			watcher.NotifyFilter = (NotifyFilters.Attributes |
+			                        NotifyFilters.CreationTime |
+			                        NotifyFilters.DirectoryName |
+			                        NotifyFilters.FileName |
+			                        NotifyFilters.LastWrite);
+			watcher.Error += (_, e) =>
 			{
-				break;
-			}
+				HandleWatcherError(e.GetException(), pid, manifestId, Log.Default, _channelChangedContentFiles.Writer);
+			};
+			watcher.Created += (_, e) => { OnLocalRealmContentFilesChanged(e); };
+			watcher.Deleted += (_, e) => { OnLocalRealmContentFilesChanged(e); };
+			watcher.Renamed += (_, e) => { OnLocalRealmContentFilesChanged(e); };
+			watcher.Changed += (_, e) => { OnLocalRealmContentFilesChanged(e); };
+			watcher.EndInit();
 
-			try
-			{
-				await reader.WaitToReadAsync(token);
+			// Keep waiting for messages from the set up file watcher.
+			var reader = _channelChangedContentFiles.Reader;
 
-				// For the case which multiple files are edited at the same time, the watcher triggers one message for each one.
-				// So to batch it together we wait 100 ms and then try to read from the buffer.
-				await Task.Delay(100, token);
-			}
-			catch (OperationCanceledException)
+			while (true)
 			{
-				Log.Debug($"{nameof(ListenToLocalContentFileChanges)} was cancelled");
-				break;
-			}
-
-			// Get all the files that were changed respecting the PID filter.
-			var batchedChanges = new LocalContentFileChanges() { AllFileChanges = new() };
-			while (reader.TryRead(out var changed))
-			{
-				if (changed.OwnerPid == pid)
+				// If the operation was cancelled, we break out.
+				if (token.IsCancellationRequested)
 				{
-					batchedChanges.AllFileChanges.Add(changed);
+					break;
+				}
+
+				try
+				{
+					await reader.WaitToReadAsync(token);
+
+					// For the case which multiple files are edited at the same time, the watcher triggers one message for each one.
+					// So to batch it together we wait 100 ms and then try to read from the buffer.
+					await Task.Delay(100, token);
+				}
+				catch (OperationCanceledException)
+				{
+					Log.Debug($"{nameof(ListenToLocalContentFileChanges)} was cancelled");
+					break;
+				}
+
+				// Get all the files that were changed respecting the watcher filters.
+				var drainedChanges = new List<ChangedContentFile>();
+				while (reader.TryRead(out var changed))
+				{
+					drainedChanges.Add(changed);
+				}
+				var batchedChanges = BatchLocalFileChanges(drainedChanges, pid, manifestId);
+
+				if (batchedChanges.RequiresFullRescan || batchedChanges.AllFileChanges.Count > 0)
+				{
+					yield return batchedChanges;
 				}
 			}
-
-			
-			yield return batchedChanges;
+		}
+		finally
+		{
+			_watchers.Remove((pid, manifestId));
 		}
 
 		yield break;
@@ -356,29 +489,55 @@ public class ContentService
 		}
 	}
 
-	public async IAsyncEnumerable<RemoteContentPublished> ListenToRemoteContentPublishes(CommandArgs args, string manifestId = "global", [EnumeratorCancellation] CancellationToken token = default)
+	public IAsyncEnumerable<RemoteContentPublished> ListenToRemoteContentPublishes(CommandArgs args, string manifestId = "global", CancellationToken token = default, bool autoSync = true) =>
+		ListenToRemoteContentPublishes(args, manifestId, token, autoSync, null);
+
+	internal async IAsyncEnumerable<RemoteContentPublished> ListenToRemoteContentPublishes(CommandArgs args, string manifestId,
+		[EnumeratorCancellation] CancellationToken token, bool autoSync, LocalModeExitActivation activation)
 	{
+		// A guarded watcher must only process publications received by its own subscription.
+		var publications = activation == null ? _channelRemoteContentPublishes : Channel.CreateUnbounded<RemoteContentPublished>();
+		await using var watch = new ContentWatchScope(token);
+		token = watch.Token;
 		// Subscribe to the content refresh notification for the realm we are targeting.
-		var listenTask = Task.Run(async () =>
+		var listenTask = watch.Run(async () =>
 		{
 			try
 			{
 				var handle = WebsocketUtil.ConfigureWebSocketForServerNotifications(args, new[] { "content.manifest" }, token);
+				if (activation != null)
+				{
+					await handle.Socket;
+					activation.Subscribed.TrySetResult();
+				}
+
 				await WebsocketUtil.RunServerNotificationListenLoop(handle, message =>
 				{
-					Log.Verbose("Received Content Publish Notification");
-					Task.Run(async () => await OnContentPublished(message.body, args.Lifecycle));
-				}, token);
+					var manifest = ((JObject)message.body).Property("manifest")!.Value.ToObject<JObject>();
+					if (manifest.Property("id")!.Value.ToObject<string>() != manifestId)
+						return;
+					var uid = manifest.Property("uid")!.Value.ToObject<string>();
+					var publisherAccountId = manifest.Property("publisherAccountId")!.Value.ToObject<long>();
+					if (activation == null || activation.ShouldProcessPublication(uid))
+						watch.Run(() => OnContentPublished(uid, publisherAccountId));
+				}, token, onReconnecting: activation == null ? null : activation.OnReconnecting);
+
+				if (activation != null && !token.IsCancellationRequested)
+					throw new CliException("The Local Mode exit publication watcher disconnected. Refresh and try again.");
 			}
 			catch (Exception e)
 			{
 				Console.WriteLine(e);
 				throw;
 			}
+			finally
+			{
+				activation?.OnDisconnected();
+			}
 		});
 
 		// Loop while we are listing to the published changes on this realm and emit an event out of this enumerable every time we get one. 
-		var reader = _channelRemoteContentPublishes.Reader;
+		var reader = publications.Reader;
 		while (true)
 		{
 			// Break if a cancellation request came in.
@@ -406,65 +565,54 @@ public class ContentService
 
 		yield break;
 
-		async Task OnContentPublished(object o, AppLifecycle lifecycle)
+		async Task OnContentPublished(string manifestUid, long publisherAccountId)
 		{
-			Log.Verbose("Responding to Content Publish Notification");
-			var payload = (JObject)o;
-			var categories = payload.Property("categories")!.Value.Values<string>().ToArray();
-			var manifestInfo = payload.Property("manifest")!.Value.ToObject<JObject>();
+			Log.Verbose("Fetching Manifest Data. MANIFEST_ID={0}, UID={1}", manifestId, manifestUid);
+			var emailFetchTask = GetAccountEmail(publisherAccountId);
+			var manifestFetchTask = GetManifest(manifestId, manifestUid, replaceLatest: true);
 
-			var publishedManifestId = manifestInfo.Property("id")!.Value.ToObject<string>();
-			var manifestUid = manifestInfo.Property("uid")!.Value.ToObject<string>();
-			var manifestChecksum = manifestInfo.Property("checksum")!.Value.ToObject<string>();
-			var createdTimestamp = manifestInfo.Property("created")!.Value.ToObject<long>();
-			var publisherAccountId = manifestInfo.Property("publisherAccountId")!.Value.ToObject<long>();
+			await Task.WhenAll(emailFetchTask, manifestFetchTask);
+			var email = await emailFetchTask;
+			var newManifest = await manifestFetchTask;
 
+			Log.Verbose("Found Email for Publisher. MANIFEST_ID={0}, EMAIL={1}", manifestId, email);
+			Log.Verbose("Found New Published Manifest. MANIFEST_ID={0}, UID={1}", manifestId, manifestFetchTask.Result.uid.GetOrElse(""));
 
-			// We only emit an event if the published manifest matches the id we care about.
-			if (manifestId == publishedManifestId)
+			try
 			{
-				Log.Verbose("Fetching Manifest Data. MANIFEST_ID={0}, UID={1}", manifestId, manifestUid);
-				var emailFetchTask = GetAccountEmail(publisherAccountId);
-				var manifestFetchTask = GetManifest(publishedManifestId, manifestUid, replaceLatest: true);
-
-				var email = await emailFetchTask;
-				var newManifest = await manifestFetchTask;
-
-				Log.Verbose("Found Email for Publisher. MANIFEST_ID={0}, EMAIL={1}", manifestId, email);
-				Log.Verbose("Found New Published Manifest. MANIFEST_ID={0}, UID={1}", manifestId, manifestFetchTask.Result.uid.GetOrElse(""));
-
-				// Let's sync the local content without synching created or modified files and ignoring conflicts.
-				Log.Verbose("Sync'ing manifest. MANIFEST_ID={0}, UID={1}", manifestId, manifestFetchTask.Result.uid.GetOrElse(""));
-				try
+				ContentSyncReport syncReport = null;
+				if (autoSync)
 				{
-					var syncReport = await SyncLocalContent(newManifest, manifestId, syncCreated: false, syncModified: false, forceSyncConflicts: false, syncDeleted: false, cancellationToken: token);
-
-					// Put this on the channel so it gets picked up below.
-					_channelRemoteContentPublishes.Writer.TryWrite(new RemoteContentPublished()
-					{
-						OwnerCid = _requester.Cid,
-						OwnerPid = _requester.Pid,
-						PublisherAccountId = publisherAccountId.ToString(),
-						PublisherEmail = email,
-						AutoSyncReport = syncReport,
-						ReferenceUid = manifestUid,
-					});
-				}
-				catch (Exception e)
-				{
-					if (e is AggregateException ae)
-					{
-						foreach (var aeInnerException in ae.InnerExceptions)
-						{
-							Log.Error(aeInnerException, "Error when auto-sync'ing when publishing");
-						}
-					}
-
-					throw;
+					// Preserve the existing selective sync policy unless this listener is observation-only.
+					Log.Verbose("Sync'ing manifest. MANIFEST_ID={0}, UID={1}", manifestId, manifestUid);
+					syncReport = await SyncLocalContent(newManifest, manifestId, syncCreated: false, syncModified: false, forceSyncConflicts: false, syncDeleted: false, cancellationToken: token);
 				}
 
-				Log.Verbose("Sync'ed manifest. Sending out event. MANIFEST_ID={0}, UID={1}", manifestId, manifestFetchTask.Result.uid.GetOrElse(""));
+				// Put this on the channel so it gets picked up below.
+				publications.Writer.TryWrite(new RemoteContentPublished()
+				{
+					OwnerCid = _requester.Cid,
+					OwnerPid = _requester.Pid,
+					PublisherAccountId = publisherAccountId.ToString(),
+					PublisherEmail = email,
+					AutoSyncReport = syncReport,
+					ReferenceUid = manifestUid,
+				});
 			}
+			catch (Exception e)
+			{
+				if (e is AggregateException ae)
+				{
+					foreach (var aeInnerException in ae.InnerExceptions)
+					{
+						Log.Error(aeInnerException, "Error when auto-sync'ing when publishing");
+					}
+				}
+
+				throw;
+			}
+
+			Log.Verbose("Processed published manifest. Sending out event. MANIFEST_ID={0}, UID={1}", manifestId, manifestFetchTask.Result.uid.GetOrElse(""));
 		}
 	}
 
@@ -524,8 +672,8 @@ public class ContentService
 		if (!UNSUPPORTED_FILTERS_BEFORE_LOADING.Contains(filterType))
 			filterFunc = BuildFilterFunc(filterType, filters);
 
-		// Build a list of tasks for computing a ContentFile structure for each relevant content id in this manifest.  
-		var tasks =
+		// Build a list of tasks for computing a ContentFile structure for each relevant local content id.
+		var localFileTasks =
 			// For each existing file inside the content folder we care about, we'll have one entry.
 			Directory.EnumerateFiles(contentFolder)
 				// Only get the JSON files
@@ -535,21 +683,43 @@ public class ContentService
 				// Load the files that passed the filter into memory
 				.Select(async fp =>
 				{
-					// We got to do this so that we don't collide with other software editing the files on disk. 
-					var text = "";
-					var readText = false;
-					while (!readText || text == "")
+					// Content files may be temporarily locked or empty while another process writes them.
+					// A file deleted during this scan is no longer a local entry and must not block recovery.
+					string text = null;
+					for (var attempt = 1; attempt <= CONTENT_FILE_READ_MAX_ATTEMPTS; attempt++)
 					{
 						try
 						{
 							text = await File.ReadAllTextAsync(fp);
-							readText = true;
+							if (!string.IsNullOrEmpty(text))
+							{
+								break;
+							}
 						}
-						catch (IOException)
+						catch (FileNotFoundException)
 						{
-							readText = false;
-							text = "";
+							return (ContentFile?)null;
 						}
+						catch (DirectoryNotFoundException)
+						{
+							return (ContentFile?)null;
+						}
+						catch (IOException) when (attempt < CONTENT_FILE_READ_MAX_ATTEMPTS)
+						{
+							// Retry transient sharing violations and other short-lived I/O failures.
+						}
+
+						if (!File.Exists(fp))
+						{
+							return (ContentFile?)null;
+						}
+
+						if (attempt == CONTENT_FILE_READ_MAX_ATTEMPTS)
+						{
+							throw new IOException($"Content file remained unreadable after {CONTENT_FILE_READ_MAX_ATTEMPTS} attempts: {fp}");
+						}
+
+						await Task.Delay(CONTENT_FILE_READ_RETRY_DELAY_MS);
 					}
 
 					var id = Path.GetFileNameWithoutExtension(fp);
@@ -565,12 +735,13 @@ public class ContentService
 							LocalFilePath = fp,
 							Properties = properties,
 							Tags = json.GetProperty(ContentFile.JSON_NAME_TAGS),
-							FetchedFromManifestUid = json.GetProperty(ContentFile.JSON_NAME_REFERENCE_MANIFEST_ID).GetString(),
+							FetchedFromManifestUid = json.GetProperty(ContentFile.JSON_NAME_REFERENCE_MANIFEST_ID).GetString() ?? "",
+							Baseline = ReadBaseline(in json),
 							ReferenceContent = referenceContent,
 						};
 						contentFile.PropertiesChecksum = CalculateChecksum(in contentFile);
 
-						return contentFile;
+						return (ContentFile?)contentFile;
 					}
 					catch (Exception e)
 					{
@@ -578,38 +749,51 @@ public class ContentService
 						throw;
 					}
 				})
-				// We'll also have on entry for each entry in the reference manifest that is NOT represented in the local files.
-				.Concat(
-					localFiles.TargetManifest.entries
-						// Filter only the content types that do NOT exist locally
-						.Where(e =>
-						{
-							var expectedPath = Path.Combine(contentFolder, $"{e.contentId}.json");
-							return !File.Exists(expectedPath);
-						})
-						// Filter all content to only match the ones we care about.
-						.Where(fp => filterFunc(new ContentFile() { Id = fp.contentId }))
-						// Create a dummy ContentFile to represent the deleted file.
-						.Select(e => Task.FromResult(new ContentFile()
-						{
-							Id = e.contentId,
-							LocalFilePath = "",
-							Properties = JsonSerializer.Deserialize<JsonElement>("{}"),
-							Tags = JsonSerializer.SerializeToElement(e.tags),
-
-							// For deletions, this is set as the reference manifest because it doesn't matter what the reference manifest was before deletion.
-							// If someone publishes a manifest that has this guy in it, we'll auto sync it back up.
-							// Using the target manifest uid, simplifies other cases (such as the initial sync) so we use this. 
-							FetchedFromManifestUid = localFiles.TargetManifest.uid.GetOrElse(""),
-							PropertiesChecksum = e.version,
-							ReferenceContent = e,
-						}))
-				).ToList();
+				.ToList();
 
 		// Wait for all the content file tasks and return the list of ContentFile.
 		try
 		{
-			localFiles.ContentFiles = (await Task.WhenAll(tasks)).ToList();
+			var existingLocalFiles = (await Task.WhenAll(localFileTasks))
+				.Where(contentFile => contentFile.HasValue)
+				.Select(contentFile => contentFile.Value)
+				// A file can be deleted after its read finishes. Reconcile against the current disk
+				// state before deciding which remote entries need deletion placeholders.
+				.Where(contentFile => File.Exists(contentFile.LocalFilePath))
+				.ToList();
+			var reconciliation = !getLocalStateOnly
+				? await RememberReferences(manifestId, existingLocalFiles, localFiles.TargetManifest.uid.GetOrElse(""),
+					remoteIds: filters.Length == 0 ? localFiles.TargetManifest.entries.Select(entry => entry.contentId).ToHashSet() : null)
+				: null;
+			existingLocalFiles = existingLocalFiles.Where(file => File.Exists(file.LocalFilePath)).ToList();
+			var existingLocalContentIds = existingLocalFiles
+				.Select(contentFile => contentFile.Id)
+				.ToHashSet();
+
+			// Add one entry for each reference-manifest item that is not represented by a surviving
+			// local file. Doing this after local reads prevents a file from being represented as both
+			// locally present and locally deleted when the filesystem changes during the scan.
+			var deletedLocalFiles = localFiles.TargetManifest.entries
+				.Where(entry => !existingLocalContentIds.Contains(entry.contentId))
+				.Where(entry => filterFunc(new ContentFile { Id = entry.contentId }))
+				.Select(entry => new ContentFile
+				{
+					Id = entry.contentId,
+					LocalFilePath = "",
+					Properties = JsonSerializer.Deserialize<JsonElement>("{}"),
+					Tags = JsonSerializer.SerializeToElement(entry.tags),
+
+					// Retain the last acknowledged version even after the local file is deleted.
+					FetchedFromManifestUid = reconciliation != null && reconciliation.References.TryGetValue(entry.contentId, out var knownReference)
+						? knownReference : reconciliation?.ObservedManifestUid ?? localFiles.TargetManifest.uid.GetOrElse(""),
+					ReferenceIsUnknown = reconciliation == null || !reconciliation.References.ContainsKey(entry.contentId),
+					PropertiesChecksum = entry.version,
+					ReferenceContent = entry,
+				});
+
+			localFiles.ContentFiles = existingLocalFiles
+				.Concat(deletedLocalFiles)
+				.ToList();
 
 			// Filter after we've loaded the files into memory as the provided filter type can only be applied
 			// over the data IN the file. 
@@ -619,50 +803,28 @@ public class ContentService
 			// Gather all the distinct reference manifests.
 			localFiles.ReferenceManifestUids = localFiles.ContentFiles.Select(c => c.FetchedFromManifestUid).ToHashSet();
 
-			HashSet<string> newItemsOnRemote = new HashSet<string>();
+
 			// Fetch all the different reference manifests in parallel if we want not only the local state
 			if (!getLocalStateOnly)
 			{
-				var allRefsPromises = localFiles.ReferenceManifestUids.Select(rm => GetManifest(manifestId, rm)).ToArray();
+				var allRefsPromises = localFiles.ReferenceManifestUids.Select(rm => string.IsNullOrEmpty(rm) ? Task.FromResult(CreateFakeEmptyManifest()) : GetManifest(manifestId, rm)).ToArray();
 				ClientManifestJsonResponse[] clientManifestJsonResponses = await Task.WhenAll(allRefsPromises);
-				localFiles.ReferenceManifests = clientManifestJsonResponses.ToDictionary(g => g.uid.Value, g => g);
+				localFiles.ReferenceManifests = localFiles.ReferenceManifestUids.Zip(clientManifestJsonResponses, (uid, manifest) => (uid, manifest)).ToDictionary(pair => pair.uid, pair => pair.manifest);
 
-				if (latestManifest != null)
+				for (int i = 0; i < localFiles.ContentFiles.Count; i++)
 				{
-					ClientManifestJsonResponse latestManifestFromContent =
-						localFiles.ReferenceManifests.Values.Where(manifest => manifest.uid != latestManifest.uid && manifest.createdAt.HasValue)
-							.OrderBy(manifest => manifest.createdAt.Value)
-							.FirstOrDefault();
-
-					if (latestManifestFromContent != null)
-					{
-						var diffChanges = await _contentApi.GetManifestDiffs(manifestId, fromUid: latestManifestFromContent.uid, toUid: latestManifest.uid);
-						var getDiffTasks = diffChanges.diffs.Select(async diff => await _requester.CustomRequest(Method.GET, diff.diffUrl, parser: JObject.Parse));
-						var parsedDiffs = await Task.WhenAll(getDiffTasks);
-
-						foreach (JObject parsedDiff in parsedDiffs)
-						{
-							// check if 'changes' child exists before continuing
-							// 'changes' contain all diff changes for each changed manifest
-							if (parsedDiff["changes"] is not JObject changes)
-							{
-								continue;
-							}
-							// Check each content changed individually, checking for any that the changeType is 'added'
-							foreach (JProperty contentItem in changes.Properties())
-							{
-								string changeType = contentItem.Value["changeType"]?.ToString();
-								if (changeType == "added")
-								{
-									newItemsOnRemote.Add(contentItem.Name);
-								}
-							}
-						}
-					}
+					var file = localFiles.ContentFiles[i];
+					// A missing item absent from our first observation is a later remote addition.
+					if (file.ReferenceIsUnknown && localFiles.ReferenceManifests.TryGetValue(file.FetchedFromManifestUid, out var observed)
+					    && !observed.entries.Any(e => e.contentId == file.Id)) file.ReferenceIsUnknown = false;
+					file.ReferenceIsUnknown |= reconciliation.PendingPublishIds.Contains(file.Id) || string.IsNullOrEmpty(file.FetchedFromManifestUid) ||
+						_unavailableManifests.ContainsKey(GetCacheKeyForManifest(_requester.Cid, _requester.Pid, manifestId, file.FetchedFromManifestUid));
+					file.TargetManifestUid = localFiles.TargetManifest.uid.GetOrElse("");
+					localFiles.ContentFiles[i] = file;
 				}
-				
+
 				// Compute conflicts and update the state of the local file
-				ComputeCorrectSyncOp(localFiles, allowAutoSyncModified, allowAutoSyncDeleted, newItemsOnRemote, out var conflicts, out var autoSync, out var updateReference);
+				ComputeCorrectSyncOp(localFiles, allowAutoSyncModified, allowAutoSyncDeleted, new HashSet<string>(), out var conflicts, out var autoSync, out var updateReference);
 				for (int i = 0; i < localFiles.ContentFiles.Count; i++)
 				{
 					ContentFile localFilesContentFile = localFiles.ContentFiles[i];
@@ -674,6 +836,16 @@ public class ContentService
 				}
 			}
 
+			// A file may disappear while remote entries/references are being enumerated.
+			for (int i = 0; i < localFiles.ContentFiles.Count; i++)
+			{
+				var file = localFiles.ContentFiles[i];
+				if (!string.IsNullOrEmpty(file.LocalFilePath) && !File.Exists(file.LocalFilePath))
+				{
+					file.LocalFilePath = "";
+					localFiles.ContentFiles[i] = file;
+				}
+			}
 			localFiles.PerIdContentFiles = localFiles.ContentFiles.ToDictionary(g => g.Id, g => g);
 			return localFiles;
 		}
@@ -704,59 +876,180 @@ public class ContentService
 	///
 	/// For updates of existing files, there are no restrictions. 
 	/// </summary>
-	public async Task BulkSaveLocalContent(LocalContentFiles localCache, string[] contentIds, string[] contentProperties, CancellationToken cancellationToken = default)
-	{
-		var createdOrUpdatedDocs = new List<ContentFile>(contentIds.Length);
-		for (int i = 0; i < contentIds.Length; i++)
-		{
-			// This command does not create new content objects; so, we check if the given id already exists before proceeding.
-			string id = contentIds[i];
-			var newProperties = contentProperties[i];
-
-			if (!localCache.PerIdContentFiles.TryGetValue(id, out ContentFile file))
-			{
-				file = new ContentFile();
-				file.Id = id;
-				file.LocalFilePath = GetPathForContentId(id, localCache.ManifestId);
-				file.FetchedFromManifestUid = localCache.TargetManifest.uid.GetOrElse("");
-				file.ReferenceContent = null;
-				file.Tags = JsonSerializer.SerializeToElement(Array.Empty<string>(), GetContentFileSerializationOptions());
-			}
-
-			// Make sure this is serialized properly and sorted
-			var newPropsJson = JsonSerializer.Deserialize<JsonElement>(newProperties);
-			newPropsJson = JsonSerializer.SerializeToElement(newPropsJson, GetContentFileSerializationOptions());
-
-			// Set this as the new JsonElement for the content file.
-			file.Properties = newPropsJson;
-			file.PropertiesChecksum = CalculateChecksum(file);
-
-			// Store the content file
-			createdOrUpdatedDocs.Add(file);
-		}
-
-		// Save the actual created or updated content
-		await _fileSystemOperationSemaphore.WaitAsync(cancellationToken);
-		try
-		{
-			var contentFolder = EnsureContentPathForRealmExists(out _, _requester.Pid, localCache.ManifestId);
-			var updateTasks = createdOrUpdatedDocs.Select(d => SaveContentFile(contentFolder, d, cancellationToken));
-			await Task.WhenAll(updateTasks);
-		}
-		catch (Exception e)
-		{
-			var err = $"Failed to save Content. Errors:{e.Message}";
-			throw new CliException(err, 5, true);
-		}
-		finally
-		{
-			_fileSystemOperationSemaphore.Release();
-		}
-	}
+    public async Task BulkSaveLocalContent(LocalContentFiles localCache, string[] contentIds, string[] contentProperties,
+        CancellationToken cancellationToken = default, string[] originalFiles = null, string[] modelProperties = null, string[] expectedFileHashes = null)
+    {
+        var patch = originalFiles?.Length > 0 || modelProperties?.Length > 0;
+        var reviewed = expectedFileHashes?.Length > 0;
+        if (contentIds.Length != contentProperties.Length ||
+            patch && (originalFiles?.Length != contentIds.Length || modelProperties?.Length != contentIds.Length) ||
+            reviewed && (expectedFileHashes.Length != contentIds.Length || patch))
+        {
+            throw new CliException("Content save requires parallel properties and review/baseline arrays.");
+        }
+        await _fileSystemOperationSemaphore.WaitAsync(cancellationToken);
+        try
+        {
+            var contentFolder = EnsureContentPathForRealmExists(out _, _requester.Pid, localCache.ManifestId);
+            var updates = new List<ContentFile>();
+            for (var i = 0; i < contentIds.Length; i++)
+            {
+                var id = contentIds[i];
+                var path = GetPathForContentId(id, localCache.ManifestId);
+                var text = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken) : null;
+                if ((patch || reviewed) && text == null)
+                {
+                    throw new CliException("Content was deleted. Reload before saving.", ContentPropertyEdits.StaleEditExitCode, useStdOut: false);
+                }
+                if (reviewed && (string.IsNullOrEmpty(expectedFileHashes[i]) ||
+                    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant() != expectedFileHashes[i]))
+                {
+                    throw new CliException("Content changed after migration preview. Review the item again.", ContentPropertyEdits.StaleEditExitCode, useStdOut: false);
+                }
+                var file = text == null ? new ContentFile
+                {
+                    Tags = JsonSerializer.SerializeToElement(Array.Empty<string>()),
+                    FetchedFromManifestUid = localCache.TargetManifest?.uid.GetOrElse("")
+                } : JsonSerializer.Deserialize<ContentFile>(text, GetContentFileSerializationOptions());
+                file.Id = id;
+                file.LocalFilePath = path;
+                var properties = contentProperties[i];
+                if (patch)
+                {
+                    var original = System.Text.Json.Nodes.JsonNode.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(originalFiles[i])));
+                    properties = ContentPropertyEdits.Apply(original["properties"],
+                        System.Text.Json.Nodes.JsonNode.Parse(modelProperties[i]),
+                        System.Text.Json.Nodes.JsonNode.Parse(properties),
+                        System.Text.Json.Nodes.JsonNode.Parse(file.Properties.GetRawText())).ToJsonString();
+                }
+                var proposed = JsonSerializer.Deserialize<JsonElement>(properties);
+                if (proposed.ValueKind != JsonValueKind.Object)
+                {
+                    throw new CliException("Content properties must be an object.");
+                }
+                var previousChecksum = text == null ? null : CalculateChecksum(file);
+                file.Properties = proposed;
+                file.PropertiesChecksum = CalculateChecksum(file);
+                if (previousChecksum == file.PropertiesChecksum)
+                {
+                    continue;
+                }
+                updates.Add(file);
+            }
+            // Validate the complete request before writing any item. This lock coordinates service writers;
+            // external processes can still race filesystem writes, as with other content operations.
+            try
+            {
+                foreach (var file in updates)
+                {
+                    await SaveContentFile(contentFolder, file, cancellationToken);
+                }
+            }
+            catch (Exception e)
+            {
+                // Keep the exit code and message this command has always used for a failed write.
+                throw new CliException($"Failed to save Content. Errors:{e.Message}", 5, true);
+            }
+        }
+        finally { _fileSystemOperationSemaphore.Release(); }
+    }
 
 	/// <summary>
 	/// Publishes the local changes made to the given <paramref name="manifestId"/> to the current <see cref="IAppContext.Pid"/>.
 	///
+	/// Returns true for HTTP status codes that indicate a transient server-side
+	/// condition that is worth retrying: rate-limit (429) and gateway errors
+	/// (502, 503, 504).  Client errors (4xx except 429) and definitive server
+	/// errors are not retried.
+	private static bool IsTransientHttpStatus(long status) =>
+		status is 429 or 502 or 503 or 504;
+
+	/// <summary>
+	/// Posts a single content batch, automatically retrying up to
+	/// <see cref="CONTENT_PUBLISH_MAX_RETRIES"/> times on transient gateway
+	/// errors.  Delays follow an exponential back-off schedule (2 s, 4 s, 8 s)
+	/// with ±20 % random jitter to prevent thundering-herd retries when many
+	/// batches fail at the same moment.
+	/// </summary>
+	private static async Task<SaveContentResponse> PostBatchWithRetryAsync(
+		IContentApi contentApi, SaveContentRequest request)
+	{
+		var rng = new Random();
+		for (var attempt = 0; ; attempt++)
+		{
+			try
+			{
+				return await contentApi.Post(request);
+			}
+			catch (RequesterException ex)
+				when (IsTransientHttpStatus(ex.Status) && attempt < CONTENT_PUBLISH_MAX_RETRIES)
+			{
+				// 2^(attempt+1) seconds: 2 s, 4 s, 8 s — with ±20 % jitter.
+				var baseDelayMs = (int)Math.Pow(2, attempt + 1) * 1000;
+				var jitterMs    = rng.Next(-baseDelayMs / 5, baseDelayMs / 5);
+				var delayMs     = Math.Max(500, baseDelayMs + jitterMs);
+				Log.Warning(
+					"Content publish batch received HTTP {Status} (attempt {Attempt}/{MaxRetries}) —" +
+					" retrying in {Delay} ms.  Server: {Error}",
+					ex.Status, attempt + 1, CONTENT_PUBLISH_MAX_RETRIES, delayMs,
+					ex.RequestError?.message ?? ex.Message);
+				await Task.Delay(delayMs);
+			}
+			// Any non-transient exception (e.g. 413, 401) propagates immediately.
+		}
+	}
+
+	/// <summary>
+	/// Partitions <paramref name="items"/> into batches whose estimated serialized
+	/// JSON byte length stays at or below <paramref name="targetBytes"/>.
+	///
+	/// Each item is serialised individually to measure its contribution to the
+	/// request body.  Batches are built greedily: items are appended to the
+	/// current batch until the next item would push the total past
+	/// <paramref name="targetBytes"/>, at which point the batch is flushed and a
+	/// new one is started.  An item that is larger than
+	/// <paramref name="targetBytes"/> on its own is always emitted as a
+	/// single-item batch rather than being dropped.
+	/// </summary>
+	private static IEnumerable<ContentDefinition[]> BuildSizeAwareBatches(
+		IEnumerable<ContentDefinition> items, long targetBytes, int maxItemsPerBatch)
+	{
+ 		var batch = new List<ContentDefinition>();
+		long batchBytes = 0;
+
+		foreach (var item in items)
+		{
+			// Serialise the item in isolation to get a byte-accurate estimate.
+			var itemJson = JsonSerializable.ToJson(item);
+			var itemBytes = Encoding.UTF8.GetByteCount(itemJson);
+			// Each item after the first is preceded by a comma separator.
+			var separatorBytes = batch.Count > 0 ? 1 : 0;
+
+			var projectedTotal = batchBytes + separatorBytes + itemBytes;
+
+			// Flush when either constraint would be violated: byte budget or item count.
+			// The item-count cap prevents server-side processing timeouts for catalogs
+			// of many tiny items that would otherwise be well under the byte limit.
+			var byteLimitReached = batch.Count > 0 && projectedTotal > targetBytes;
+			var itemLimitReached = batch.Count >= maxItemsPerBatch;
+
+			if (byteLimitReached || itemLimitReached)
+			{
+				yield return batch.ToArray();
+				batch.Clear();
+				batchBytes = 0;
+			}
+
+			batch.Add(item);
+			// separatorBytes for this item become 0 when it is the first in a
+			// fresh batch, but the next item will pay a comma.
+			batchBytes += (batch.Count == 1 ? 0 : 1) + itemBytes;
+		}
+
+		if (batch.Count > 0)
+			yield return batch.ToArray();
+	}
+
 	/// First, this checks if the last manifest we pulled is the same as the last manifest anyone published to that realm.
 	/// If it isn't we error out with <see cref="ERR_CODE_PUBLISH_FAILED_INVALID_REFERENCE_MANIFEST"/>.
 	///
@@ -768,7 +1061,7 @@ public class ContentService
 		_publishProcessedCount = 0;
 		
 		// Get the latest manifest id and generate the diff against local files. 
-		var latestManifest = await GetManifest(manifestId);
+		var latestManifest = await GetManifest(manifestId, replaceLatest: true);
 		var localAgainstLatest = await GetAllContentFiles(latestManifest, manifestId);
 
 		// If we have any conflicting modifications over the latest remote manifest, let's block the publish.  
@@ -776,11 +1069,13 @@ public class ContentService
 		{
 			var conflicted = localAgainstLatest.ContentFiles.Where(c => c.IsInConflict).Select(c => c.Id);
 			throw new CliException(
-				"You have conflicting changes that were made against an older manifest. " +
-				$"Please run `dotnet beam content sync --sync-conflicts --filter {string.Join(",", conflicted)}` (this will discard all your local changes for the conflicting files)." +
-				$"If you'd like, you can then re-apply your local ones before publishing. ",
+				"You have conflicting changes that were made against an older manifest." +
+				$" Review the conflicting items, then run `dotnet beam content resolve --manifest-ids {manifestId} --filter-type ExactIds --filter {string.Join(",", conflicted)}`" +
+				" with `--use local` to keep your local version or `--use realm` to replace it with the published version (discarding local changes for the selected items).",
 				ERR_CODE_PUBLISH_FAILED_INVALID_REFERENCE_MANIFEST, true);
 		}
+
+		RequireReconciled(localAgainstLatest);
 
 		// Now, we compute our status against the latest manifest and get ONLY the files that weren't deleted (these are the ones that will be included in the new manifest).
 		// We need to send all Up To Date because the new manifest will replace the old one, and it needs to have all contents
@@ -830,56 +1125,73 @@ public class ContentService
 			}).ToArray();
 
 		
-		var batches = changedContentDefinitions.Chunk(CliConstants.CONTENT_PUBLISH_BATCH_SIZE);
+		// Split into size-aware batches targeting ~1 MiB each.
+		// This keeps individual requests well within the
+		// rejection threshold for both large-item and small-item catalogs, while
+		// producing far fewer requests than the old fixed-count (20 items) approach did for
+		// small items.
+		var batches = BuildSizeAwareBatches(changedContentDefinitions, CONTENT_PUBLISH_TARGET_BATCH_BYTES, CONTENT_PUBLISH_MAX_ITEMS_PER_BATCH);
+
+		// Throttle concurrent POSTs to avoid overwhelming the connection pool
+		// and the gateway, regardless of how many batches were produced.
+		var semaphore = new SemaphoreSlim(CONTENT_PUBLISH_MAX_CONCURRENCY);
+
 		// Then we save them to S3
 		Task<SaveContentResponse>[] saveContentRequestsTasks = batches.Select(async contentDefinitions =>
 			{
-				var contentProgressUpdateData = new ContentProgressUpdateData()
-				{
-					contentName = string.Join(", ", contentDefinitions.Select(item => item.id)),
-					totalItems = changedContentDefinitions.Length,
-				};
-			
-				var saveRequest = new SaveContentRequest() { content = contentDefinitions };
-				SaveContentResponse saveResponse;
+				await semaphore.WaitAsync();
 				try
 				{
-					saveResponse = await _contentApi.Post(saveRequest);
-				}
-				catch (Exception exception)
-				{
-					contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_SyncError;
-					contentProgressUpdateData.errorMessage = exception.Message;
+					var contentProgressUpdateData = new ContentProgressUpdateData()
+					{
+						contentName = string.Join(", ", contentDefinitions.Select(item => item.id)),
+						totalItems = changedContentDefinitions.Length,
+					};
+
+					var saveRequest = new SaveContentRequest() { content = contentDefinitions };
+					SaveContentResponse saveResponse;
+					try
+					{
+						saveResponse = await PostBatchWithRetryAsync(_contentApi, saveRequest);
+					}
+					catch (Exception exception)
+					{
+						contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_SyncError;
+						contentProgressUpdateData.errorMessage = exception.Message;
+						onProgressUpdateAction?.Invoke(contentProgressUpdateData);
+						throw;
+					}
+
+					contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_PublishComplete;
 					onProgressUpdateAction?.Invoke(contentProgressUpdateData);
-					throw;
+
+					// Use actual batch item count, not the old fixed constant.
+					Interlocked.Add(ref _publishProcessedCount, contentDefinitions.Length);
+
+					contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_UpdateProcessedItemCount;
+					contentProgressUpdateData.processedItems = _publishProcessedCount;
+					onProgressUpdateAction?.Invoke(contentProgressUpdateData);
+
+					return saveResponse;
 				}
-			
-
-				contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_PublishComplete;
-				onProgressUpdateAction?.Invoke(contentProgressUpdateData);
-
-				Interlocked.Add(ref _publishProcessedCount, CliConstants.CONTENT_PUBLISH_BATCH_SIZE);
-				
-				contentProgressUpdateData.EventType = ContentProgressUpdateData.EVT_TYPE_UpdateProcessedItemCount;
-				contentProgressUpdateData.processedItems = _publishProcessedCount;
-				onProgressUpdateAction?.Invoke(contentProgressUpdateData);
-			
-				return saveResponse;
+				finally
+				{
+					semaphore.Release();
+				}
 			}).ToArray();
 
-		SaveContentResponse[] saveContentResponses = Array.Empty<SaveContentResponse>();
+		SaveContentResponse[] saveContentResponses;
 		try
 		{
-			for (int index = 0; index < saveContentRequestsTasks.Length; index++)
-			{
-				saveContentResponses = await Task.WhenAll(saveContentRequestsTasks);
-			}
+			saveContentResponses = await Task.WhenAll(saveContentRequestsTasks);
 		}
 		catch (Exception e)
 		{
-			// Handle failure case by just stopping here and erroring out
-			throw new CliException($"Failed to save the local content. Please try again. EXCEPTION={e.Data}");
-			
+			// Unwrap AggregateException so the message contains the real failure.
+			var inner = e is AggregateException agg ? (agg.InnerException ?? e) : e;
+			throw new CliException(
+				$"Failed to save the local content after {CONTENT_PUBLISH_MAX_RETRIES} retries." +
+				$" Please try again. {inner.GetType().Name}: {inner.Message}");
 		}
 		
 		// Prepare the save manifest request using the response from the save content request.
@@ -897,27 +1209,57 @@ public class ContentService
 					checksum = c.checksum,
 					type = c.type.ToString().ToLower(),
 					tags = new OptionalArrayOfString(c.tags),
-					uri = c.id,
+					uri = c.uri,
 					visibility = c.visibility.ToString().ToLower()
 				}).ToArray()
 		};
 		
+		// The platform returns the content version it assigned to each item, repeated once per visibility.
+		var publishedVersions = saveContentResponses
+			.SelectMany(response => response.content)
+			.GroupBy(c => c.id)
+			.ToDictionary(g => g.Key, g => g.First().version);
+
 		// Update the local reference manifest
 		try
 		{
+			var currentManifest = await GetManifest(manifestId, replaceLatest: true);
+			if (currentManifest.uid.GetOrElse("") != latestManifest.uid.GetOrElse(""))
+				throw new CliException("Publishing blocked: the realm changed during publishing. Refresh and reconcile before retrying.", ERR_CODE_PUBLISH_FAILED_INVALID_REFERENCE_MANIFEST, true);
+			// A lost response or failed local write must not make an unacknowledged publication safe to retry.
+			await UpdateReconciliation(manifestId, state =>
+			{
+				state.PendingPublishIds.UnionWith(localAgainstLatest.ContentFiles.Select(file => file.Id));
+				return true;
+			});
 			var postRequestResult = await _contentApi.PostManifest(saveManifestRequest);
-			
-			// Make published contents manifest references synchronized with remote.
 			string contentFolder = EnsureContentPathForRealmExists(out var created, _requester.Pid, manifestId);
 			Debug.Assert(!created, "This should never happen. If does, this is a bug --- please report it to Beamable.");
-			var saveTasks = new List<Task>();
-			foreach (ContentFile c in changedContents)
+			var changedIds = changedContents.Select(file => file.Id).ToHashSet();
+			// The server confirmed these unchanged items/deletions; acknowledge them before any fallible local rewrite.
+			await RememberReferences(manifestId, localAgainstLatest.ContentFiles.Where(file => !changedIds.Contains(file.Id)).Select(file =>
 			{
-				ContentFile contentFile = c;
-				saveTasks.Add(SaveContentFile(contentFolder, contentFile));
+				file.FetchedFromManifestUid = postRequestResult.uid;
+				file.ReferenceIsUnknown = false;
+				return file;
+			}), postRequestResult.uid, confirmed: true);
+			var saved = new ConcurrentBag<ContentFile>();
+			try
+			{
+				await Task.WhenAll(changedContents.Select(async file =>
+				{
+					file.FetchedFromManifestUid = postRequestResult.uid;
+					file.ReferenceIsUnknown = false;
+					if (publishedVersions.TryGetValue(file.Id, out var publishedVersion))
+						file.Baseline = new ContentBaseline(file.PropertiesChecksum, publishedVersion);
+					await SaveContentFile(contentFolder, file);
+					saved.Add(file);
+				}));
 			}
-
-			await Task.WhenAll(saveTasks);
+			finally
+			{
+				if (!saved.IsEmpty) await RememberReferences(manifestId, saved, postRequestResult.uid, confirmed: true);
+			}
 		}
 		catch (RequesterException e)
 		{
@@ -950,10 +1292,11 @@ public class ContentService
 	public async Task<ContentSyncReport> SyncLocalContent(AppLifecycle lifecycle, string manifestId,
 		ContentFilterType filterType = ContentFilterType.ExactIds, string[] filters = null,
 		bool deleteCreated = true, bool syncModified = true, bool forceSyncConflicts = true, bool syncDeleted = true,
-		string referenceManifestUid = "", Action<ContentProgressUpdateData> onContentSyncProgressUpdate = null)
+		string referenceManifestUid = "", Action<ContentProgressUpdateData> onContentSyncProgressUpdate = null,
+		int downloadMaxParallelCount = DEFAULT_CONTENT_DOWNLOAD_MAX_CONCURRENCY)
 	{
 		var targetManifest = await GetManifest(manifestId, referenceManifestUid, replaceLatest: string.IsNullOrEmpty(referenceManifestUid));
-		return await SyncLocalContent(targetManifest, manifestId, filterType, filters, deleteCreated, syncModified, forceSyncConflicts, syncDeleted, onContentSyncProgressUpdate, lifecycle.CancellationToken);
+		return await SyncLocalContent(targetManifest, manifestId, filterType, filters, deleteCreated, syncModified, forceSyncConflicts, syncDeleted, onContentSyncProgressUpdate, lifecycle.CancellationToken, downloadMaxParallelCount);
 	}
 
 	/// <summary>
@@ -962,7 +1305,8 @@ public class ContentService
 	public async Task<ContentSyncReport> SyncLocalContent(ClientManifestJsonResponse targetManifest, string manifestId,
 		ContentFilterType filterType = ContentFilterType.ExactIds, string[] filters = null,
 		bool syncCreated = true, bool syncModified = true, bool forceSyncConflicts = true, bool syncDeleted = true,
-		Action<ContentProgressUpdateData> onContentSyncProgressUpdate = null, CancellationToken cancellationToken = default)
+		Action<ContentProgressUpdateData> onContentSyncProgressUpdate = null, CancellationToken cancellationToken = default,
+		int downloadMaxParallelCount = DEFAULT_CONTENT_DOWNLOAD_MAX_CONCURRENCY)
 	{
 		// Reset processed count when calling SyncLocalContent method
 		_syncProcessedCount = 0;
@@ -981,17 +1325,13 @@ public class ContentService
 		// If given a list of content ids, will ONLY download the given ids
 		// When ignore conflicts is true, we won't download content that is currently in conflict.
 		var contentToDownload = localContentRelativeToNewManifest.ContentFiles
-			.Where(c => forceSyncConflicts ? c.IsInConflict || c.CanAutoSync : c.CanAutoSync)
+			.Where(c => c.ReferenceContent != null && ((syncModified && c.ChangeKind == ContentChangeKind.Unknown) ||
+				(forceSyncConflicts ? c.IsInConflict || c.CanAutoSync : c.CanAutoSync)))
 			.ToArray();
 
 		// Get the list of created content we need to delete (if requested).
 		var contentToDelete = localContentRelativeToNewManifest.ContentFiles
-			.Where(c => syncCreated && c.GetStatus().HasFlag(ContentStatus.Created))
-			.ToArray();
-
-		// Get the list of content that is up-to-date but the referenceManifestUid is not pointing at the latest one (so we can update the reference).
-		var contentToUpdateManifestReference = localContentRelativeToNewManifest.ContentFiles
-			.Where(c => c.CanUpdateReferenceWithTarget)
+			.Where(c => (c.IsInConflict ? forceSyncConflicts : syncCreated) && c.GetStatus().HasFlag(ContentStatus.Created))
 			.ToArray();
 
 		// Update our sync report with what we intended to do
@@ -1003,10 +1343,14 @@ public class ContentService
 		
 		// Download and overwrite the local content for things that have changed based on the hash or don't exist.
 		int totalItems = contentToDownload.Length + contentToDelete.Length;
+		using var contentDownloadSemaphore = downloadMaxParallelCount > 0 ? new SemaphoreSlim(downloadMaxParallelCount) : null;
 		var downloadPromises = contentToDownload.Select(async c => 
 		{
-			Log.Verbose("Downloading content with id. ID={Id}", c.Id);
-			
+			if (contentDownloadSemaphore != null)
+			{
+				await contentDownloadSemaphore.WaitAsync(cancellationToken);
+			}
+
 			ContentProgressUpdateData contentProgress = new ContentProgressUpdateData
 			{
 				totalItems = totalItems, 
@@ -1016,8 +1360,7 @@ public class ContentService
 			JsonElement customRequest;
 			try
 			{
-				customRequest = await _requester.CustomRequest(Method.GET, c.ReferenceContent.uri,
-					parser: s => JsonSerializer.Deserialize<JsonElement>(s));
+				customRequest = await DownloadContentFile(c, cancellationToken);
 			}
 			catch (HttpRequesterException exception)
 			{
@@ -1025,6 +1368,17 @@ public class ContentService
 				contentProgress.errorMessage = exception.Message;
 				onContentSyncProgressUpdate?.Invoke(contentProgress);
 				throw;
+			}
+			catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+			{
+				contentProgress.EventType = ContentProgressUpdateData.EVT_TYPE_SyncError;
+				contentProgress.errorMessage = exception.Message;
+				onContentSyncProgressUpdate?.Invoke(contentProgress);
+				throw;
+			}
+			finally
+			{
+				contentDownloadSemaphore?.Release();
 			}
 
 			contentProgress.EventType = ContentProgressUpdateData.EVT_TYPE_SyncComplete;
@@ -1072,103 +1426,151 @@ public class ContentService
 		var contentFolder = EnsureContentPathForRealmExists(out var created, _requester.Pid, manifestId);
 		Debug.Assert(!created, "This should never happen. If does, this is a bug --- please report it to Beamable.");
 
-		// Save the downloaded content to disk (this is locked by this semaphore so it doesn't interfere with other function calls that might be triggered simultaneously).
-		await _fileSystemOperationSemaphore.WaitAsync();
-
-		var contentProgress = new ContentProgressUpdateData
-		{
-			totalItems = totalItems, 
-		};
-		
-		// Delete any files flagged for deletion, if any.
-		foreach (var c in contentToDelete)
-		{
-			try
-			{
-				File.Delete(c.LocalFilePath);
-			}
-			catch (Exception exception)
-			{
-				contentProgress.EventType = ContentProgressUpdateData.EVT_TYPE_SyncError;
-				contentProgress.errorMessage = exception.Message;
-				onContentSyncProgressUpdate?.Invoke(contentProgress);
-				throw;
-			}
-			
-			contentProgress.EventType = ContentProgressUpdateData.EVT_TYPE_SyncComplete;
-			contentProgress.contentName = c.Id;
-			onContentSyncProgressUpdate?.Invoke(contentProgress);
-			
-			Interlocked.Increment(ref _syncProcessedCount);
-			
-			contentProgress.EventType = ContentProgressUpdateData.EVT_TYPE_UpdateProcessedItemCount;
-			contentProgress.processedItems = _syncProcessedCount;
-			onContentSyncProgressUpdate?.Invoke(contentProgress);
-		}
-
-		var saveTasks = new List<Task>();
-		foreach (var (c, j) in downloadedContent)
-		{
-			var contentFile = c;
-			contentFile.Properties = j.GetProperty("properties");
-			contentFile.Tags = JsonSerializer.SerializeToElement(c.ReferenceContent.tags);
-			contentFile.FetchedFromManifestUid = targetManifestUid;
-			saveTasks.Add(SaveContentFile(contentFolder, contentFile, cancellationToken));
-		}
-
-		// Make the Up-to-Date content files reference the manifest to which we just synchronized.
-		foreach (var c in contentToUpdateManifestReference)
-		{
-			var contentFile = c;
-			// In some cases of conflict resolution the Reference Content could be null.
-			if (c.ReferenceContent != null)
-			{
-				contentFile.Tags = JsonSerializer.SerializeToElement(c.ReferenceContent.tags);
-			}
-			contentFile.FetchedFromManifestUid = targetManifestUid;
-			saveTasks.Add(SaveContentFile(contentFolder, contentFile, cancellationToken));
-		}
-
-		// If any problem happens while we are saving to disk, let's undo the pull operation and log out the exceptions.
+		// Keep the scan lock through successful writes and their acknowledgement, including failure paths.
+		await _fileSystemOperationSemaphore.WaitAsync(cancellationToken);
+		var completed = new ConcurrentBag<ContentFile>();
 		try
 		{
-			await Task.WhenAll(saveTasks);
+			foreach (var file in contentToDelete)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				File.Delete(file.LocalFilePath);
+				var acknowledged = file;
+				acknowledged.FetchedFromManifestUid = targetManifestUid;
+				acknowledged.ReferenceIsUnknown = false;
+				completed.Add(acknowledged);
+				onContentSyncProgressUpdate?.Invoke(new ContentProgressUpdateData
+				{
+					EventType = ContentProgressUpdateData.EVT_TYPE_SyncComplete,
+					contentName = file.Id, totalItems = totalItems
+				});
+				onContentSyncProgressUpdate?.Invoke(new ContentProgressUpdateData
+				{
+					EventType = ContentProgressUpdateData.EVT_TYPE_UpdateProcessedItemCount,
+					processedItems = Interlocked.Increment(ref _syncProcessedCount), totalItems = totalItems
+				});
+			}
+			await Task.WhenAll(downloadedContent.Select(async pair =>
+			{
+				var file = pair.localContent;
+				file.Properties = pair.downloadedContent.GetProperty("properties");
+				file.Tags = JsonSerializer.SerializeToElement(file.ReferenceContent.tags);
+				file.FetchedFromManifestUid = targetManifestUid;
+				file.ReferenceIsUnknown = false;
+				file.PropertiesChecksum = CalculateChecksum(in file);
+				file.Baseline = new ContentBaseline(file.PropertiesChecksum, file.ReferenceContent.version);
+				await SaveContentFile(contentFolder, file, cancellationToken);
+				completed.Add(file);
+			}));
+			var replacedIds = completed.Select(file => file.Id).ToHashSet();
+			await AdvanceManifestReferences(contentFolder, localContentRelativeToNewManifest.ContentFiles.Where(file => !replacedIds.Contains(file.Id)), targetManifestUid, cancellationToken, manifestId);
 			return report;
-		}
-		catch (Exception e)
-		{
-			// Let's just print out all the exceptions
-			if (e is AggregateException ae)
-			{
-				foreach (var aeInnerException in ae.InnerExceptions)
-				{
-					Log.Fatal(aeInnerException, $"Error when saving content files. Undoing pull operation. EXCEPTION={aeInnerException}");
-				}
-			}
-			else
-			{
-				Log.Fatal(e, $"Error when saving content files. Undoing pull operation. EXCEPTION={e}");
-			}
-
-			// If any content failed, we re-write undo all the changes by re-serializing all the local content that we had before we downloaded.
-			// This makes the operation atomic.
-			var undoPullTasks = contentToDownload.Union(contentToDelete)
-				.Where(c => c.GetStatus().HasFlag(ContentStatus.Deleted) | c.GetStatus().HasFlag(ContentStatus.Modified))
-				.Select(async contentFile =>
-				{
-					var fileName = Path.Combine(contentFolder, $"{contentFile.Id}.json");
-					var fileContents = JsonSerializer.Serialize(contentFile, GetContentFileSerializationOptions());
-					await DirectoryUtils.WriteUtf8FileAsync(fileName, fileContents, cancellationToken);
-				}).ToArray();
-
-			await Task.WhenAll(undoPullTasks);
-
-			throw new CliException("Something went wrong when synchronizing your local content. Please look at the logs for details.");
 		}
 		finally
 		{
-			_fileSystemOperationSemaphore.Release();
+			try
+			{
+				// Only completed writes/deletions are acknowledged; failures never manufacture a rollback file.
+				if (!completed.IsEmpty) await RememberReferences(manifestId, completed, targetManifestUid, confirmed: true);
+			}
+			finally { _fileSystemOperationSemaphore.Release(); }
 		}
+	}
+
+	/// <summary>
+	/// Downloads a single content file from its remote content URI with transient retry handling.
+	/// </summary>
+	/// <remarks>
+	/// Content sync may download hundreds or thousands of small files. This path keeps those downloads off the generic requester so Unity does not receive a verbose log event for every response body.
+	/// </remarks>
+	private async Task<JsonElement> DownloadContentFile(ContentFile contentFile, CancellationToken cancellationToken)
+	{
+		for (var attempt = 1; attempt <= CONTENT_DOWNLOAD_MAX_ATTEMPTS; attempt++)
+		{
+			try
+			{
+				using var response = await _contentDownloadClient.GetAsync(contentFile.ReferenceContent.uri, cancellationToken);
+				await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+				using var reader = new StreamReader(stream, Encoding.UTF8);
+				var rawResponse = await reader.ReadToEndAsync();
+
+				if (!response.IsSuccessStatusCode)
+				{
+					throw new RequesterException("Cli", Method.GET.ToReadableString(), contentFile.ReferenceContent.uri, (int)response.StatusCode, rawResponse);
+				}
+
+				return JsonSerializer.Deserialize<JsonElement>(rawResponse);
+			}
+			catch (Exception exception) when (!cancellationToken.IsCancellationRequested && IsTransientContentDownloadException(exception) && attempt < CONTENT_DOWNLOAD_MAX_ATTEMPTS)
+			{
+				var delay = GetContentDownloadRetryDelay(attempt);
+				Log.Warning($"Transient content download failure. Retrying content-id=[{contentFile.Id}] attempt=[{attempt + 1}/{CONTENT_DOWNLOAD_MAX_ATTEMPTS}] delay-ms=[{delay.TotalMilliseconds}] error=[{exception.GetType().Name}] message=[{exception.Message}]");
+				await Task.Delay(delay, cancellationToken);
+			}
+		}
+
+		throw new InvalidOperationException($"Content download retry loop exited unexpectedly. content-id=[{contentFile.Id}]");
+	}
+
+	/// <summary>Read published content with the same retry policy used by content sync.</summary>
+	public async Task<string> DownloadPublishedContent(ClientContentInfoJson reference, CancellationToken cancellationToken)
+	{
+		var file = new ContentFile { Id = reference.contentId, ReferenceContent = reference };
+		return (await DownloadContentFile(file, cancellationToken)).GetRawText();
+	}
+
+	/// <summary>
+	/// Creates the HTTP handler used by the shared content download client.
+	/// </summary>
+	/// <remarks>
+	/// The sync command owns concurrency limits separately, so the handler allows a high per-server connection ceiling.
+	/// </remarks>
+	private static HttpClientHandler CreateContentDownloadHandler()
+	{
+		return new HttpClientHandler
+		{
+			MaxConnectionsPerServer = int.MaxValue,
+			UseCookies = false
+		};
+	}
+
+	/// <summary>
+	/// Calculates exponential retry delay with jitter for a failed content download attempt.
+	/// </summary>
+	private static TimeSpan GetContentDownloadRetryDelay(int failedAttempt)
+	{
+		var exponentialDelayMs = CONTENT_DOWNLOAD_RETRY_BASE_DELAY_MS * (1 << (failedAttempt - 1));
+		var jitterMs = Random.Shared.Next(0, CONTENT_DOWNLOAD_RETRY_JITTER_MS);
+		return TimeSpan.FromMilliseconds(exponentialDelayMs + jitterMs);
+	}
+
+	/// <summary>
+	/// Determines whether a content download failure is likely caused by temporary transport or service pressure
+	/// and should be retried instead of failing the entire sync operation.
+	/// </summary>
+	/// <remarks>
+	/// Content sync can download hundreds or thousands of small files in parallel. In that scenario, occasional
+	/// TLS/socket resets, timeouts, rate limits, or temporary server errors can happen even when the content is valid.
+	/// Retrying only those transient failures prevents one short-lived network issue from aborting the full sync.
+	/// </remarks>
+	private static bool IsTransientContentDownloadException(Exception exception)
+	{
+		if (exception is RequesterException requesterException)
+		{
+			return requesterException.Status is 408 or 429 || requesterException.Status >= 500 && requesterException.Status < 600;
+		}
+
+		if (exception is HttpRequestException || exception is TimeoutException)
+		{
+			return true;
+		}
+
+		if (exception is TaskCanceledException)
+		{
+			return true;
+		}
+
+		return exception.InnerException != null && IsTransientContentDownloadException(exception.InnerException);
 	}
 
 
@@ -1373,22 +1775,14 @@ public class ContentService
 		{
 			var contentFile = file.ContentFiles.ElementAt(i);
 
-			var referenceContentFile = file.ReferenceManifests.TryGetValue(contentFile.FetchedFromManifestUid, out var m) ? contentFile.ChangeReference(m) : contentFile.ChangeReference(null);
+			var referenceContentFile = contentFile.ChangeReference(file.ReferenceManifests[contentFile.FetchedFromManifestUid]);
 
 			var statusAgainstTarget = contentFile.GetStatus();
 			var statusAgainstReference = referenceContentFile.GetStatus();
 
-			// A conflict occurs whenever all of these are true:
-			// A. A local change existed against our reference manifest.
-			var localChangeExisted = statusAgainstReference == ContentStatus.Modified;
-			// B. The local changed content that we have does not match the one in the new target manifest
-			var localChangeDoesNotMatch = statusAgainstTarget == ContentStatus.Modified;
-			// C. There is a change between our reference manifest and the new target manifest.
-			var wasChangedFromReference = localChangeExisted && localChangeDoesNotMatch &&
-			                              contentFile.ReferenceContent.checksum.GetOrElse("") != referenceContentFile.ReferenceContent.checksum.GetOrElse("");
-
-			// If all the above is true, this is a conflict.
-			var wasConflict = localChangeExisted && localChangeDoesNotMatch && wasChangedFromReference;
+			contentFile.ChangeKind = ClassifyChange(contentFile, referenceContentFile);
+			var wasConflict = contentFile.ChangeKind == ContentChangeKind.Conflict;
+			file.ContentFiles[i] = contentFile;
 			if (wasConflict)
 			{
 				conflictedContent.Add(contentFile.Id);
@@ -1404,7 +1798,7 @@ public class ContentService
 				// C. If we want to syncModified and the status against target is modified
 				var caseC = allowModifiedInAutoSync && statusAgainstTarget is ContentStatus.Modified;
 				// D. If the content is newly created on the latest manifest we should auto sync it
-				var caseD = statusAgainstTarget is ContentStatus.Deleted && newItemsOnRemote.Contains(contentFile.Id);
+				var caseD = contentFile.ChangeKind == ContentChangeKind.IncomingAddition;
 				
 				// If either of the above cases are true, we can auto-sync this content.
 				if (caseA || caseB || caseC || caseD) canAutoSync.Add(contentFile.Id);
@@ -1416,8 +1810,8 @@ public class ContentService
 				// B. Our local content has changes relative to our current reference AND it was not a conflict. 
 				caseB = statusAgainstReference is ContentStatus.Modified && isManifestReferenceWrong;
 				// C. Our local content does not exist in the reference manifest AND it was not a conflict (it just shows up as a creation now referencing the latest manifest) 
-				caseC = statusAgainstReference is ContentStatus.Created && isManifestReferenceWrong;
-				if (caseA || caseB || caseC) canUpdateReferenceToTargetWithoutDownload.Add(contentFile.Id);
+				caseC = contentFile.ChangeKind == ContentChangeKind.LocalEdit && statusAgainstReference is ContentStatus.Created && isManifestReferenceWrong;
+				if ((caseA || caseB || caseC) && !NeedsReconciliation(contentFile) && !string.IsNullOrEmpty(contentFile.LocalFilePath)) canUpdateReferenceToTargetWithoutDownload.Add(contentFile.Id);
 			}
 		}
 	}
@@ -1536,25 +1930,35 @@ public class ContentService
 	}
 
 	/// <summary>
-	/// Utility function that saves the given <see cref="ContentFile"/> to the given folder.
+	/// Advances acknowledged references without changing local properties or tags.
 	/// </summary>
-	public async Task SaveContentFile(string contentFolder, ContentFile f, CancellationToken token = default)
+	public async Task AdvanceManifestReferences(string contentFolder, IEnumerable<ContentFile> files, string targetManifestUid,
+		CancellationToken token = default, string manifestId = "global")
 	{
+		var saved = new ConcurrentBag<ContentFile>();
 		try
 		{
-			var fileName = Path.Combine(contentFolder, $"{f.Id}.json");
-			var fileContents = JsonSerializer.Serialize(f, GetContentFileSerializationOptions());
-			await DirectoryUtils.WriteUtf8FileAsync(fileName, fileContents, token);
+			await Task.WhenAll(files.Where(c => c.CanUpdateReferenceWithTarget).Select(async file =>
+			{
+				if (file.ReferenceContent != null && !file.IsPropertiesDiff())
+					file.Baseline = new ContentBaseline(file.PropertiesChecksum, file.ReferenceContent.version);
+				file.FetchedFromManifestUid = targetManifestUid;
+				await SaveContentFile(contentFolder, file, token);
+				saved.Add(file);
+			}));
 		}
-		catch (OperationCanceledException)
+		finally
 		{
-			// let it go
-			Log.Information("For some reason operation was cancelled.");
+			if (!saved.IsEmpty) await RememberReferences(manifestId, saved, targetManifestUid, confirmed: true);
 		}
-		catch(Exception exception)
-		{
-			Console.WriteLine(exception.Message);
-		}
+	}
+
+	public async Task SaveContentFile(string contentFolder, ContentFile f, CancellationToken token = default)
+	{
+		token.ThrowIfCancellationRequested();
+		var fileName = Path.Combine(contentFolder, $"{f.Id}.json");
+		var fileContents = JsonSerializer.Serialize(f, GetContentFileSerializationOptions());
+		await DirectoryUtils.WriteUtf8FileAsync(fileName, fileContents, token);
 	}
 
 	/// <summary>
@@ -1586,13 +1990,25 @@ public class ContentService
 				Tags = tags,
 				TagsStatus = tags.Select(t => (int)tagStatus[t]).ToArray(),
 				CurrentStatus = (int)file.GetStatus(),
+				ChangeKind = (int)file.ChangeKind,
 				IsInConflict = file.IsInConflict,
 				JsonFilePath = file.LocalFilePath,
 				ReferenceManifestUid = file.FetchedFromManifestUid,
+				TargetManifestUid = file.TargetManifestUid,
 				LatestUpdateAtDate = file.GetLastUpdateAt(),
 			};
 		});
 	}
+
+	/// <summary>
+	/// Reads the locally derived baseline off a parsed content file, if it carries a well-formed one.
+	/// </summary>
+	private static ContentBaseline? ReadBaseline(in JsonElement json) =>
+		json.TryGetProperty(ContentFile.JSON_NAME_BASELINE, out var baseline)
+		&& baseline.ValueKind == JsonValueKind.String
+		&& ContentBaseline.TryDecode(baseline.GetString(), out var value)
+			? value
+			: null;
 
 	/// <summary>
 	/// Serializes just the <see cref="ContentFile.Properties"/> object.
@@ -1647,7 +2063,17 @@ public class ContentService
 	/// </summary>
 	public static JsonSerializerOptions GetContentFileSerializationOptions(bool indent = true)
 	{
-		return new JsonSerializerOptions() { WriteIndented = indent, IncludeFields = true, Converters = { new SortedJsonElementConverter(), new SortedSnapshotConverter() } };
+		return new JsonSerializerOptions()
+		{
+			WriteIndented = indent,
+			IncludeFields = true,
+			// Pinned: these bytes get hashed, so a change here re-checksums every content item in the realm.
+			Encoder = JavaScriptEncoder.Default,
+			Converters =
+			{
+				new SortedJsonElementConverter(), new SortedSnapshotConverter()
+			},
+		};
 	}
 
 	public async Task<bool> ContentExistByIds(string[] contentIds)
@@ -1674,7 +2100,9 @@ public class ContentService
 		if (replaceLatest)
 			_cachedManifests.Remove(latestCacheKey, out _);
 
-		if (!_cachedManifests.TryGetValue(cacheKey, out var manifest) && !cachedOnly)
+		_cachedManifests.TryGetValue(cacheKey, out var manifest);
+		// Revalidation must fetch the realm even if a concurrent listener just filled the latest cache again.
+		if (!cachedOnly && (manifest == null || (replaceLatest && string.IsNullOrEmpty(manifestUid))))
 		{
 			if (string.IsNullOrEmpty(manifestUid))
 			{
@@ -1702,7 +2130,7 @@ public class ContentService
 			{
 				try
 				{
-					manifest = await _contentApi.GetManifestPublicJson(manifestId, manifestUid);
+					manifest = await _contentApi.GetManifestPublicJson(manifestId, uid: manifestUid);
 				}
 				catch (RequesterException e)
 				{
@@ -1712,6 +2140,7 @@ public class ContentService
 						Log.Default.LogWarning("Manifest UID does not exist in remote or ID is corrupted. Using a EmptyManifest for it.");
 						manifest = CreateFakeEmptyManifest();
 						manifest.uid = manifestUid;
+						_unavailableManifests[cacheKey] = true;
 					}
 				}
 				_cachedManifests[cacheKey] = manifest;
@@ -1822,18 +2251,50 @@ public struct LocalContentFiles
 	public Dictionary<string, ClientManifestJsonResponse> ReferenceManifests;
 }
 
+/// <summary>
+/// The remote payload we last synced: a checksum this CLI computed over it, at the content version naming it.
+/// The version is required: without it a stale checksum can mask a real remote change.
+/// </summary>
+/// <remarks>
+/// On disk the pair is one string, <c>{checksum}@{version}</c>, so that no line-level merge can pair one side's
+/// checksum with the other side's version.
+/// </remarks>
+public readonly record struct ContentBaseline(string Checksum, string Version)
+{
+	private const char SEPARATOR = '@';
+
+	public string Encode() => $"{Checksum}{SEPARATOR}{Version}";
+
+	/// <summary>
+	/// Decodes <see cref="Encode"/>'s output, yielding a baseline only when both halves are present.
+	/// Our checksum is hex and never contains the separator, so everything after the first one is the
+	/// platform's version, whatever its format.
+	/// </summary>
+	public static bool TryDecode(string encoded, out ContentBaseline baseline)
+	{
+		var separatorIndex = encoded?.IndexOf(SEPARATOR) ?? -1;
+		var isWellFormed = separatorIndex > 0 && separatorIndex < encoded.Length - 1;
+		baseline = isWellFormed ? new ContentBaseline(encoded[..separatorIndex], encoded[(separatorIndex + 1)..]) : default;
+		return isWellFormed;
+	}
+}
+
 [Serializable]
 public struct ContentFile : IEquatable<ContentFile>
 {
 	public const string JSON_NAME_PROPERTIES = "properties";
 	public const string JSON_NAME_TAGS = "tags";
 	public const string JSON_NAME_REFERENCE_MANIFEST_ID = "referenceManifestId";
+	public const string JSON_NAME_BASELINE = "baseline";
 
 	[JsonIgnore] public string Id;
 	[JsonIgnore] public string LocalFilePath;
 	[JsonIgnore] public string PropertiesChecksum;
 	[JsonIgnore] public ClientContentInfoJson ReferenceContent;
 	[JsonIgnore] public bool IsInConflict;
+	[JsonIgnore] public bool ReferenceIsUnknown;
+	[JsonIgnore] public string TargetManifestUid;
+	[JsonIgnore] public ContentChangeKind ChangeKind;
 	[JsonIgnore] public bool CanAutoSync;
 	[JsonIgnore] public bool CanUpdateReferenceWithTarget;
 
@@ -1845,16 +2306,44 @@ public struct ContentFile : IEquatable<ContentFile>
 	[JsonPropertyName(JSON_NAME_REFERENCE_MANIFEST_ID)]
 	public string FetchedFromManifestUid;
 
+	/// <summary>
+	/// What the remote payload hashed to when we last synced it, computed by this CLI rather than supplied by
+	/// the publisher. Null on files written before this existed and on snapshot restores, which fall back to
+	/// the manifest checksum.
+	/// </summary>
+	[JsonIgnore] public ContentBaseline? Baseline;
+
+	/// <summary>
+	/// <see cref="Baseline"/> as it appears on disk. A malformed value reads as no baseline.
+	/// </summary>
+	[JsonPropertyName(JSON_NAME_BASELINE)]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string EncodedBaseline
+	{
+		get => Baseline?.Encode();
+		set => Baseline = ContentBaseline.TryDecode(value, out var baseline) ? baseline : null;
+	}
+
 
 	public ContentStatus GetStatus()
 	{
 		ContentStatus ret;
 		if (ReferenceContent == null) ret = ContentStatus.Created;
 		else if (string.IsNullOrEmpty(LocalFilePath) || !File.Exists(LocalFilePath)) ret = ContentStatus.Deleted;
-		else if (ReferenceContent.checksum != PropertiesChecksum || IsTagsDiff()) ret = ContentStatus.Modified;
+		else if (IsPropertiesDiff() || IsTagsDiff()) ret = ContentStatus.Modified;
 		else ret = ContentStatus.UpToDate;
 		return ret;
 	}
+
+	/// <summary>
+	/// Compares the local properties against the remote ones we last synced.
+	/// Prefers <see cref="Baseline"/> when it describes the manifest entry in hand, since both sides of that
+	/// comparison were canonicalized the same way. Otherwise falls back to the publisher-supplied manifest
+	/// checksum, which is the historical behavior.
+	/// </summary>
+	internal bool IsPropertiesDiff() => Baseline is { } baseline && baseline.Version == ReferenceContent.version
+		? baseline.Checksum != PropertiesChecksum
+		: ReferenceContent.checksum != PropertiesChecksum;
 
 	public long GetLastUpdateAt()
 	{
@@ -1882,8 +2371,8 @@ public struct ContentFile : IEquatable<ContentFile>
 	{
 		var copy = this;
 		ClientContentInfoJson clientContentInfoJson = newReferenceManifest.entries.FirstOrDefault(j => j.contentId == copy.Id);
-		copy.ReferenceContent = newReferenceManifest == null ? null : clientContentInfoJson;
-		copy.FetchedFromManifestUid = newReferenceManifest != null ? newReferenceManifest.uid : copy.FetchedFromManifestUid;
+		copy.ReferenceContent = clientContentInfoJson;
+		copy.FetchedFromManifestUid = newReferenceManifest.uid;
 		return copy;
 	}
 
@@ -1982,7 +2471,8 @@ public class SortedJsonElementConverter : JsonConverter<JsonElement>
 			// Get properties, sort them by name, and then write them
 			case JsonValueKind.Object:
 				writer.WriteStartObject();
-				foreach (var property in element.EnumerateObject().OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+				foreach (var property in element.EnumerateObject()
+				         .OrderBy(p => p.Name, AlphabeticThenOrdinal.Instance))
 				{
 					writer.WritePropertyName(property.Name);
 					WriteSortedJsonElement(writer, property.Value, options);
@@ -2035,7 +2525,8 @@ public class SortedSnapshotConverter : JsonConverter<Dictionary<string, ContentF
 		writer.WriteStartObject();
 
 		// Sort the dictionary keys before writing
-		foreach (var key in value.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+		foreach (var key in value.Keys
+		         .OrderBy(k => k, AlphabeticThenOrdinal.Instance))
 		{
 			writer.WritePropertyName(key);
 			JsonSerializer.Serialize(writer, value[key], options);

@@ -1,5 +1,6 @@
 using Beamable.Common.BeamCli;
 using Beamable.Common.Dependencies;
+using Beamable.Common.Util;
 using Beamable.Server;
 using Beamable.Server.Common;
 using cli.CliServerCommand;
@@ -17,6 +18,7 @@ namespace cli.Services.HttpServer;
 public class ServerRequest
 {
 	public string commandLine;
+	public string requestId;
 }
 
 [Serializable]
@@ -229,7 +231,7 @@ public class ServerService
 				break;
 			}
 			Interlocked.Increment(ref _inflightRequests);
-			Log.Verbose($"Starting request. inflight=[{Interlocked.Read(ref _inflightRequests)}]");
+			Log.Trace($"Starting request. inflight=[{Interlocked.Read(ref _inflightRequests)}]");
 
 			var _ = scheduler.StartNew(async () =>
 			{
@@ -256,7 +258,7 @@ public class ServerService
 
 					_selfDestructAt = DateTimeOffset.Now + TimeSpan.FromSeconds(args.selfDestructTimeSeconds);
 					Interlocked.Decrement(ref _inflightRequests);
-					Log.Verbose($"Finishing request. inflight=[{Interlocked.Read(ref _inflightRequests)}]");
+					Log.Trace($"Finishing request. inflight=[{Interlocked.Read(ref _inflightRequests)}]");
 				}
 			});
 		}
@@ -265,7 +267,7 @@ public class ServerService
 	}
 
 	static async Task HandleRequest(ServeCliCommandArgs args, HttpListenerContext ctx,
-		ulong inflightRequests)
+		ulong inflightRequests, App app = null)
 	{
 		// Peel out the requests and response objects
 		HttpListenerRequest req = ctx.Request;
@@ -273,7 +275,7 @@ public class ServerService
 
 		// http://base:port/
 		var routePath = ctx.Request.Url.ToString().Substring(ctx.Request.Url.ToString().LastIndexOf('/') + 1);
-		Log.Verbose("got message at route: " + routePath);
+		Log.Trace("got message at route: " + routePath);
 		string response = null;
 		int status = 200;
 		byte[] data;
@@ -290,8 +292,12 @@ public class ServerService
 					await resp.OutputStream.WriteAsync(data, 0, data.Length);
 					resp.StatusCode = status;
 					break;
+				case "stop":
+					await HandleStop(req.InputStream);
+					resp.StatusCode = 204;
+					break;
 				case EXEC_ROUTE:
-					await HandleExec(args, req.InputStream, resp);
+					await HandleExec(args, req.InputStream, resp, app);
 					break;
 				default:
 					Log.Information($"Unknown route=[{routePath}]");
@@ -306,6 +312,12 @@ public class ServerService
 					break;
 			}
 		}
+		catch (Exception ex) when (routePath == EXEC_ROUTE)
+		{
+			// HandleExec reports setup/execution errors in-band. Anything escaping that boundary
+			// is a response/cleanup failure: never append raw JSON or reclassify a completed command.
+			Log.Error(ex, "CLI execution response or cleanup failed");
+		}
 		catch (Exception ex)
 		{
 			response = JsonConvert.SerializeObject(new ServerErrorResponse
@@ -318,64 +330,197 @@ public class ServerService
 			await resp.OutputStream.WriteAsync(data, 0, data.Length);
 			resp.StatusCode = status;
 		}
-
-
-		resp.Close();
+		finally
+		{
+			resp.Close();
+		}
 
 	}
 
 	static Task<ServerInfoResponse> HandleInfo(ServeCliCommandArgs args, ulong inflightRequests)
 	{
-		var version = VersionService.GetNugetPackagesForExecutingCliVersion();
-		
+		// Discovery compares the executing package identity, including development revisions.
+		// Dependency normalization (for example 0.0.123.1 -> 0.0.123) belongs to package resolution.
+		var version = BeamAssemblyVersionUtil.GetVersion<ServerService>();
+
+		List<string> invocationSnapshot;
+		lock (_cliInvocationsLock)
+		{
+			invocationSnapshot = new List<string>(cliInvocations);
+		}
+
 		return Task.FromResult(new ServerInfoResponse
 		{
-			version = version.ToString(),
+			version = version,
 			owner = args.owner,
 			inflightRequests = (long)inflightRequests,
 			pid = Environment.ProcessId,
-			inflightCommands = cliInvocations
+			inflightCommands = invocationSnapshot
 		});
 	}
 
-	public static List<string> cliInvocations = new List<string>();
+	private static readonly object _cliInvocationsLock = new object();
+	private static readonly List<string> cliInvocations = new List<string>();
 
-	static async Task HandleExec(ServeCliCommandArgs args, Stream networkRequestStream, HttpListenerResponse response)
+	private sealed class Invocation
+	{
+		public readonly AppLifecycle Lifecycle = new();
+		public readonly TaskCompletionSource Completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	}
+	private static readonly Dictionary<string, Invocation> _stoppableInvocations = new();
+
+	static async Task HandleStop(Stream request)
+	{
+		using var reader = new StreamReader(request);
+		var requestId = JsonConvert.DeserializeObject<ServerRequest>(await reader.ReadToEndAsync())?.requestId;
+		if (string.IsNullOrEmpty(requestId)) throw new ArgumentException("A stop request must include requestId.");
+		Invocation invocation;
+		lock (_cliInvocationsLock) _stoppableInvocations.TryGetValue(requestId, out invocation);
+		if (invocation == null) return; // Already completed. Clients wait for registration before stopping.
+		lock (invocation)
+		{
+			if (!invocation.Completed.Task.IsCompleted) invocation.Lifecycle.Cancel();
+		}
+		await invocation.Completed.Task;
+	}
+
+	static async Task HandleExec(ServeCliCommandArgs args, Stream networkRequestStream, HttpListenerResponse response, App app)
 	{
 		using var inputStream = new StreamReader(networkRequestStream);
 		response.Headers.Set(HttpResponseHeader.ContentType, "text/event-stream; charset=utf-8");
-		var input = await inputStream.ReadToEndAsync();
-		Log.Verbose("Raw input received: " + input);
-		var req = JsonConvert.DeserializeObject<ServerRequest>(input);
-		cliInvocations.Add(input);
-		Log.Verbose("virtualizing " + req.commandLine);
-		
-		var app = new App();
-
-		var sw = new Stopwatch();
-		sw.Start();
-		app.Configure(builder =>
-		{
-			builder.Remove<IDataReporterService>();
-			builder.AddSingleton<IDataReporterService, ServerReporterService>(provider => new ServerReporterService(provider, response));
-		}, overwriteLogger: false);
-		app.Build();
-		sw.Stop();
-		Log.Verbose("build virtual app in " + sw.ElapsedMilliseconds);
-
+		string input = null;
+		string commandLine = null;
+		ServerReporterService reporter = null;
+		var registered = false;
+		Invocation invocation = null;
+		string requestId = null;
 		int exitCode = -1;
 		try
 		{
-			exitCode = await app.RunWithSingleString(req.commandLine, args.useCustomSplitter);
+			input = await inputStream.ReadToEndAsync();
+			Log.Trace("Raw input received: " + input);
+			var request = JsonConvert.DeserializeObject<ServerRequest>(input);
+			commandLine = request?.commandLine;
+			requestId = request?.requestId;
+			if (string.IsNullOrWhiteSpace(commandLine))
+			{
+				throw new ArgumentException("An execute request must include a non-empty commandLine.");
+			}
+			Log.Trace("virtualizing " + commandLine);
+			app ??= new App();
+			if (!string.IsNullOrEmpty(requestId)) invocation = new Invocation();
+
+			var sw = Stopwatch.StartNew();
+			app.Configure(builder =>
+			{
+				// ConfigureServices reruns this callback for the actual invocation scope.
+				if (invocation != null)
+				{
+					builder.Remove<AppLifecycle>();
+					builder.AddSingleton(invocation.Lifecycle);
+				}
+				builder.Remove<IDataReporterService>();
+				builder.AddSingleton<IDataReporterService, ServerReporterService>(provider =>
+				{
+					var serverReporter = new ServerReporterService(provider, response);
+					reporter = serverReporter;
+					return serverReporter;
+				});
+			}, overwriteLogger: false);
+			app.Build();
+			sw.Stop();
+			Log.Trace("build virtual app in " + sw.ElapsedMilliseconds);
+
+			lock (_cliInvocationsLock)
+			{
+				if (invocation != null) _stoppableInvocations.Add(requestId, invocation);
+				cliInvocations.Add(input);
+				registered = true;
+			}
+			if (invocation != null)
+			{
+				// Flush only after registration, so a client can safely stop even before command startup.
+				response.Headers.Set("X-Beam-Request-Id", requestId);
+				await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(": ready\n"));
+				await response.OutputStream.FlushAsync();
+			}
+			exitCode = await app.RunWithSingleString(
+				commandLine,
+				args.useCustomSplitter);
 		}
 		catch (Exception ex)
 		{
+			exitCode = ex is CliException cliException ? cliException.NonZeroOrOneExitCode : 1;
 			Log.Error($"CLI EXEC FINISHED WITH FAIL MESSAGE=[{ex.Message}]");
+			if (reporter != null)
+			{
+				// Use the same writer/lock as command output and the connection heartbeat.
+				reporter.Exception(ex, exitCode, commandLine);
+			}
+			else
+			{
+				// Setup failed before a reporter (and its heartbeat) existed. Unity still needs
+				// a ReportDataPoint<ErrorOutput>, not ServerErrorResponse or an HTTP-only error.
+				var error = new ErrorOutput();
+				CliException.Apply(ex, ref error, exitCode, commandLine);
+				var report = new ReportDataPoint<ErrorOutput>
+				{
+					type = DefaultErrorStream.CHANNEL, data = error,
+					ts = DateTimeOffset.Now.ToUnixTimeMilliseconds()
+				};
+				var json = JsonConvert.SerializeObject(report, UnitySerializationSettings.Instance);
+				var bytes = Encoding.UTF8.GetBytes("data: " + json + Environment.NewLine);
+				await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+			}
 		}
 		finally
 		{
-			cliInvocations.Remove(input);
-			Log.Verbose($"CLI EXEC FINISHED WITH EXIT=[{exitCode}] REQ=[{req.commandLine}]");
+			// The command is over: send what is still buffered and stop the heartbeat, which must not outlive it
+			// (see ServerReporterService.Complete).
+			reporter?.Complete();
+
+			try
+			{
+				app?.EndInvocation();
+			}
+			catch (Exception ex)
+			{
+				// Releasing the command's resources must not turn a finished command into a failed one.
+				Log.Error($"Could not end the CLI invocation cleanly. message=[{ex.Message}]");
+			}
+
+			if (registered)
+			{
+				lock (_cliInvocationsLock)
+				{
+					cliInvocations.Remove(input);
+				}
+			}
+
+			if (invocation != null)
+			{
+				try
+				{
+					try { lock (invocation) invocation.Lifecycle.Cancel(); }
+					finally
+					{
+						if (reporter is ServerReporterService serverReporter)
+							await serverReporter.Completion;
+					}
+				}
+				finally
+				{
+					lock (invocation)
+					{
+						invocation.Lifecycle.Source.Dispose();
+						invocation.Completed.TrySetResult();
+					}
+					if (registered)
+						lock (_cliInvocationsLock) _stoppableInvocations.Remove(requestId);
+				}
+			}
+
+			Log.Trace($"CLI EXEC FINISHED WITH EXIT=[{exitCode}] REQ=[{commandLine}]");
 		}
 	}
 
@@ -385,74 +530,129 @@ public class ServerService
 
 public class ServerReporterService : IDataReporterService
 {
-	private readonly HttpListenerResponse _resp;
-	private StreamWriter _streamWriter;
-	private IDependencyProvider _provider;
+	/// <summary>Buffered events are sent as soon as this many bytes are waiting.</summary>
+	public const int FLUSH_THRESHOLD_BYTES = 16 * 1024;
+
+	/// <summary>
+	/// The longest an event waits in the buffer. Sending every event on its own costs a write and a chunk each,
+	/// which dominated large streams; a few milliseconds is invisible to the editor.
+	/// </summary>
+	public static readonly TimeSpan MaxFlushDelay = TimeSpan.FromMilliseconds(2);
+
+	private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+	private static readonly byte[] DataPrefix = Utf8.GetBytes("data: ");
+	private static readonly byte[] LineEnd = Utf8.GetBytes(Environment.NewLine);
+	private static readonly byte[] Heartbeat = Utf8.GetBytes("\u200b"); // a zero-width character that tests the connection
+
+	private readonly Stream _output;
 	private Task _connectionMonitorTask;
+	internal Task Completion => _connectionMonitorTask;
 	private AppLifecycle _lifecycle;
+	private readonly CancellationTokenSource _completed = new CancellationTokenSource();
+
+	// Everything below is guarded by _lock: the events waiting to be sent, and the writer that encodes into them.
+	private readonly object _lock = new object();
+	private readonly MemoryStream _pending = new MemoryStream();
+	private readonly StreamWriter _pendingWriter;
+	// One per response, built once (JsonConvert.SerializeObject builds one per call). Never shared between responses:
+	// UnitySerializationCallbackInvoker edits the serializer's converter list while it writes.
+	private readonly JsonSerializer _serializer = JsonSerializer.CreateDefault(UnitySerializationSettings.Instance);
+	private readonly Timer _flushTimer;
+	private bool _flushScheduled;
+	private bool _isComplete;
 
 	public ServerReporterService(IDependencyProvider provider, HttpListenerResponse resp)
 	{
-		_provider = provider;
-		_resp = resp;
-		_streamWriter = new StreamWriter(_resp.OutputStream);
-		_lifecycle = _provider.GetService<AppLifecycle>();
+		_output = resp.OutputStream;
+		_pendingWriter = new StreamWriter(_pending, Utf8, 1024, leaveOpen: true);
+		_flushTimer = new Timer(_ => FlushFromTimer(), null, Timeout.Infinite, Timeout.Infinite);
+		_lifecycle = provider.GetService<AppLifecycle>();
+		// The heartbeat stops when the command is cancelled (a client hang-up or a /stop request) or once it has
+		// finished (Complete).
+		var stopMonitor = CancellationTokenSource.CreateLinkedTokenSource(_lifecycle.CancellationToken, _completed.Token);
+		var cancellationToken = stopMonitor.Token;
 		_connectionMonitorTask = Task.Run(async () =>
 		{
 			try
 			{
-				while (!_lifecycle.IsCancelled)
+				while (!cancellationToken.IsCancellationRequested)
 				{
-					await Task.Delay(1000);
+					await Task.Delay(1000, cancellationToken);
 
 					// check if the pipe is still open, because if it isn't, the invocation should cancel.
 					try
 					{
-						lock(_streamWriter)
+						lock (_lock)
 						{
-							_streamWriter.Write("\u200b"); // write a zero-width character to test the connection.
-							_streamWriter.Flush();
+							FlushPendingLocked();
+							_output.Write(Heartbeat, 0, Heartbeat.Length);
+							_output.Flush();
 						}
 
 					}
 					catch (HttpListenerException)
 					{
 						// the pipe is broken, so can assume the client is no longer connected, and we can cancel this invocation.
-						App.GlobalLogger.LogTrace("monitor found that client is no longer connected; cancelling app lifecycle.");
 						_lifecycle.Cancel();
+						App.GlobalLogger?.LogTrace("monitor found that client is no longer connected; cancelling app lifecycle.");
 						break;
 					}
 				}
 			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// The command finished or was cancelled.
+			}
 			catch (Exception ex)
 			{
 				// remember, async void methods don't report exceptions automatically, so always log it to save brain later.
-				App.GlobalLogger.ZLogError($"cli-server reporter service monitor task failed! type=[{ex.GetType().Name}] message=[{ex.Message}] stack=[{ex.StackTrace}]");
+				App.GlobalLogger?.ZLogError($"cli-server reporter service monitor task failed! type=[{ex.GetType().Name}] message=[{ex.Message}] stack=[{ex.StackTrace}]");
+			}
+			finally
+			{
+				stopMonitor.Dispose();
 			}
 		});
-	} 
-	
-	public void Report(string rawMessage)
+	}
+
+	/// <summary>
+	/// Sends whatever is still buffered and stops the connection heartbeat once the command has finished. Writing to
+	/// a closed response does not always fail, so without this the heartbeat would keep running, and keep this
+	/// command's services alive, forever.
+	/// </summary>
+	public void Complete()
 	{
 		try
 		{
-			var data = "data: " + rawMessage + Environment.NewLine;
-			var bytes = Encoding.UTF8.GetBytes(data);
-			lock(_streamWriter)
+			lock (_lock)
 			{
-				_streamWriter.BaseStream.Write(bytes, 0, bytes.Length);
-				_streamWriter.Flush();
+				_isComplete = true;
+				FlushPendingLocked();
 			}
-
 		}
-		catch (HttpListenerException ex)
+		catch (Exception ex)
 		{
-			// the pipe is broken, so can assume the client is no longer connected, and we can cancel this invocation.
-			App.GlobalLogger.LogTrace("client is no longer connected; cancelling app lifecycle." + ex.Message);
-			_lifecycle.Cancel();
+			App.GlobalLogger?.LogTrace($"could not send the last events. type=[{ex.GetType().Name}] message=[{ex.Message}]");
+		}
+		finally
+		{
+			_flushTimer.Dispose();
+			_completed.Cancel();
 		}
 	}
-	
+
+	public void Report(string rawMessage)
+	{
+		var bytes = Utf8.GetBytes(rawMessage);
+		lock (_lock)
+		{
+			_pending.Write(DataPrefix, 0, DataPrefix.Length);
+			_pending.Write(bytes, 0, bytes.Length);
+			_pending.Write(LineEnd, 0, LineEnd.Length);
+			ScheduleFlushLocked();
+		}
+	}
+
 	public void Report<T>(string type, T data)
 	{
 		var pt = new ReportDataPoint<T>
@@ -461,7 +661,83 @@ public class ServerReporterService : IDataReporterService
 			type = type,
 			ts = DateTimeOffset.Now.ToUnixTimeMilliseconds()
 		};
-		var json = JsonConvert.SerializeObject(pt, UnitySerializationSettings.Instance);
-		Report(json);
+
+		lock (_lock)
+		{
+			var start = _pending.Length;
+			try
+			{
+				_pending.Write(DataPrefix, 0, DataPrefix.Length);
+				// The same writer setup as JsonConvert.SerializeObject, so the bytes are identical.
+				var json = new JsonTextWriter(_pendingWriter) { Formatting = _serializer.Formatting, CloseOutput = false };
+				_serializer.Serialize(json, pt);
+				json.Flush();
+				_pending.Write(LineEnd, 0, LineEnd.Length);
+			}
+			catch
+			{
+				// Drop the half-written event, including anything the writer still holds.
+				_pendingWriter.Flush();
+				_pending.SetLength(start);
+				throw;
+			}
+			ScheduleFlushLocked();
+		}
+	}
+
+	private void ScheduleFlushLocked()
+	{
+		if (_isComplete || _pending.Length >= FLUSH_THRESHOLD_BYTES)
+		{
+			FlushPendingLocked();
+			return;
+		}
+
+		if (!_flushScheduled)
+		{
+			_flushScheduled = true;
+			_flushTimer.Change(MaxFlushDelay, Timeout.InfiniteTimeSpan);
+		}
+	}
+
+	private void FlushFromTimer()
+	{
+		try
+		{
+			lock (_lock)
+			{
+				FlushPendingLocked();
+			}
+		}
+		catch (Exception ex)
+		{
+			// Nobody awaits the timer; a closed response just means there is no one left to send to.
+			App.GlobalLogger?.LogTrace($"could not send buffered events. type=[{ex.GetType().Name}] message=[{ex.Message}]");
+		}
+	}
+
+	private void FlushPendingLocked()
+	{
+		_flushScheduled = false;
+		if (_pending.Length == 0)
+		{
+			return;
+		}
+
+		try
+		{
+			_output.Write(_pending.GetBuffer(), 0, (int)_pending.Length);
+			_output.Flush();
+		}
+		catch (HttpListenerException ex)
+		{
+			// the pipe is broken, so can assume the client is no longer connected, and we can cancel this invocation.
+			_lifecycle.Cancel();
+			App.GlobalLogger?.LogTrace("client is no longer connected; cancelling app lifecycle." + ex.Message);
+		}
+		finally
+		{
+			_pending.SetLength(0);
+		}
 	}
 }

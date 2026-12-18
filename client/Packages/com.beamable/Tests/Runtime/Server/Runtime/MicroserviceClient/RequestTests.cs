@@ -143,6 +143,66 @@ namespace Beamable.Server.Tests.Runtime
 		}
 
 		[UnityTest]
+		public IEnumerator CanDeserializeDictionary_OfFloats_WithWholeNumbers()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<Dictionary<string, float>>(Method.POST,
+																 client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+						 .WithRawResponse("{\"one\":1,\"two\":1.5,\"three\":-3}");
+
+			var req = client.Request<Dictionary<string, float>>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new Dictionary<string, float> { { "one", 1f }, { "two", 1.5f }, { "three", -3f } }, req.GetResult());
+		}
+
+		[UnityTest]
+		public IEnumerator CanDeserializeDictionary_OfDoubles_WithWholeNumbers()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<Dictionary<string, double>>(Method.POST,
+																 client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+						 .WithRawResponse("{\"one\":1,\"two\":1.5,\"three\":-3}");
+
+			var req = client.Request<Dictionary<string, double>>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new Dictionary<string, double> { { "one", 1 }, { "two", 1.5 }, { "three", -3 } }, req.GetResult());
+		}
+
+		[UnityTest]
+		public IEnumerator CanDeserializeDictionary_OfDecimals()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<Dictionary<string, decimal>>(Method.POST,
+																 client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+						 .WithRawResponse("{\"one\":1,\"two\":1.5,\"three\":-3.25}");
+
+			var req = client.Request<Dictionary<string, decimal>>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new Dictionary<string, decimal> { { "one", 1m }, { "two", 1.5m }, { "three", -3.25m } }, req.GetResult());
+		}
+
+		[UnityTest]
+		public IEnumerator CanDeserializeDictionary_OfStrings_WithNull()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<Dictionary<string, string>>(Method.POST,
+																 client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+						 .WithRawResponse("{\"one\":\"a\",\"two\":null}");
+
+			var req = client.Request<Dictionary<string, string>>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new Dictionary<string, string> { { "one", "a" }, { "two", null } }, req.GetResult());
+		}
+
+		[UnityTest]
 		public IEnumerator CanDeserializeDictionary_OfBools()
 		{
 			var client = new TestClient(ROUTE, MockRequester);
@@ -170,6 +230,36 @@ namespace Beamable.Server.Tests.Runtime
 
 			yield return req.ToYielder();
 			Assert.AreEqual(new List<SimplePoco> { new SimplePoco { A = 1 }, new SimplePoco { A = 2 } }, req.GetResult());
+		}
+
+		[UnityTest]
+		public IEnumerator CanDeserializeList_OfTuples()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<List<(int, string)>>(Method.POST,
+				  client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+			   .WithRawResponse("[{\"Item1\":0,\"Item2\":\"item0\"},{\"Item1\":1,\"Item2\":\"item1\"}]");
+
+			var req = client.Request<List<(int, string)>>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new List<(int, string)> { (0, "item0"), (1, "item1") }, req.GetResult());
+		}
+
+		[UnityTest]
+		public IEnumerator CanDeserializeArray_OfTuples()
+		{
+			var client = new TestClient(ROUTE, MockRequester);
+
+			MockRequester.MockRequest<(int, string)[]>(Method.POST,
+				  client.GetMockPath(MockApi.Token.Cid, MockApi.Token.Pid, ROUTE))
+			   .WithRawResponse("[{\"Item1\":0,\"Item2\":\"item0\"},{\"Item1\":1,\"Item2\":\"item1\"}]");
+
+			var req = client.Request<(int, string)[]>(ROUTE, new string[] { });
+
+			yield return req.ToYielder();
+			Assert.AreEqual(new[] { (0, "item0"), (1, "item1") }, req.GetResult());
 		}
 
 		[UnityTest]

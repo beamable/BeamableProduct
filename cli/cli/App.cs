@@ -12,13 +12,17 @@ using Beamable.Common.Semantics;
 using Beamable.Common.Util;
 using beamable.otel.exporter;
 using cli.CliServerCommand;
+using cli.Commands;
+using cli.Commands.LocalStack;
 using cli.Commands.Project;
 using cli.Commands.Project.Deps;
 using cli.Commands.Project.StorageData;
 using cli.Content;
 using cli.Content.Tag;
+using cli.BundleCommands;
 using cli.DeploymentCommands;
 using cli.DockerCommands;
+using cli.Commands.Docs;
 using cli.Docs;
 using cli.Dotnet;
 using cli.FederationCommands;
@@ -27,7 +31,9 @@ using cli.Options;
 using cli.PlayerCommands;
 using cli.Portal;
 using cli.Services;
+using cli.Services.CliInvocation;
 using cli.Services.HttpServer;
+ using cli.Services.Web;
 using cli.TempCommands;
 using cli.TokenCommands;
 using cli.UnityCommands;
@@ -57,6 +63,7 @@ using cli.Commands.Project.Logs;
 using cli.Services.Web;
 using cli.DeveloperUserCommands;
 using cli.OtelCommands;
+using cli.Mcp;
 using cli.OtelCommands.Grafana;
 using cli.Services.DeveloperUserManager;
 using Microsoft.Extensions.Logging;
@@ -67,6 +74,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Spectre.Console;
+using System.Globalization;
 using ZLogger;
 using Command = System.CommandLine.Command;
 using Otel = Beamable.Common.Constants.Features.Otel;
@@ -84,12 +92,29 @@ public class App
 
 	public static MeterProvider MeterProvider;
 
+	// One for the process: its ActivitySource and Meter register process-wide and are never released, so one per
+	// app would pile up in `beam server serve`. Tracer providers find the source by name.
+	private static readonly DefaultActivityProvider CliActivityProvider = DefaultActivityProvider.CreateCliServiceProvider();
+
 	public IDependencyBuilder Commands { get; set; }
 	public IDependencyProviderScope CommandProvider { get; set; }
 
 	private Action<IDependencyBuilder> _serviceConfigurator;
 
 	private QueuedLogger _queuedLogger;
+
+	private sealed class ConsoleCancellationRegistration : IDisposable
+	{
+		private readonly ConsoleCancelEventHandler _handler;
+
+		public ConsoleCancellationRegistration(ConsoleCancelEventHandler handler)
+		{
+			_handler = handler;
+			Console.CancelKeyPress += _handler;
+		}
+
+		public void Dispose() => Console.CancelKeyPress -= _handler;
+	}
 
 	public App()
 	{
@@ -246,9 +271,9 @@ public class App
 		services.AddSingleton<HttpSignedRequester>();
 		services.AddSingleton<IUserContext, SimpleUserContext>(_ => new SimpleUserContext(0) );
 		services.AddSingleton<ProcessFileLocker>();
-		
+		services.AddSingleton<IRemotePortalConfigService, RemotePortalConfigService>();
 
-		services.AddSingleton<DefaultActivityProvider>(DefaultActivityProvider.CreateCliServiceProvider());
+		services.AddSingleton<DefaultActivityProvider>(CliActivityProvider);
 		services.AddSingleton<ResourceBuilder>(p =>
 		{
 			var activityProvider = p.GetService<DefaultActivityProvider>();
@@ -280,6 +305,11 @@ public class App
 				dict[Otel.ATTR_ENGINE_VERSION] = ctx.EngineVersion;
 			}
 
+			if (TryDetectAiAgent(out var aiAgent))
+			{
+				dict[Otel.ATTR_AI_AGENT] = aiAgent;
+			}
+
 			dict[Otel.ATTR_SOURCE] = "cli";
 				
 			var resourceBuilder = ResourceBuilder.CreateEmpty()
@@ -297,7 +327,6 @@ public class App
 			{
 				
 				return Sdk.CreateTracerProviderBuilder()
-					.SetSampler(new TraceIdRatioBasedSampler(0.05f)) //TODO find a better way to reduce number of traces, also get this percentage from a env var
 					.SetResourceBuilder(resourceBuilder)
 					.AddHttpClientInstrumentation(opts =>
 					{
@@ -360,6 +389,52 @@ public class App
 		_meterProvider?.Shutdown();
 	}
 
+	/// <summary>
+	/// Ends one command run inside a long-lived process (`beam server serve`), which never reaches
+	/// <see cref="Flush"/>: exports and releases what this app created for the command, leaving the process's own
+	/// logger alone.
+	/// </summary>
+	public virtual void EndInvocation()
+	{
+		if (CommandProvider?.CanBuildService<RootCommand>() == true)
+		{
+			CommandTreeDetacher.Detach(CommandProvider.GetService<RootCommand>());
+		}
+		_activity?.Stop();
+		_activity?.Dispose();
+		_activity = null;
+		_invocationLoggerFactory?.Dispose();
+		_invocationLoggerFactory = null;
+		// Each app builds its own tracer provider (and with it a process-wide HttpClient listener), so it must go
+		// with the command. The meter provider is the process's (see MeterProvider) and is flushed at exit.
+		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BEAM_SKIP_CLI_FLUSH")))
+		{
+			_traceProvider?.ForceFlush();
+		}
+		_traceProvider?.Dispose();
+		_traceProvider = null;
+		_meterProvider = null;
+	}
+
+	// The logger factory of a command run by a long-lived process; see EndInvocation.
+	private ILoggerFactory _invocationLoggerFactory;
+
+	// False for an app that runs one command inside a long-lived process (`beam server serve`).
+	private bool _overwriteLogger = true;
+
+	/// <summary>
+	/// Makes this the logger of the app's own async context. Only an app that owns the process also makes it the
+	/// process-wide logger: a command run inside a long-lived process must leave that one to its host.
+	/// </summary>
+	private void UseLogger(ILogger logger)
+	{
+		BeamableZLoggerProvider.LogContext.Value = logger;
+		if (_overwriteLogger)
+		{
+			BeamableZLoggerProvider.GlobalLogger = logger;
+		}
+	}
+
 	public virtual void Configure(
 		Action<IDependencyBuilder> serviceConfigurator = null,
 		Action<IDependencyBuilder> commandConfigurator = null,
@@ -370,6 +445,8 @@ public class App
 		if (IsBuilt)
 			throw new InvalidOperationException("The app has already been built, and cannot be configured anymore");
 		
+		_overwriteLogger = overwriteLogger;
+
 		// The LoggingLevelSwitch _could_ be controlled at runtime, if we ever wanted to do that.
 		LogSwitch = new BeamLogSwitch { Level = LogLevel.Information };
 
@@ -410,7 +487,7 @@ public class App
 					_queuedLogger.Flush(logger);
 				}
 				
-				BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+				UseLogger(logger);
 			};
 		}
 		else
@@ -420,7 +497,7 @@ public class App
 				var appCtx = provider.GetService<IAppContext>();
 				if (appCtx.ShouldEmitLogs)
 				{
-					var factory = GlobalLoggerFactory = LoggerFactory.Create(builder =>
+					var factory = _invocationLoggerFactory = LoggerFactory.Create(builder =>
 					{
 						builder.SetMinimumLevel(LogLevel.Trace);
 						builder.AddZLoggerLogProcessor(new ReporterSink(provider));
@@ -430,14 +507,14 @@ public class App
 					{
 						_queuedLogger.Flush(logger);
 					}
-					BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+					UseLogger(logger);
 				}
 			};
 		}
 
 		if (BeamableZLoggerProvider.LogContext.Value == null)
 		{
-			BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = _queuedLogger = new QueuedLogger();
+			UseLogger(_queuedLogger = new QueuedLogger());
 		}
 
 		Commands.AddSingleton(new ArgValidator<ServiceName>(arg => new ServiceName(arg)));
@@ -463,9 +540,10 @@ public class App
 		Commands.AddSingleton(EngineSdkVersionOption.Instance);
 		Commands.AddSingleton(EngineVersionOption.Instance);
 		Commands.AddSingleton(IgnoreBeamoIdsOption.Instance);
-		Commands.AddSingleton<QuietOption>();
+		Commands.AddSingleton(QuietOption.Instance);
 		Commands.AddSingleton(PidOption.Instance);
-		Commands.AddSingleton<HostOption>();
+		Commands.AddSingleton(HostOption.Instance);
+		Commands.AddSingleton(PortalUrlOption.Instance);
 		Commands.AddSingleton<LimitOption>();
 		Commands.AddSingleton<SkipOption>();
 		Commands.AddSingleton<DeployFilePathOption>();
@@ -481,6 +559,7 @@ public class App
 		Commands.AddSingleton(NoLogFileOption.Instance);
 		Commands.AddSingleton(UnmaskLogsOption.Instance);
 		Commands.AddSingleton(DockerPathOption.Instance);
+		Commands.AddSingleton(JavaPathOption.Instance);
 		Commands.AddSingleton(provider =>
 		{
 			var root = new RootCommand();
@@ -490,8 +569,9 @@ public class App
 			root.AddGlobalOption(provider.GetRequiredService<EngineSdkVersionOption>());
 			root.AddGlobalOption(provider.GetRequiredService<EngineVersionOption>());
 			root.AddGlobalOption(provider.GetRequiredService<PidOption>());
-			root.AddGlobalOption(provider.GetRequiredService<QuietOption>());
+			root.AddGlobalOption(QuietOption.Instance);
 			root.AddGlobalOption(provider.GetRequiredService<HostOption>());
+			root.AddGlobalOption(provider.GetRequiredService<PortalUrlOption>());
 			root.AddGlobalOption(provider.GetRequiredService<AccessTokenOption>());
 			root.AddGlobalOption(provider.GetRequiredService<RefreshTokenOption>());
 			root.AddGlobalOption(provider.GetRequiredService<LogOption>());
@@ -502,6 +582,7 @@ public class App
 			root.AddGlobalOption(UnmaskLogsOption.Instance);
 			root.AddGlobalOption(NoLogFileOption.Instance);
 			root.AddGlobalOption(DockerPathOption.Instance);
+			root.AddGlobalOption(JavaPathOption.Instance);
 			root.AddGlobalOption(EmitLogsOption.Instance);
 			root.AddGlobalOption(ExtraProjectPathOptions.Instance);
 			root.AddGlobalOption(provider.GetRequiredService<ShowRawOutput>());
@@ -515,15 +596,21 @@ public class App
 
 		// add commands
 		Commands.AddRootCommand<CliInterfaceGeneratorCommand, CliInterfaceGeneratorCommandArgs>();
+		Commands.AddRootCommand<McpGroupCommand>();
+		Commands.AddSubCommand<McpServeCommand, McpServeCommandArgs, McpGroupCommand>();
+		Commands.AddSubCommand<McpSetupCommand, McpSetupCommandArgs, McpGroupCommand>();
+		Commands.AddRootCommand<InstallAISkillsCommand, InstallAISkillsCommandArgs>();
 		Commands.AddRootCommand<ServerGroupCommand>();
 		Commands.AddSubCommand<ServeCliCommand, ServeCliCommandArgs, ServerGroupCommand>();
 		Commands.AddSubCommand<RequestCliCommand, RequestCliCommandArgs, ServerGroupCommand>();
 		Commands.AddSubCommand<ServerPsCommand, ServerPsCommandArgs, ServerGroupCommand>();
 		Commands.AddSubCommand<ServerKillCommand, ServerKillCommandArgs, ServerGroupCommand>();
 		Commands.AddRootCommand<InitCommand, InitCommandArgs>();
-		
+		Commands.AddSubCommandWithHandler<InitGetRealmsCommand, InitGetRealmsCommandArgs, InitCommand>();
+
 		Commands.AddRootCommand<CheckCommandCommandGroup>();
 		Commands.AddSubCommand<CreateChecksCommand, CreateChecksCommandArgs, CheckCommandCommandGroup>();
+		Commands.AddSubCommand<LockedFilesCheckCommand, LockedFilesCheckCommandArgs, CheckCommandCommandGroup>();
 
 		Commands.AddRootCommand<OtelCommand>();
 		Commands.AddSubCommandWithHandler<GetClickhouseCredentials, GetClickhouseCredentialsArgs, OtelCommand>();
@@ -545,6 +632,19 @@ public class App
 		Commands.AddSubCommand<StartGrafanaCommand, StartGrafanaCommandArgs, GrafanaCommand>();
 		Commands.AddSubCommand<CheckGrafanaCommand, CheckGrafanaCommandArgs, GrafanaCommand>();
 		Commands.AddSubCommand<StopGrafanaCommand, StopGrafanaCommandArgs, GrafanaCommand>();
+
+		Commands.AddRootCommand<LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackSetupCommand, LocalStackSetupCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackRunCommand, LocalStackRunCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackCreateCommand, LocalStackCreateCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackEditCommand, LocalStackCreateCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackDeleteCommand, LocalStackDeleteCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackPsCommand, LocalStackPsCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackLogsCommand, LocalStackLogsCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackStopCommand, LocalStackStopCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackWebCommand, LocalStackWebCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackNativeCommand, LocalStackNativeCommandArgs, LocalStackCommand>();
+		Commands.AddSubCommand<LocalStackPortalManagement, LocalStackPortalManagementArgs, LocalStackCommand>();
 
 
 		Commands.AddRootCommand<ProjectCommand>();
@@ -576,6 +676,8 @@ public class App
 		Commands.AddSubCommand<GroupRemoveCommand, UpdateGroupArgs, GroupCommand>();
 		Commands.AddSubCommand<ListCommand, ListCommandArgs, ProjectCommand>();
 		Commands.AddSubCommand<NewStorageCommand, NewStorageCommandArgs, ProjectNewCommand>();
+		Commands.AddSubCommand<NewPortalExtensionCommand, NewPortalExtensionCommandArgs, ProjectNewCommand>();
+		Commands.AddSubCommand<NewPortalExtensionLibCommand, NewPortalExtensionLibCommandArgs, ProjectNewCommand>();
 		Commands.AddSubCommand<GenerateEnvFileCommand, GenerateEnvFileCommandArgs, ProjectCommand>();
 		Commands.AddSubCommand<GenerateIgnoreFileCommand, GenerateIgnoreFileCommandArgs, ProjectCommand>();
 		Commands.AddSubCommand<GenerateClientFileCommand, GenerateClientFileCommandArgs, ProjectCommand>();
@@ -594,11 +696,18 @@ public class App
 		Commands.AddSubCommand<GenerateClientOapiCommand, GenerateClientOapiCommandArgs, ProjectCommand>();
 
 		Commands.AddSubCommand<ProjectGenerateCommand, CommandGroupArgs, ProjectCommand>();
+		Commands.AddSubCommand<AddReplacementTypeCommand, AddReplacementTypeCommandArgs, ProjectCommand>();
+		Commands.AddSubCommand<ListReplacementTypeCommand, ListReplacementTypeCommandArgs, ProjectCommand>();
+		Commands.AddSubCommand<RemoveReplacementTypeCommand, RemoveReplacementTypeCommandArgs, ProjectCommand>();
+		
 		Commands.AddSubCommand<GenerateWebClientCommand, GenerateWebClientCommandArgs, ProjectGenerateCommand>();
+		Commands.AddSubCommand<GeneratePortalExtensionClientsCommand, GeneratePortalExtensionClientsCommandArgs, ProjectGenerateCommand>();
 
 		Commands.AddRootCommand<AccountMeCommand, AccountMeCommandArgs>();
 		Commands.AddRootCommand<GenerateDocsCommand, GenerateDocsCommandArgs>();
 		Commands.AddRootCommand<GenerateMkDocsCommand, GenerateMkDocsCommandArgs>();
+		Commands.AddRootCommand<GenerateBeamableTypesSchemaCommand, GenerateBeamableTypesSchemaCommandArgs>();
+		Commands.AddRootCommand<GenerateSkillDocsCommand, GenerateSkillDocsCommandArgs>();
 		
 		// FEDERATION COMMANDS
 		Commands.AddRootCommand<FederationCommand>();
@@ -629,7 +738,26 @@ public class App
 		
 		Commands.AddRootCommand<PortalCommand, PortalCommandArgs>();
 		Commands.AddSubCommandWithHandler<PortalOpenCurrentAccountCommand, PortalOpenCurrentAccountCommandArgs, PortalCommand>();
-		
+		Commands.AddSubCommandWithHandler<PortalOpenExtensionCommand, PortalOpenExtensionCommandArgs, PortalCommand>();
+		Commands.AddSubCommandWithHandler<PortalExtensionCommand, PortalExtensionCommandArgs, PortalCommand>();
+		Commands
+			.AddSubCommandWithHandler<PortalExtensionCheckCommand, PortalExtensionCheckCommandArgs,
+				PortalExtensionCommand>();
+		Commands
+			.AddSubCommandWithHandler<PortalExtensionAddDependencyCommand, PortalExtensionAddDependencyCommandArgs,
+				PortalExtensionCommand>();
+		Commands
+			.AddSubCommandWithHandler<PortalExtensionAddLibraryCommand, PortalExtensionAddLibraryCommandArgs,
+				PortalExtensionCommand>();
+		Commands
+			.AddSubCommandWithHandler<PortalExtensionUpdateToolkitCommand, PortalExtensionUpdateToolkitCommandArgs,
+				PortalExtensionCommand>();
+		Commands
+			.AddSubCommandWithHandler<SetPortalExtensionConfigCommand, SetPortalExtensionConfigCommandArgs,
+				PortalExtensionCommand>();
+		Commands.AddSubCommandWithHandler<ListMountSitesCommand, ListMountSitesCommandArgs, PortalExtensionCommand>();
+		Commands.AddSubCommandWithHandler<ListPortalExtensionOptionsCommand, ListPortalExtensionOptionsCommandArgs, PortalExtensionCommand>();
+
 		Commands.AddRootCommand<ConfigCommand, ConfigCommandArgs>();
 		Commands.AddSubCommandWithHandler<ConfigRoutesCommand, ConfigRoutesCommandArgs, ConfigCommand>();
 		Commands.AddSubCommandWithHandler<ConfigSetCommand, ConfigSetCommandArgs, ConfigCommand>();
@@ -670,6 +798,7 @@ public class App
 		Commands.AddSubCommand<UpdateServiceDllsReferenceCommand, UpdateServiceDllsReferenceCommandArgs,
 			UnityGroupCommand>();
 		Commands.AddSubCommand<ShowManifestCommand, ShowManifestCommandArgs, UnityGroupCommand>();
+		Commands.AddSubCommand<VerifyPackageMetasCommand, VerifyPackageMetasCommandArgs, UnityGroupCommand>();
 		
 		// unreal commands
 		Commands.AddRootCommand<UnrealGroupCommand>();
@@ -686,7 +815,14 @@ public class App
 		Commands.AddSubCommand<RegisterCommand, RegisterCommandArgs, OrganizationCommand>();
 		Commands.AddSubCommand<RealmListCommand, RealmsListCommandArgs, OrganizationCommand>();
 		Commands.AddSubCommand<GameListCommand, GameListCommandArgs, OrganizationCommand>();
-		
+		Commands.AddSubCommand<PrCommand, CommandGroupArgs, OrganizationCommand>();
+		Commands.AddSubCommand<PrSubmitCommand, PrSubmitCommandArgs, PrCommand>();
+		Commands.AddSubCommand<PrListCommand, PrListCommandArgs, PrCommand>();
+		Commands.AddSubCommand<PrDiffCommand, PrDiffCommandArgs, PrCommand>();
+		Commands.AddSubCommand<PrCommentCommand, PrCommentCommandArgs, PrCommand>();
+		Commands.AddSubCommand<PrMergeCommand, PrMergeCommandArgs, PrCommand>();
+		Commands.AddSubCommand<PrRejectCommand, PrRejectCommandArgs, PrCommand>();
+
 		// beamo commands
 		Commands.AddRootCommand<ServicesCommand>();
 
@@ -722,8 +858,41 @@ public class App
 		Commands.AddSubCommandWithHandler<ShowCurrentBeamoStatusCommand, ShowCurrentBeamoStatusCommandArgs, DeploymentCommand>();
 		Commands.AddSubCommandWithHandler<PlanDeploymentCommand, PlanDeploymentCommandArgs, DeploymentCommand>();
 		Commands.AddSubCommandWithHandler<ReleaseDeploymentCommand, ReleaseDeploymentCommandArgs, DeploymentCommand>();
-		
+
+		// `bundles` is its own top-level command group: `beam bundles <cmd>`
+		Commands.AddRootCommand<BundlesCommand>();
+		Commands.AddSubCommandWithHandler<NewBundleCommand, NewBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<CreateBundleCommand, CreateBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<UpdateBundleCommand, UpdateBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<ListBundlesCommand, ListBundlesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<BundleReleasesCommand, BundleReleasesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<PromoteBundleTagCommand, PromoteBundleTagCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<YankBundleCommand, YankBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<PublishBundleCommand, PublishBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<BundlePlanCommand, BundlePlanCommandArgs, BundlesCommand>();
+		Commands.AddSubCommand<BundleNoticeCommand, CommandGroupArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<CreateBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<UpdateBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<WithdrawBundleNoticeCommand, BundleNoticeCommandArgs, BundleNoticeCommand>();
+		Commands.AddSubCommandWithHandler<SearchMarketplaceCommand, SearchMarketplaceCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<BundleInfoCommand, BundleInfoCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<PlacementsCommand, PlacementsCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<AcquireBundleCommand, LibraryBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<RemoveBundleCommand, LibraryBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<LibraryCommand, LibraryCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallBundleCommand, InstallBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<UninstallBundleCommand, UninstallBundleCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<ListInstallationsCommand, ListInstallationsCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationHistoryCommand, InstallationHistoryCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationDependenciesCommand, InstallationDependenciesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<InstallationNoticesCommand, InstallationNoticesCommandArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<EndOverrideCommand, EndOverrideCommandArgs, BundlesCommand>();
+		Commands.AddSubCommand<BundleSourceCommand, CommandGroupArgs, BundlesCommand>();
+		Commands.AddSubCommandWithHandler<RequestSourceCommand, RequestSourceCommandArgs, BundleSourceCommand>();
+		Commands.AddSubCommandWithHandler<ListSourceDeliveriesCommand, ListSourceDeliveriesCommandArgs, BundleSourceCommand>();
+
 		Commands.AddRootCommand<ContentCommand>();
+		Commands.AddSubCommandWithHandler<ContentBakeCommand, ContentBakeCommandArgs, ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentPsCommand, ContentPsCommandArgs, ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentStatusCommand, ContentStatusCommandArgs, ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentOpenCommand, ContentOpenCommandArgs, ContentCommand>();
@@ -738,7 +907,12 @@ public class App
 		Commands.AddSubCommandWithHandler<ContentSnapshotCommand, ContentSnapshotCommandArgs, ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentRestoreCommand, ContentRestoreCommandArgs, ContentCommand>();
 		Commands.AddSubCommandWithHandler<ContentSnapshotListCommand, ContentSnapshotListCommandArgs, ContentCommand>();
-		
+		Commands.AddSubCommandWithHandler<ContentHistoryCommand, ContentHistoryCommandArgs, ContentCommand>();
+		Commands.AddSubCommandWithHandler<ContentHistorySyncChangelistCommand, ContentHistorySyncChangelistCommandArgs, ContentHistoryCommand>();
+		Commands.AddSubCommandWithHandler<ContentHistorySyncContentCommand, ContentHistorySyncContentCommandArgs, ContentHistoryCommand>();
+		Commands.AddSubCommandWithHandler<ContentHistoryRestoreCommand, ContentHistoryRestoreCommandArgs, ContentHistoryCommand>();
+
+
 		Commands.AddSubCommandWithHandler<ContentTagCommand, ContentTagCommandArgs, ContentCommand>();
 		
 		Commands.AddSubCommandWithHandler<ContentTagSetCommand, ContentTagSetCommandArgs, ContentTagCommand>();
@@ -786,26 +960,37 @@ public class App
 		if (IsBuilt)
 			throw new InvalidOperationException("The app has already been built, and cannot be built again");
 		
-		BeamableLogProvider.Provider = new BeamableZLoggerProvider();
+		CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+		CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
+
+		// The provider has no state of its own, so the process keeps one however many apps it builds.
+		if (BeamableLogProvider.Provider is not BeamableZLoggerProvider)
+		{
+			BeamableLogProvider.Provider = new BeamableZLoggerProvider();
+		}
 		var logBuffer = new ZLoggerBufferedProcessor();
 		{ // construct some fake log setup so that we can log before the actual logs are initilaized. 
 			var factory = LoggerFactory.Create(builder => { builder.AddZLoggerLogProcessor(logBuffer); });
 			var logger = factory.CreateLogger<App>();
-			BeamableZLoggerProvider.GlobalLogger = BeamableZLoggerProvider.LogContext.Value = logger;
+			UseLogger(logger);
 		}
 		Commands.AddSingleton(logBuffer);
 		
 		CommandProvider = Commands.Build();
 
-		var sw = new Stopwatch();
-		sw.Start();
-		var _ = InstantiateAllCommands();
-		sw.Stop();
-		Log.Verbose("BUILD ALL COMMANDS TOOK : " + sw.ElapsedMilliseconds);
+		// Creating the commands attaches the shared static options to them; see CommandTreeDetacher.
+		lock (CommandTreeDetacher.TreeLock)
+		{
+			var sw = new Stopwatch();
+			sw.Start();
+			var _ = InstantiateAllCommands();
+			sw.Stop();
+			Log.Verbose("BUILD ALL COMMANDS TOOK : " + sw.ElapsedMilliseconds);
 
-		// sort the commands
-		var root = CommandProvider.GetService<RootCommand>();
-		SortCommands(root);
+			// sort the commands
+			var root = CommandProvider.GetService<RootCommand>();
+			SortCommands(root);
+		}
 	}
 
 	void SortCommands(Command root)
@@ -1048,8 +1233,12 @@ public class App
 			// First thing we have to do is ensure we have our paths to our Config directories loaded.
 			provider.GetService<ConfigService>().SetWorkingDir();
 
-			{ // if the application is force-quit, then we should cancel our life-cycle to give commands a chance to clean up
-				Console.CancelKeyPress += (sender, eventArgs) =>
+			// The handler belongs to this invocation, including failures during context setup.
+			// Server invocations dispose their lifecycle after this middleware returns.
+			// Counted per handler, not read off the lifecycle: one already cancelled some other way (a server client
+			// stopping the invocation) hasn't had its first Ctrl+C yet.
+			var ctrlCPresses = 0;
+			using var consoleCancellation = new ConsoleCancellationRegistration((sender, eventArgs) =>
 				{
 					
 					// prevent the application from shutting down immediately after a CTRL+C appears, 
@@ -1058,6 +1247,7 @@ public class App
 					
 					// give the CLI stuff a chance to shutdown gracefully
 					var lifecycle = provider.GetService<AppLifecycle>();
+					var again = Interlocked.Increment(ref ctrlCPresses) > 1;
 					lifecycle.Cancel();
 
 					// and schedule a hard exit in some short amount of time later
@@ -1065,11 +1255,19 @@ public class App
 					{
 						const int GRACEFUL_SHUTDOWN_MILLISECOND_LIMIT = 250;
 						await Task.Delay(GRACEFUL_SHUTDOWN_MILLISECOND_LIMIT);
+
+						// Cleanup that mustn't be cut short holds the exit (AppLifecycle.HoldExit), unless this is
+						// the second Ctrl+C.
+						var deadline = DateTime.UtcNow + AppLifecycle.MaxExitHold;
+						while (!again && lifecycle.ExitHeld && DateTime.UtcNow < deadline)
+						{
+							await Task.Delay(50);
+						}
+
 						Log.Global.LogDebug("Done waiting for graceful shutdown...");
 						Environment.Exit(0);
 					});
-				};
-			}
+				});
 
 			Log.Verbose("command prep (make provider) took " + sw.ElapsedMilliseconds);
 
@@ -1099,7 +1297,7 @@ public class App
 			//in case otel is enabled, check if otel data stored in files is too large
 			if (Otel.CliTracesEnabled())
 			{
-				bool quiet = ctx.BindingContext.ParseResult.GetValueForOption(provider.GetRequiredService<QuietOption>());
+				bool quiet = ctx.BindingContext.ParseResult.GetValueForOption(QuietOption.Instance);
 				
 				var configService = provider.GetService<ConfigService>();
 				var otelDirectory = configService.ConfigTempOtelDirectoryPath;
@@ -1125,6 +1323,21 @@ public class App
 					}else if (Otel.CliRunningOnDockerContainer()) // If it is running on a docker and wasn't overrided by the Otel.CliAutoSetupTelemetryEnabled() shouldn't use the telemetry
 					{
 						shouldContinue = false;
+					}
+					else if (!quiet && !AnsiConsole.Profile.Capabilities.Interactive)
+					{
+						// There is no one to ask: the output is piped, or this is CI / a script / an agent. Prompting
+						// here threw "Failed to read input in non-interactive mode" and took the whole command with
+						// it — so the FIRST command run after any `.beamable` folder appeared would crash, which is
+						// a miserable way to discover that a consent prompt exists.
+						//
+						// Default to NOT collecting. Silence is not consent, and this is the one branch where the
+						// answer was never actually given. `--quiet` keeps its existing opt-in behaviour, and
+						// BEAM_CLI_AUTO_SETUP_TELEMETRY (handled above) is how a non-interactive run opts in.
+						shouldContinue = false;
+						Log.Verbose(
+							"Skipping the telemetry consent prompt: the console is not interactive. Defaulting to " +
+							"no telemetry — set the auto-setup telemetry env var to choose explicitly.");
 					}
 					else if(!quiet)// if we don't have the auto setup set we will check if we should auto accept or show the prompt
 					{
@@ -1155,7 +1368,7 @@ public class App
 				
 				if (Directory.Exists(otelDirectory))
 				{
-					var dirResult = DirectoryUtils.CalculateDirectorySize(otelDirectory);
+					var dirResult = DirectoryUtils.CalculateDirectorySizeCached(otelDirectory, TimeSpan.FromMinutes(1));
 
 					var maxSize = configService.LoadOtelConfigFromFile().BeamCliTelemetryMaxSize;
 
@@ -1262,6 +1475,16 @@ public class App
 			}
 		}, MiddlewareOrder.Configuration);
 		commandLineBuilder.UseDefaults();
+		// Disable System.CommandLine's "@file" response-file token replacement. Otherwise any
+		// argument starting with '@' (e.g. a bundle name like "@alias/bundleName") is treated as a
+		// path to a response file and fails with "Error reading response file". Installing a no-op
+		// TryReplaceToken (returns false, no error) lets '@' tokens pass through as literal strings.
+		commandLineBuilder.UseTokenReplacer((string tokenToReplace, out IReadOnlyList<string> replacementTokens, out string errorMessage) =>
+		{
+			replacementTokens = null;
+			errorMessage = null;
+			return false;
+		});
 		commandLineBuilder.UseSuggestDirective();
 		commandLineBuilder.UseTypoCorrections();
 		commandLineBuilder.UseHelpBuilder(_ => helpBuilder);
@@ -1272,7 +1495,12 @@ public class App
 			switch (ex)
 			{
 				case RequesterException requesterException:
-					Console.Error.WriteLine($"[[{requesterException.Uri}]]request error with response code: {requesterException.Status} and message: {requesterException.RequestError.message}");
+					Environment.ExitCode = context.ExitCode = 1;
+					Console.Error.WriteLine(DescribeRequestError(requesterException));
+					break;
+				case Exception when IsUnansweredPrompt(ex):
+					Environment.ExitCode = context.ExitCode = 1;
+					Console.Error.WriteLine("This command asks for confirmation, but there is no console to answer it (input or output is redirected). Run it again with --quiet (-q) to answer yes.");
 					break;
 				case CliException cliException:
 					if (cliException.ReportOnStdOut)
@@ -1330,10 +1558,47 @@ public class App
 					Console.Error.WriteLine("\nLogs at\n  " + Path.GetFullPath(logFile));
 				}
 			}
+
+			// console-only: a CliException's message can end up above a long stack trace (e.g. when wrapped in an
+			// AggregateException during manifest init), so repeat it last, in red, where it's seen without scrolling.
+			var cliError = (ex as AggregateException)?.Flatten().InnerExceptions.OfType<CliException>().FirstOrDefault();
+			if (cliError != null && !appContext.UsePipeOutput && !appContext.ShowRawOutput)
+			{
+				AnsiConsole.MarkupLine($"\n[red]{Markup.Escape(cliError.Message)}[/]");
+			}
 		});
 		
 		
 		return commandLineBuilder.Build();
+	}
+
+	/// <summary>A failed request as one line: the route, the status, and the server's error code and description when it sent them.</summary>
+	public static string DescribeRequestError(RequesterException e)
+	{
+		var details = "";
+		if (!string.IsNullOrWhiteSpace(e.Payload))
+		{
+			try
+			{
+				var body = Newtonsoft.Json.Linq.JObject.Parse(e.Payload);
+				var code = body.Value<string>("error");
+				var description = body.Value<string>("description") ?? body.Value<string>("message");
+				details = string.Join(": ", new[] { code, description }.Where(s => !string.IsNullOrWhiteSpace(s)));
+			}
+			catch (JsonReaderException)
+			{
+				details = e.Payload.Length > 500 ? e.Payload.Substring(0, 500) + "..." : e.Payload;
+			}
+		}
+
+		return $"[{e.Uri}] request failed with status {e.Status}{(string.IsNullOrWhiteSpace(details) ? "." : $": {details}")}";
+	}
+
+	/// <summary>Whether <paramref name="ex"/> is a prompt that failed because nobody can answer it: input or output is redirected.</summary>
+	private static bool IsUnansweredPrompt(Exception ex)
+	{
+		IEnumerable<Exception> inner = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : new[] { ex };
+		return inner.Any(e => e is InvalidOperationException && e.Message.Contains("non-interactive mode"));
 	}
 
 	private void ProxyHelp(HelpContext helpContext)
@@ -1500,12 +1765,77 @@ public class App
 	public virtual int Run(string[] args)
 	{
 		var prog = GetProgram();
+		WarnIfAIEnvironmentWithoutMcp(args);
 		return prog.Invoke(args);
 	}
+
+	private static void WarnIfAIEnvironmentWithoutMcp(string[] args)
+	{
+		// Disabled while the Beamable MCP is internal-only (see feature/beam-mcp-public).
+		return;
+
+		if (IsRunningInMcpServer) return;
+		var joined = string.Join(" ", args).ToLowerInvariant();
+		if (joined.Contains("mcp serve") || joined.Contains("mcp setup")) return;
+
+		if (!TryDetectAiAgent(out _)) return;
+
+		BeamableLogger.LogWarning(
+			"[beam] You are calling beam CLI directly. For better AI integration, use the Beamable MCP server." +
+			" Run 'beam mcp setup' to generate a .mcp.json config, then use MCP tools (beam_exec, beam_get_help, beam_get_skill) for structured interaction.");
+	}
+
+	public static bool TryDetectAiAgent(out string agentName)
+	{
+		var mapping = new (string EnvVar, string AgentName)[]
+		{
+			("CLAUDECODE", "claude_code"),
+			("CLAUDE_CODE_ENTRYPOINT", "claude_code"),
+			("CURSOR_SESSION_ID", "cursor"),
+			("COPILOT_AGENT", "copilot"),
+			("COPILOT_CLI", "copilot"),
+			("COPILOT_AGENT_SESSION_ID", "copilot"),
+			("WINDSURF_SESSION", "windsurf"),
+			("OPENCODE_SESSION", "opencode"),
+			("OPENCODE", "opencode"),
+			("AIDER", "aider"),
+			("AI_AGENT", "unknown"),
+		};
+
+		string detected = null;
+		foreach (var (envVar, name) in mapping)
+		{
+			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(envVar)))
+			{
+				detected = name;
+				break;
+			}
+		}
+
+		var prefix = IsRunningInMcpServer ? "mcp" : "cli";
+
+		if (detected != null)
+		{
+			agentName = $"{prefix}_{detected}";
+			return true;
+		}
+
+		if (IsRunningInMcpServer)
+		{
+			agentName = "mcp_unknown";
+			return true;
+		}
+
+		agentName = null;
+		return false;
+	}
+
+	internal static bool IsRunningInMcpServer { get; set; }
 
 	public virtual Task<int> RunAsync(string[] args)
 	{
 		var prog = GetProgram();
+		WarnIfAIEnvironmentWithoutMcp(args);
 		return prog.InvokeAsync(args);
 	}
 

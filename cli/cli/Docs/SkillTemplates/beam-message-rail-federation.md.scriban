@@ -1,0 +1,252 @@
+---
+name: beam-message-rail-federation
+description: Build a message rail — a microservice implementing IFederatedMessageRail that delivers a journey's push, email, or in-game messages and reports one result per outreach id.
+---
+
+# Message Rail Federation
+
+> General microservice workflow: `beam-manage-service`. Bundling: `beam-bundles`. Journey side: `beam-journey-api`.
+
+## High-Level Architecture
+
+```
+Journey Send node ──▶ Message Rail (Beamable worker): stage → coalesce → page by maxBatchSize
+                                       │
+                                       ▼  SendMessageBatch(recipients, payload)
+                         customer rail microservice ──▶ provider (APNs / ESP / mailbox)
+                                       │
+                                       ▼  MessageRailSendResponse (one status per outreach id)
+                       Message Rail (Beamable worker): reconcile → retry network / wait overCapacity / stop the rest
+                                       │
+                                       ▼
+                       funnel stages (Sent, Delivered, Retry…) ──▶ journey funnel
+Player opens/clicks ──(beam_outreach / openTrackingUrl)──▶ analytics ──▶ Opened / Clicked
+
+Journey publish ──▶ CheckMessageRailConfig ──▶ OK / MISSING / INVALID / UNKNOWN
+```
+
+## Code Mapping
+
+| Part | File |
+|---|---|
+| Interface, DTOs, `MessageRailContract` statuses, `MessageRailResults` helper | BeamableProduct `cli/beamable.common/Runtime/Federation/FederatedMessageRail.cs` |
+| Route mounting (skips `[Callable]` federation methods) | BeamableProduct `microservice/beamable.tooling.common/Microservice/ServiceMethodHelper.cs` |
+| Federation discovery / registration | BeamableProduct `microservice/beamable.tooling.common/Microservice/FederatedComponentGenerator.cs` |
+| Federation id validation | BeamableProduct `templates/MicroserviceSourceGen/MicroserviceSourceGen/Analyzers/FederationAnalyzer.cs` |
+| Client mail attribution (`beam_outreach`) | BeamableProduct `cli/beamable.common/Runtime/Api/Mail/AbsMailApi.cs` |
+| Platform → rail federation calls (send, config check) | BeamableAPI `BeamableShared/Federation/MessageRail/MessageRailFederation.cs` |
+| Staging / reconcile | BeamableAPI `BeamableShared/Services/MessageRail/Core/RailCore.cs` |
+| Dispatch + rate limit | BeamableAPI `BeamableShared/Services/MessageRail/Runtime/RailDispatch.cs` |
+| Delivery consumer, retries, DLQ | BeamableAPI `BeamableShared/Services/MessageRail/Runtime/RailDelivery.cs` |
+| Rail discovery | BeamableAPI `BeamableShared/Services/MessageRail/Runtime/RailFederationDiscovery.cs` |
+| Open-tracking pixel token | BeamableAPI `BeamableShared/Services/MessageRail/Analytics/RailOpenTracking.cs` |
+| Runtime host | BeamableAPI `BeamableWorkerRuntime/Program.cs` (rail module; dispatch in the director role, delivery to your federation in the federation role) |
+| Reference rails (email, push, in-game) | agentic-portal `bundles/features/player-engagement/microservices/{Email,Push,InGame}MessageRailService/` |
+
+## Business Goals Constraints
+
+- A rail is the last mile of journey outreach. Beamable ships no rail; every rail is a customer microservice, so studios choose their own provider and keep their own credentials.
+- The rail owns only **provider I/O** and **truthful per-recipient reporting**. Batching, retries, back-off and funnel counting are the platform's, driven by that report.
+- Delivery is **at least once**: a page whose call times out is sent again, possibly after the provider already delivered it. The `outreachId` is the idempotency key: pass it to a provider that takes one (the in-game rail uses it as the mail id).
+- The federation id names the **channel** (`push`, `email`, `sms`), not the vendor: producers target the id, so swapping providers must not change it.
+- Publish-time preflight exists so a journey cannot launch onto a rail missing credentials.
+- Attribution (`outreachId`, `openTrackingUrl`) is how Opened/Clicked join back to a recipient and journey node.
+
+## Performance Constraints
+
+- **Dispatch**: per-CID token bucket 500/s (burst 1000) by default; priority and default lanes run 16 and 8 concurrent work items, so default is never starved. The Beamable worker ships 2000/s (burst 4000) and 32/32.
+- **Pages in flight**: up to 4 pages of one batch and 8 per federation at once by default (the runtime ships 16 and 32). Your service sees that many concurrent `SendMessageBatch` calls; size its own provider concurrency for it.
+- **Send call timeout**: 30 s per federation call. Size `maxBatchSize` so one provider page fits comfortably.
+- **Config check timeout**: 5 s — it must read local configuration only, no provider round-trip.
+- **Retries**: the platform decides by status: `network` retries with backoff (up to 5 failed passes, then DLQ), `overCapacity` waits without counting a failure, the rest are final.
+
+## Usage Guide
+
+### 1. Create the service
+
+```
+beam_exec("project new service <Name>MessageRailService -q")
+```
+{{ if commands["project new service"] }}
+#### `beam project new service` options
+| Option | Type | Description |
+|---|---|---|
+{{ for opt in commands["project new service"].options }}`{{ opt.name }}` | {{ opt.type }} | {{ opt.description }}
+{{ end }}{{ end }}
+
+Storage only if needed (push: device tokens; email/in-game keep consent in stats):
+
+```
+beam_exec("project new storage <Name>RailStorage -q")
+beam_exec("project deps add <Name>MessageRailService <Name>RailStorage")
+```
+
+### 2. Federation id
+
+```csharp
+[FederationId(Id)]
+public class SmsRailId : IFederationId
+{
+    public const string Id = "sms";
+}
+```
+
+Starts with a letter; letters, digits, `_` only. It is the route segment producers target, so changing it breaks them.
+
+### 3. Implement all four members
+
+```csharp
+[Microservice("SmsMessageRailService")]
+public class SmsMessageRailService : Microservice, IFederatedMessageRail<SmsRailId>
+{
+    async Promise<MessageRailSendResponse> IFederatedMessageRail<SmsRailId>.SendMessageBatch(
+        List<MessageRailRecipient> recipients, MessageRailPayload payload) { /* step 4 */ }
+
+    async Promise<MessageRailRegistrationResponse> IFederatedMessageRail<SmsRailId>.RegisterUserWithMessageRail(
+        string playerId, Dictionary<string, string> registrationData) { /* opt in */ }
+
+    async Promise<MessageRailRegistrationResponse> IFederatedMessageRail<SmsRailId>.UnregisterUserWithMessageRail(
+        string playerId, Dictionary<string, string> registrationData) { /* opt out; empty data = everything */ }
+
+    async Promise<MessageRailConfigStatus> IFederatedMessageRail<SmsRailId>.CheckMessageRailConfig()
+        { /* step 6 */ }
+}
+```
+
+- Explicit interface implementations.
+- **No `[Callable]` on federation methods** — route mounting skips them; the rail registers but is unreachable.
+- Registration is automatic via reflection; no CLI command (`beam federation add` throws).
+- `UnregisterUserWithMessageRail` gets the same kind of data as `Register`: empty removes everything the rail holds for the player, otherwise only what the data names (one device token).
+- Register and Unregister answer a refusal or a failure as `success = false` with a `message`; they never throw.
+
+`Program.cs` is stock: `BeamServer.Create().IncludeRoutes<SmsMessageRailService>(routePrefix: "").RunForever()`. The generated `.csproj` needs nothing extra; set `<BeamServiceGroup>` by hand if the group name contains a hyphen.
+
+### 4. The page and the answer
+
+`payload.trackId` is the id of the send group; `payload.analyticsTrackRef` its analytics reference. `payload.content` is a JSON object shared by the whole page (nested objects arrive as `JObject`/`JArray`). From a journey it holds:
+
+| Key | Value |
+|---|---|
+| `journey`, `version`, `node` | the journey send node that sent it |
+| `message` | the send node's message |
+| anything else | the send node's own properties for this channel: push `title`, `body`, `style`; email the template and its values |
+
+`recipient.data` holds values for one player and overrides `content` keys of the same name; a journey's offer grant ids arrive there as `beam_offer_grants` (comma-separated). `payload.ContentFor(recipient)` gives the content with the data applied.
+
+Answer each recipient's `outreachId` exactly once (the same player can appear twice in a page, under two outreach ids). `MessageRailResults` keeps that rule for you: the first answer per recipient wins.
+
+```csharp
+var results = new MessageRailResults(recipients);
+results.Response.maxBatchSize = 500;   // provider cap; 0 = none declared
+// results.Response.durable = true;    // only if no delivery receipt will ever follow (in-game mail)
+
+if (!credentialsReadable) { results.FailRemaining(MessageRailContract.NetworkStatus, "secrets unreadable"); return results.Response; }
+
+foreach (var recipient in recipients)
+{
+    var content = payload.ContentFor(recipient);
+    try { await provider.Send(recipient, content, idempotencyKey: recipient.outreachId); results.Sent(recipient); }
+    catch (ProviderTimeout ex) { results.Fail(recipient, MessageRailContract.NetworkStatus, ex.Message); }
+}
+return results.Response;
+```
+
+- An outreach id left out of `results` is retried.
+- Nothing throws out of `SendMessageBatch`: an escaped exception discards outcomes already earned and redelivers the whole page. A page-wide failure is `FailRemaining(status, message)`.
+- Overflow past your capacity → `MessageRailContract.OverCapacityStatus`; set `maxBatchSize` so the platform sends right-sized pages.
+- Order: payload + credential checks (page-wide) → per-recipient gates (consent, address) → provider calls, a bounded number in flight.
+
+Statuses are a closed set (`MessageRailContract`); the platform decides what each means. Any other value is recorded as `invalid`.
+
+| status | platform | means |
+|---|---|---|
+| `sent` | final | accepted by the provider |
+| `network` | retried with backoff | 5xx, timeout, transport, credential store unreadable |
+| `overCapacity` | retried later, not a failure | past what the rail or provider takes now |
+| `notConfigured` | final | missing configuration, or the provider rejected the credentials |
+| `invalid` | final | bad payload, a registered address that no longer works, 4xx |
+| `optedOut` | final | no consent on this rail, including a player who never registered (no address, no device) |
+
+### 5. Attribution and tracking pixel
+
+Both arrive per recipient on `MessageRailRecipient`.
+
+- **`outreachId`** — embed in the rendered message/deep link under `MessageRailContract.OutreachKey` (`beam_outreach`), with the payload's `analyticsTrackRef` as `trackId`. Without them Opened/Clicked cannot attribute.
+- **`openTrackingUrl`** — render verbatim as a 1x1 image; render nothing when empty (tracking off). Never build it yourself: it carries a platform-signed token with the gamer tag.
+- **`clickTrackingUrl`** — render verbatim as the call-to-action href; it records the click and redirects to the send node's button. Never append `?s=beam_clicked` to `openTrackingUrl`: the stage is signed into the token, so that records nothing.
+- Turn the provider's own open/click tracking **off** (second pixel, rewritten CTA href).
+- Push ignores the pixel; the handset echoes `beam_outreach`.
+
+```csharp
+if (!string.IsNullOrWhiteSpace(pixelUrl))
+{
+    var pixel = $"<img src=\"{HtmlEscape(pixelUrl)}\" width=\"1\" height=\"1\" border=\"0\" alt=\"\">";
+    var closing = body.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+    body = closing >= 0 ? body.Insert(closing, pixel) : body + pixel;
+}
+```
+
+### 6. Publish preflight
+
+```csharp
+return new MessageRailConfigStatus
+{
+    configured = false,
+    missingKeys = new List<string> { "twilio_sms/account_sid", "twilio_sms/auth_token" },
+    message = "Set the Twilio credentials in Realm Secrets.",
+};
+```
+
+| State | Fields | Publish |
+|---|---|---|
+| OK | `configured = true` | proceeds |
+| MISSING | `configured = false`, `missingKeys` | blocked |
+| INVALID | `configured = false`, `invalidReason` | blocked |
+| UNKNOWN | `readable = false` | never blocked (outage, not misconfiguration) |
+
+List **every** missing key, fully qualified. `readable` defaults to `true`.
+
+### 7. Credentials and consent
+
+Realm Secrets via the raw path (the generated client escapes `/` in the key → 400). Swallow only 404 so MISSING stays distinct from UNKNOWN:
+
+```csharp
+private async Task<string> TryGetRealmSecret(string key)
+{
+    try
+    {
+        return await Requester.Request<string>(
+            Method.GET,
+            $"/api/customers/{Context.Cid}/realms/{Context.Pid}/secrets/values/{key}",
+            parser: json =>
+            {
+                using var doc = JsonDocument.Parse(json);
+                return doc.RootElement.TryGetProperty("value", out var v) &&
+                       v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            });
+    }
+    catch (RequesterException ex) when (ex.Status == 404)
+    {
+        return null;
+    }
+}
+```
+
+Consent in a public game stat (searchable roster); absent = blocked:
+
+```csharp
+await Services.Stats.SetStat(StatsDomainType.Game, StatsAccessType.Public,
+    playerId, "sms_delivery_enabled", enabled ? "true" : "false");
+```
+
+Refusing an opt-in is `success = false` on a 200, not an exception.
+
+### 8. Run and verify
+
+Add the service (and storage) to the bundle config file's `components` and a component group (`beam-bundles`), then:
+
+```
+beam_exec("project run --ids <Name>MessageRailService")
+```
+
+The OpenAPI document must contain `<federationId>/SendMessageBatch`, `RegisterUserWithMessageRail`, `UnregisterUserWithMessageRail`, `CheckMessageRailConfig`. Sends that stay staged with the service never called mean the platform's worker is not running the rail module (dispatch in its director role, delivery in its federation role).

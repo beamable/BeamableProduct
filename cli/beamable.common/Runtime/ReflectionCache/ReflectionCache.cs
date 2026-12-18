@@ -190,8 +190,8 @@ namespace Beamable.Common.Reflection
 		public void RegisterTypeProvider(IReflectionTypeProvider provider)
 		{
 			Assert(provider != null, "Provider cannot be null. Please ensure the provider instance exists when passing it in here.");
-			Assert(!_registeredProvider.Contains(provider), "Already registered this provider --- Please ensure providers are registered a single time. " +
-															"This is makes the Assembly Sweep more efficient.");
+			Assert(!_registeredProvider.Contains(provider), "Already registered this provider --- Please ensure providers are registered a single time." +
+															" This is makes the Assembly Sweep more efficient.");
 
 			// Guard so people don't accidentally shoot themselves in the foot when defining their attributes of interest.
 			foreach (var attributeOfInterest in provider.AttributesOfInterest)
@@ -242,8 +242,8 @@ namespace Beamable.Common.Reflection
 		public void RegisterReflectionSystem(IReflectionSystem system)
 		{
 			Assert(system != null, "System cannot be null. Please ensure the system instance exists when passing it in here.");
-			Assert(!_registeredCacheUserSystems.Contains(system), "Already registered this system --- Please ensure systems are registered a single time. " +
-																  "This is makes the Assembly Sweep more efficient and makes it so that you run the system callbacks run only once.");
+			Assert(!_registeredCacheUserSystems.Contains(system), "Already registered this system --- Please ensure systems are registered a single time." +
+																  " This is makes the Assembly Sweep more efficient and makes it so that you run the system callbacks run only once.");
 
 			_registeredCacheUserSystems.Add(system);
 		}
@@ -390,9 +390,8 @@ namespace Beamable.Common.Reflection
 					perAttributeLists.AttributeMappings.Add(attributesOfInterest[i], new List<MemberAttribute>());
 				}
 			}
-
-			// TODO: Use TypeCache in editor and Unity 2019 and above... This path should go through BEAMABLE_MICROSERVICE || DB_MICROSERVICE so we can use the reflection cache stuff in the base image.
-			var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+			
+			var assemblies = AssemblyDiscovery.GetLoadedAssemblies();
 
 			// Groups by whether or not the assembly is one we care about sweeping.
 
@@ -401,11 +400,24 @@ namespace Beamable.Common.Reflection
 
 			// Check all that don't have the IgnoreFromBeamableAssemblySweepAttribute and parse them
 			{
-				for (int i = 0; i < assemblies.Length; i++)
+				for (int i = 0; i < assemblies.Count; i++)
 				{
 					if (assembliesToSweepStr.Contains("₢" + assemblies[i].GetName().Name + "₢"))
 					{
-						var types = assemblies[i].GetTypes();
+						Type[] types;
+						try
+						{
+							types = assemblies[i].GetTypes();
+						}
+						catch (ReflectionTypeLoadException ex)
+						{
+							// A swept assembly can carry metadata references to assemblies that aren't present at
+							// runtime — e.g. NBomber (bundled for load-testing) references Serilog, which is stripped
+							// from shipped CLI builds. GetTypes() then throws, but the types that DID resolve are
+							// still valid, so sweep those and skip the unresolved ones rather than failing the whole
+							// reflection cache (and the host process) to load.
+							types = ex.Types.Where(t => t != null).ToArray();
+						}
 
 						for (int k = 0; k < types.Length; k++)
 						{

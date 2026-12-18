@@ -12,7 +12,7 @@ namespace Beamable.Server
 
     public static class Log
     {
-        public static ILogger Default => BeamableZLoggerProvider.LogContext.Value;
+        public static ILogger Default => BeamableZLoggerProvider.CurrentLogger;
         public static ILogger Global => BeamableZLoggerProvider.GlobalLogger;
 
         public static IDisposable BeginScope(Dictionary<string, string> scope)
@@ -27,18 +27,18 @@ namespace Beamable.Server
         
         public static void Debug(string message, params object[] args)
         {
-            Default.LogDebug(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Debug, message, args);
         }
 
-        
+
         public static void Error(string message)
         {
             Default.LogError(message);
         }
-        
+
         public static void Error(string message, params object[] args)
         {
-            Default.LogError(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Error, message, args);
         }
 
         public static void Error(Exception ex, string message)
@@ -59,7 +59,7 @@ namespace Beamable.Server
         [Obsolete("Use Critical Instead")]
         public static void Fatal(string message, params object[] args)
         {
-            Default.LogCritical(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Critical, message, args);
         }
         public static void Critical(string message)
         {
@@ -71,51 +71,51 @@ namespace Beamable.Server
         }
         public static void Critical(string message, params object[] args)
         {
-            Default.LogCritical(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Critical, message, args);
         }
 
-        
+
         public static void Trace(string message)
         {
             Default.LogTrace(message);
         }
-        
+
         public static void Trace(string message, params object[] args)
         {
-            Default.LogTrace(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Trace, message, args);
         }
-        
+
         [Obsolete("Use Trace Instead")]
         public static void Verbose(string message)
         {
             Default.LogTrace(message);
         }
-        
+
         [Obsolete("Use Trace Instead")]
         public static void Verbose(string message, params object[] args)
         {
-            Default.LogTrace(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Trace, message, args);
         }
 
-        
+
         public static void Information(string message)
         {
             Default.LogInformation(message);
         }
-        
+
         public static void Information(string message, params object[] args)
         {
-            Default.LogInformation(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Information, message, args);
         }
-        
+
         public static void Warning(string message)
         {
             Default.LogWarning(message);
         }
-        
+
         public static void Warning(string message, params object[] args)
         {
-            Default.LogWarning(message, args);
+            SafeLogTemplate.Write(Default, LogLevel.Warning, message, args);
         }
 
         public static void Write(LogLevel level, string message)
@@ -135,6 +135,7 @@ namespace Beamable.Server
     {
         public static AsyncLocal<ILogger> LogContext = new AsyncLocal<ILogger>();
         public static ILogger GlobalLogger;
+        public static ILogger CurrentLogger => LogContext.Value ??= GlobalLogger ?? new QueuedLogger();
 
         static BeamableZLoggerProvider()
         {
@@ -158,42 +159,40 @@ namespace Beamable.Server
 
         public override void Info(string message)
         {
-            LogContext.Value.Log(LogLevel.Information, message);
+            CurrentLogger.Log(LogLevel.Information, message);
         }
 
         public override void Info(string message, params object[] args)
         {
-            LogContext.Value.Log(LogLevel.Information, message, args);
-
+            SafeLogTemplate.Write(CurrentLogger, LogLevel.Information, message, args);
         }
 
         public override void Warning(string message)
         {
-            LogContext.Value.Log(LogLevel.Warning, message);
+            CurrentLogger.Log(LogLevel.Warning, message);
 
         }
 
         public override void Warning(string message, params object[] args)
         {
-            LogContext.Value.Log(LogLevel.Warning, message, args);
-
+            SafeLogTemplate.Write(CurrentLogger, LogLevel.Warning, message, args);
         }
 
         public override void Error(Exception ex)
         {
-            LogContext.Value.LogError(ex, ex.Message);
+            CurrentLogger.LogError(ex, ex.Message);
 
         }
 
         public override void Error(string error)
         {
-            LogContext.Value.Log(LogLevel.Error, error);
+            CurrentLogger.Log(LogLevel.Error, error);
 
         }
 
         public override void Error(string error, params object[] args)
         {
-            LogContext.Value.Log(LogLevel.Error, error, args);
+            SafeLogTemplate.Write(CurrentLogger, LogLevel.Error, error, args);
         }
     }
 }

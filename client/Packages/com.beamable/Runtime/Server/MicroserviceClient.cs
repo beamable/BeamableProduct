@@ -3,12 +3,15 @@ using Beamable.Common;
 using Beamable.Common.Api;
 using Beamable.Common.Api.Inventory;
 using Beamable.Common.Dependencies;
+using Beamable.Common.Semantics;
 using Beamable.Serialization.SmallerJSON;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
+using System.Reflection;
 using System.Text;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -243,6 +246,12 @@ namespace Beamable.Server
 
 			if (json.StartsWith("[") && json.EndsWith("]"))
 			{
+				// JsonUtility cannot populate ValueTuple elements and silently yields null items.
+				if (IsValueTuple(GetCollectionElementType(type)))
+				{
+					return Json.Deserialize<T>(json);
+				}
+
 				string rawJson = json;
 				json = $"{{\"items\": {json}}}";
 				var wrapped = JsonUtility.FromJson<JsonUtilityWrappedList<T>>(json);
@@ -274,8 +283,23 @@ namespace Beamable.Server
 				}
 				return wrapped.items;
 			}
+			
+			return Json.Deserialize<T>(json);
+		}
 
-			return JsonUtility.FromJson<T>(json);
+		private static Type GetCollectionElementType(Type type)
+		{
+			if (type.IsArray)
+			{
+				return type.GetElementType();
+			}
+
+			return type.IsGenericType ? type.GetGenericArguments()[0] : null;
+		}
+
+		private static bool IsValueTuple(Type type)
+		{
+			return type != null && type.IsGenericType && type.FullName.StartsWith("System.ValueTuple`");
 		}
 
 		public static Dictionary<string, T> ConvertArrayDictToDictionary<T>(ArrayDict arrayDict)
@@ -289,19 +313,25 @@ namespace Beamable.Server
 					dictionary.Add(pair.Key, (T)(object)intValue);
 				}
 			}
-			else if (typeof(T) == typeof(float))
-			{
-				foreach (var pair in arrayDict)
-				{
-					var floatValue = (float)((double)pair.Value);
-					dictionary.Add(pair.Key, (T)(object)floatValue);
-				}
-			}
 			else
 			{
 				foreach (var pair in arrayDict)
 				{
-					dictionary.Add(pair.Key, (T)pair.Value);
+					// the parser gives a whole number as a long and any other number as a double, whatever
+					// the type of the dictionary is. So 1 in a dictionary of doubles arrives as a long, and
+					// every number in a dictionary of floats or decimals arrives as another type.
+					if (pair.Value is T typed)
+					{
+						dictionary.Add(pair.Key, typed);
+					}
+					else if (pair.Value == null)
+					{
+						dictionary.Add(pair.Key, (T)pair.Value);
+					}
+					else
+					{
+						dictionary.Add(pair.Key, Json.ConvertToType<T>(pair.Value));
+					}
 				}
 			}
 

@@ -15,10 +15,13 @@ import type { Beam } from '@/core/Beam';
 import type { BeamServer } from '@/core/BeamServer';
 import {
   AccountService,
+  AnalyticsService,
   AnnouncementsService,
   AuthService,
   ContentService,
   LeaderboardsService,
+  MailService,
+  MessageRailService,
   StatsService,
 } from '@/services';
 
@@ -53,8 +56,8 @@ export function parseSocketMessage<K extends keyof RefreshableServiceMap>(
 export interface StandaloneRequesterProps {
   /** The Beamable Customer ID. */
   cid: string;
-  /** The Beamable Project ID. */
-  pid: string;
+  /** The Beamable Project ID. If omitted, the scope header will use only the CID. */
+  pid?: string;
   /**
    * The Beamable environment to connect to.
    * Can be one of 'prod', 'stg', 'dev', or a custom environment name.
@@ -93,7 +96,7 @@ export function createStandaloneRequester(
   baseRequester.defaultHeaders = {
     [HEADERS.ACCEPT]: 'application/json',
     [HEADERS.CONTENT_TYPE]: 'application/json',
-    [HEADERS.BEAM_SCOPE]: `${props.cid}.${props.pid}`,
+    [HEADERS.BEAM_SCOPE]: props.pid ? `${props.cid}.${props.pid}` : props.cid,
     [HEADERS.BEAM_SDK_VERSION]: packageJson.version,
   };
 
@@ -101,9 +104,10 @@ export function createStandaloneRequester(
     inner: baseRequester,
     tokenStorage:
       props.tokenStorage ??
-      defaultTokenStorage({ pid: props.pid, tag: props.tokenStorageTag }),
+      defaultTokenStorage({ pid: props.pid ?? props.cid, tag: props.tokenStorageTag }),
     useSignedRequest: !isBrowserEnv() && (props.useSignedRequest ?? false),
-    pid: props.pid,
+    pid: props.pid ?? props.cid,
+    cid: props.cid,
   });
 }
 
@@ -112,10 +116,13 @@ export function clientServices(beam: Beam) {
   const apiServiceProps = { beam, getPlayer: () => beam.player };
   const allApiServices = [
     new AccountService(apiServiceProps),
+    new AnalyticsService(apiServiceProps),
     new AnnouncementsService(apiServiceProps),
     new AuthService(apiServiceProps),
     new ContentService(apiServiceProps),
     new LeaderboardsService(apiServiceProps),
+    new MailService(apiServiceProps),
+    new MessageRailService(apiServiceProps),
     new StatsService(apiServiceProps),
   ];
 
@@ -135,10 +142,13 @@ export function serverServices(beamServer: BeamServer) {
   const apiServiceProps = { beam: beamServer };
   const allApiServices = [
     new AccountService(apiServiceProps),
+    new AnalyticsService(apiServiceProps),
     new AnnouncementsService(apiServiceProps),
     new AuthService(apiServiceProps),
     new ContentService(apiServiceProps),
     new LeaderboardsService(apiServiceProps),
+    new MailService(apiServiceProps),
+    new MessageRailService(apiServiceProps),
     new StatsService(apiServiceProps),
   ];
 

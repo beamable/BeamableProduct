@@ -26,8 +26,10 @@ public class ConfigService
 	public const string ENV_VAR_DOCKER_URI = "BEAM_DOCKER_URI";
 	public const string ENV_VAR_BEAM_CLI_IS_REDIRECTED_COMMAND = "BEAM_CLI_IS_REDIRECTED_COMMAND";
 	public const string ENV_VAR_DOCKER_EXE = "BEAM_DOCKER_EXE";
+	public const string ENV_VAR_JAVA_HOME = "BEAM_JAVA_HOME";
 
 	public const string CFG_FOLDER = ".beamable";
+	public const string BEAM_ROOT_FILE = ".beamroot";
 
 	public const string CFG_TOKEN_FILE_NAME = "auth.beam.json";
 	public const string CFG_TOKEN_FILE_DIR = $"{TEMP_FOLDER_NAME}/{CFG_TOKEN_FILE_NAME}";
@@ -39,10 +41,12 @@ public class ConfigService
 	public const string CFG_JSON_FIELD_HOST = "host";
 	public const string CFG_JSON_FIELD_CID = "cid";
 	public const string CFG_JSON_FIELD_PID = "pid";
+	public const string CFG_JSON_FIELD_ZID = "zid";
 	public const string CFG_JSON_FIELD_PROJ_PATH_ROOT = "projectPathRoot";
 	public const string CFG_JSON_FIELD_ARR_ADDITIONAL_PROJECT_PATHS = "additionalProjectPaths";
 	public const string CFG_JSON_FIELD_ARR_IGNORED_PROJECT_PATHS = "ignoredProjectPaths";
 	public const string CFG_JSON_FIELD_OBJ_OTEL = "otelConfig";
+	public const string CFG_JSON_FIELD_OBJ_PORTAL_EXTENSION = "portalExtension";
 	public const string CFG_JSON_FIELD_OBJ_LINKED_ENGINE_PROJECTS = "linkedProjects";
 
 	public const string SHARED_FOLDER_NAME = "shared";
@@ -56,6 +60,15 @@ public class ConfigService
 	public const string CONTENT_SNAPSHOTS_SHARED_DIR = $"{SHARED_FOLDER_NAME}/{CONTENT_SNAPTSHOT_FOLDER_NAME}";
 	public const string CONTENT_SNAPSHOTS_LOCAL_DIR = $"{LOCAL_FOLDER_NAME}/{CONTENT_SNAPTSHOT_FOLDER_NAME}";
 
+	public const string CONTENT_HISTORY_FOLDER_NAME = "contentHistory";
+	public const string CONTENT_HISTORY_ENTRIES_FOLDER_NAME = "entries";
+	public const string CONTENT_HISTORY_CHANGELISTS_FOLDER_NAME = "changelists";
+	public const string CONTENT_HISTORY_CONTENT_FOLDER_NAME = "content";
+	public const string CONTENT_HISTORY_LOCAL_DIR = $"{LOCAL_FOLDER_NAME}/{CONTENT_HISTORY_FOLDER_NAME}";
+	public const string CONTENT_HISTORY_LOCAL_ENTRIES_DIR = $"{CONTENT_HISTORY_LOCAL_DIR}/{CONTENT_HISTORY_ENTRIES_FOLDER_NAME}";
+	public const string CONTENT_HISTORY_LOCAL_CHANGELISTS_DIR = $"{CONTENT_HISTORY_LOCAL_DIR}/{CONTENT_HISTORY_CHANGELISTS_FOLDER_NAME}";
+	public const string CONTENT_HISTORY_LOCAL_CONTENT_DIR = $"{CONTENT_HISTORY_LOCAL_DIR}/{CONTENT_HISTORY_CONTENT_FOLDER_NAME}";
+	
 	public const string DEV_USER_FOLDER_NAME = "developerUser";
 	public const string DEV_USER_SHARED_DIR = $"{SHARED_FOLDER_NAME}/{DEV_USER_FOLDER_NAME}";
 	public const string DEV_USER_LOCAL_DIR = $"{LOCAL_FOLDER_NAME}/{DEV_USER_FOLDER_NAME}";
@@ -138,24 +151,12 @@ public class ConfigService
 	public string ConfigLocalDirectoryPath { get; private set; }
 
 
-	/// <summary>
-	/// Data from the <see cref="CFG_FILE_NAME"/>.
-	/// </summary>
-	private JObject _config;
-
-	/// <summary>
-	/// Data from the <see cref="CFG_FILE_NAME"/> that lives inside the <see cref="ConfigLocalDirectoryPath"/>.
-	/// </summary>
-	private JObject _configLocalOverrides;
-
 	private BindingContext _bindingCtx;
 
 	public ConfigService(BindingContext bindingCtx)
 	{
 		_bindingCtx = bindingCtx;
 
-		_config = new();
-		_configLocalOverrides = new();
 	}
 
 	public static bool IsRedirected => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(ENV_VAR_BEAM_CLI_IS_REDIRECTED_COMMAND));
@@ -177,8 +178,6 @@ public class ConfigService
 
 			RunMigrations();
 
-			_ = ReadConfigFile(ConfigDirectoryPath, false, true, out _config);
-			_ = ReadConfigFile(ConfigLocalDirectoryPath, true, false, out _configLocalOverrides);
 		}
 	}
 
@@ -233,7 +232,9 @@ public class ConfigService
 		var newConfigFile = GetConfigPath(CFG_FILE_NAME);
 		if (File.Exists(newConfigFile))
 		{
-			var existingConfig = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(newConfigFile!));
+			var existingContent = LockedRead(newConfigFile!);
+			
+			var existingConfig = JsonConvert.DeserializeObject<JObject>(existingContent);
 
 			var existingConfigVersion = GetConfig(CFG_JSON_FIELD_CLI_VERSION, "0.0.123", existingConfig);
 			var existingPackageVersion = PackageVersion.FromSemanticVersionString(existingConfigVersion);
@@ -268,7 +269,7 @@ public class ConfigService
 				if (File.Exists(oldConfigFile)) File.Move(oldConfigFile, newConfigFile!);
 				else return;
 
-				var newConfig = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(newConfigFile!));
+				var newConfig = JsonConvert.DeserializeObject<JObject>(LockedRead(newConfigFile!));
 
 				// Check for additional projects file and ignored directory files and move their data over.
 				{
@@ -458,28 +459,32 @@ public class ConfigService
 
 
 	/// <summary>
-	/// Called to initialize or overwrite the current DotNet dotnet-tools.json file in the ".beamable" folder's sibling ".config" folder.  
+	/// Called to initialize or overwrite the current DotNet dotnet-tools.json file in the ".beamable" folder's sibling ".config" folder.
 	/// </summary>
 	public void EnforceDotNetToolsManifest(out string pathToToolsManifest)
 	{
-		pathToToolsManifest = null;
 		if (string.IsNullOrEmpty(ConfigDirectoryPath))
 			throw new CliException("No beamable project exists. Please use beam init");
 
-		var pathToDotNetConfigFolder = Directory.GetParent(ConfigDirectoryPath)!.ToString();
-		pathToDotNetConfigFolder = Path.Combine(pathToDotNetConfigFolder, ".config");
+		var projectRoot = Directory.GetParent(ConfigDirectoryPath)!.ToString();
+		pathToToolsManifest = EnsureDotNetToolsManifest(projectRoot);
+	}
 
-		// Create the sibling ".config" folder if its not there.
-		if (!Directory.Exists(pathToDotNetConfigFolder))
-			Directory.CreateDirectory(pathToDotNetConfigFolder);
+	/// <summary>
+	/// Creates or updates .config/dotnet-tools.json under the given directory with the current CLI version.
+	/// </summary>
+	public static string EnsureDotNetToolsManifest(string targetDir)
+	{
+		var configFolder = Path.Combine(targetDir, ".config");
+		if (!Directory.Exists(configFolder))
+			Directory.CreateDirectory(configFolder);
 
-		// Create/Update the manifest inside the ".config" folder 
-		pathToToolsManifest = Path.Combine(pathToDotNetConfigFolder, "dotnet-tools.json");
+		var manifestPath = Path.Combine(configFolder, "dotnet-tools.json");
 		string manifestString;
 
 		var versionStr = BeamAssemblyVersionUtil.GetVersion<App>();
 		// Create the file if it doesn't exist with our default local tool and its correct version.
-		if (!File.Exists(pathToToolsManifest))
+		if (!File.Exists(manifestPath))
 		{
 			manifestString = $@"{{
   ""version"": 1,
@@ -498,7 +503,7 @@ public class ConfigService
 		else
 		{
 			var versionMatching = new Regex("beamable.*?\"([0-9]+\\.[0-9]+\\.[0-9]+.*?)\",", RegexOptions.Singleline | RegexOptions.IgnorePatternWhitespace);
-			manifestString = File.ReadAllText(pathToToolsManifest);
+			manifestString = File.ReadAllText(manifestPath);
 
 			if (versionMatching.IsMatch(manifestString))
 			{
@@ -524,7 +529,7 @@ public class ConfigService
 				toolsDict.Add("version", versionStr);
 				toolsDict.Add("commands", new[] { "beam" });
 
-				// Update the tools JSON object 
+				// Update the tools JSON object
 				var tools = (ArrayDict)manifest["tools"];
 				tools["beamable.tools"] = toolsDict;
 
@@ -533,7 +538,8 @@ public class ConfigService
 			}
 		}
 
-		File.WriteAllText(pathToToolsManifest, manifestString);
+		File.WriteAllText(manifestPath, manifestString);
+		return manifestPath;
 	}
 
 	public bool TryGetProjectBeamableCLIVersion(out string version)
@@ -719,14 +725,49 @@ public class ConfigService
 
 	public bool TryGetSetting(out string value, BindingContext context, ConfigurableOption option, string defaultValue = null)
 	{
-		// Try to get from option and, if we can't, get it from the loaded config file.		
-		value = context.ParseResult.GetValueForOption(option) ?? GetConfigString(option.OptionName, defaultValue);
+		// The option, then its environment override, then the loaded config file.
+		value = PickSetting(context.ParseResult.GetValueForOption(option), option.OptionName,
+			() => GetConfigString(option.OptionName, defaultValue));
 		return !string.IsNullOrEmpty(value);
 	}
 
-	public string PrettyPrint() => JsonConvert.SerializeObject(_config, Formatting.Indented);
+	/// <summary>
+	/// The settings an environment variable can override: host, cid, pid and the two tokens, as <c>BEAM_HOST</c>,
+	/// <c>BEAM_CID</c>, <c>BEAM_PID</c>, <c>BEAM_REFRESH_TOKEN</c> and <c>BEAM_ACCESS_TOKEN</c>. They point one
+	/// process, and every process it starts, at another backend or login without touching the .beamable files:
+	/// <c>beam local run</c> sets them on the steps it starts, so a stack's services use the stack's target while
+	/// a <c>beam</c> command typed by hand keeps the workspace's own login. The web SDK reads the same three names.
+	/// </summary>
+	public static readonly string[] EnvironmentOverridable =
+	{
+		CFG_JSON_FIELD_HOST, CFG_JSON_FIELD_CID, CFG_JSON_FIELD_PID, CFG_TOKEN_JSON_FIELD_REFRESH_TOKEN, CFG_TOKEN_JSON_FIELD_ACCESS_TOKEN
+	};
 
-	[CanBeNull]
+	/// <summary>The environment variable overriding <paramref name="optionName"/>: <c>refresh-token</c> is <c>BEAM_REFRESH_TOKEN</c>.</summary>
+	public static string EnvironmentVariableFor(string optionName) => "BEAM_" + optionName.ToUpperInvariant().Replace('-', '_');
+
+	/// <summary>The value of <paramref name="optionName"/>'s environment override, or null when it has none or isn't set.</summary>
+	public static string EnvironmentOverride(string optionName)
+	{
+		if (!EnvironmentOverridable.Contains(optionName)) return null;
+		var value = Environment.GetEnvironmentVariable(EnvironmentVariableFor(optionName));
+		return string.IsNullOrWhiteSpace(value) ? null : value;
+	}
+
+	/// <summary>An explicit option wins, then the environment override, then the config files (or the default).</summary>
+	public static string PickSetting(string fromOption, string optionName, Func<string> fromConfig) =>
+		fromOption ?? EnvironmentOverride(optionName) ?? fromConfig();
+
+	public string PrettyPrint()
+	{
+		if (ReadConfigFile(ConfigDirectoryPath, true, false, out var config))
+		{
+			return JsonConvert.SerializeObject(config, Formatting.Indented);
+		}
+
+		return "";
+	} 
+
 	public string GetConfigString(string key, [CanBeNull] string defaultValue = null) =>
 		GetConfig<string>(key, defaultValue);
 
@@ -735,10 +776,32 @@ public class ConfigService
 
 	public T GetConfig<T>(string key, [CanBeNull] T defaultValue, bool ignoreOverride = false)
 	{
-		var value = _configLocalOverrides?.SelectToken(key);
-		if (value != null)
+		if (!ignoreOverride)
 		{
-			if (!ignoreOverride)
+			if (ReadConfigFile(ConfigLocalDirectoryPath, true, false, out var localConfig))
+			{
+				if (TryGetConfig(key, defaultValue, localConfig, out var value))
+				{
+					return value;
+				}
+			}
+		}
+		
+		if (!ReadConfigFile(ConfigDirectoryPath, true, false, out var config))
+		{
+			return defaultValue;
+		}
+
+		TryGetConfig(key, defaultValue, config, out var currentValue);
+		return currentValue; 
+	}
+
+	public T GetConfig<T>(string key, [CanBeNull] T defaultValue, JObject config)
+	{
+		lock (_configLock)
+		{
+			var value = config?.SelectToken(key);
+			if (value != null)
 			{
 				return value switch
 				{
@@ -749,31 +812,195 @@ public class ConfigService
 			}
 		}
 
-		return GetConfig(key, defaultValue, _config);
+		return defaultValue;
 	}
-
-	public T GetConfig<T>(string key, [CanBeNull] T defaultValue, JObject config)
+	
+	
+	public bool TryGetConfig<T>(string key, [CanBeNull] T defaultValue, JObject config, out T currentValue)
 	{
-		var value = config?.SelectToken(key);
-		if (value != null)
+		lock (_configLock)
 		{
-			return value switch
+			var value = config?.SelectToken(key);
+			if (value == null)
+			{
+				currentValue = defaultValue;
+				return false;
+			}
+			
+			currentValue = value switch
 			{
 				JObject json => JsonConvert.DeserializeObject<T>(json.ToString()),
 				JArray arr => JsonConvert.DeserializeObject<T>(arr.ToString()),
 				_ => value.Value<T>()
 			};
+			return true;
 		}
-
-		return defaultValue;
 	}
 
-	public T SetConfig<T>(string path, [CanBeNull] T newValue, bool isOverride = false) => SetConfig(path, newValue, isOverride ? _configLocalOverrides : _config);
-
-	public T SetConfig<T>(string path, [CanBeNull] T newValue, JObject target)
+	public void WriteConfig(Action<JObject> modifier, bool isOverride = false)
 	{
-		AddPropertyAtSubPath(target, path, newValue);
-		return newValue;
+		var configFolder = isOverride
+			? ConfigLocalDirectoryPath
+			: ConfigDirectoryPath;
+		
+		// Writing the new fields into the config file
+		{
+			ReadConfigFile(configFolder, true, false, out var config);
+			var original = (JObject)config.DeepClone();
+			modifier(config);
+
+			var patch = DiffJObject(original, config);
+		
+			ReadConfigFile(configFolder, true, false, out var latestConfig);
+			ApplyDiff(latestConfig, patch);
+			FlushConfig(latestConfig, configFolder, !isOverride);
+		}
+
+		// Removing fields from the override file if that is equal to the config file after the modification
+		{
+			ReadConfigFile(ConfigLocalDirectoryPath, true, false, out var overrideConfig);
+			ReadConfigFile(ConfigDirectoryPath, true, false, out var originalConfig);
+			var patch = DiffJObject(originalConfig, overrideConfig);
+			ApplyDiff(overrideConfig, patch, true);
+			FlushConfig(overrideConfig, ConfigLocalDirectoryPath, false);
+		}
+
+		
+		
+		
+		// chat-gippity wrote these methods...
+		JObject DiffJObject(JObject original, JObject modified)
+		{
+			var equal = new JArray();
+			var set = new JObject();
+			var remove = new JArray();
+			var children = new JObject();
+
+			// Detect removed and changed properties
+			foreach (var prop in original.Properties())
+			{
+				var name = prop.Name;
+
+				if (!modified.TryGetValue(name, out var newValue))
+				{
+					remove.Add(name);
+					continue;
+				}
+
+				var oldValue = prop.Value;
+
+				if (oldValue.Type == JTokenType.Object &&
+				    newValue.Type == JTokenType.Object)
+				{
+					var childDiff = DiffJObject((JObject)oldValue, (JObject)newValue);
+					if (childDiff.HasValues)
+					{
+						children[name] = childDiff;
+					}
+				}
+				else if (!JToken.DeepEquals(oldValue, newValue))
+				{
+					set[name] = newValue.DeepClone();
+				}
+				else
+				{
+					equal.Add(name);	
+				}
+			}
+
+			// Detect added properties
+			foreach (var prop in modified.Properties())
+			{
+				if (!original.ContainsKey(prop.Name))
+				{
+					set[prop.Name] = prop.Value.DeepClone();
+				}
+			}
+
+			var diff = new JObject();
+
+			if (set.HasValues) diff["$set"] = set;
+			if (remove.HasValues) diff["$remove"] = remove;
+			if (children.HasValues) diff["$children"] = children;
+			if (equal.HasValues) diff["$equal"] = equal;
+
+			return diff;
+		}
+		void ApplyDiff(JObject target, JObject diff, bool removeEqualFields = false)
+		{
+			if (diff == null || !diff.HasValues)
+				return;
+
+			// Apply removals
+			if (diff["$remove"] is JArray removeArray)
+			{
+				foreach (var item in removeArray)
+				{
+					target.Remove(item.ToString());
+				}
+			}
+			
+			// Apply equal fields removal if specified
+			if (removeEqualFields && diff["$equal"] is JArray equalArray)
+			{
+				foreach (var item in equalArray)
+				{
+					target.Remove(item.ToString());
+				}
+			}
+			
+
+			// Apply sets
+			if (diff["$set"] is JObject setObj)
+			{
+				foreach (var prop in setObj.Properties())
+				{
+					target[prop.Name] = prop.Value.DeepClone();
+				}
+			}
+
+			// Apply children recursively
+			if (diff["$children"] is JObject childrenObj)
+			{
+				foreach (var childProp in childrenObj.Properties())
+				{
+					var childName = childProp.Name;
+					var childDiff = (JObject)childProp.Value;
+
+					if (target[childName] is JObject childTarget)
+					{
+						ApplyDiff(childTarget, childDiff);
+					}
+					else
+					{
+						// If missing or not an object, create a new object
+						var newChild = new JObject();
+						ApplyDiff(newChild, childDiff);
+						target[childName] = newChild;
+					}
+				}
+			}
+		}
+
+		
+	}
+	public T WriteConfig<T>(string path, [CanBeNull] T newValue, bool isOverride=false)
+	{
+		T nextValue = default;
+		WriteConfig(config =>
+		{
+			nextValue = SetConfig(path, newValue, config);
+		}, isOverride);
+		return nextValue;
+	}
+
+	public static T SetConfig<T>(string path, [CanBeNull] T newValue, JObject target)
+	{
+		lock (_configLock)
+		{
+			AddPropertyAtSubPath(target, path, newValue);
+			return newValue;
+		}
 
 		static void AddPropertyAtSubPath(JObject json, string path, object value)
 		{
@@ -886,11 +1113,23 @@ public class ConfigService
 		}
 	}
 
-	public bool DeleteConfig(string path, bool fromOverride = false) => DeleteConfig(path, fromOverride ? _configLocalOverrides : _config);
+	public bool DeleteConfig(string path, bool fromOverride = false)
+	{
+		//DeleteConfig(path, fromOverride ? _configLocalOverrides : _config);
+		bool success = false;
+		WriteConfig(config =>
+		{
+			success = DeleteConfig(path, config);
+		}, fromOverride);
+		return success;
+	} 
 
 	public bool DeleteConfig(string path, JObject config)
 	{
-		return DeletePropertyAtSubPath(config, path);
+		lock (_configLock)
+		{
+			return DeletePropertyAtSubPath(config, path);
+		}
 
 		/// <summary>
 		/// Deletes a property or element at a specified JSON path.
@@ -914,6 +1153,12 @@ public class ConfigService
 			// This case should only happen if we try to delete the root JObject itself, which is not allowed
 			if (parent == null) return false;
 
+			if (parent is JProperty parentProp)
+			{
+				parentProp.Remove();
+				return true;
+			}
+			
 			// Remove from JObject by property name
 			if (parent is JObject parentObject)
 			{
@@ -921,7 +1166,7 @@ public class ConfigService
 				var propertyName = ((JProperty)tokenToRemove.Parent)!.Name;
 				return parentObject.Remove(propertyName);
 			}
-
+			
 			// Remove from JArray by value/reference
 			if (parent is JArray)
 			{
@@ -936,29 +1181,15 @@ public class ConfigService
 	/// <summary>
 	/// Use this in conjunction with <see cref="FlushLocalOverrides"/> to flush a configuration setting that will NOT be version controlled AND takes precedence over the <see cref="CFG_FILE_NAME"/>.
 	/// </summary>
-	public string SetLocalOverride(string key, string value) => SetConfig(key, value, true);
+	// public string SetLocalOverride(string key, string value) => SetConfig(key, value, true);
+	// public string WriteLocalOverride(string key, string value) => WriteConfig(key, value, true);
 
-	/// <summary>
-	/// Use this along with <see cref="FlushLocalOverrides"/> to remove a local override with the given key. 
-	/// </summary>
 	public bool DeleteLocalOverride(string key) => DeleteConfig(key, true);
 
-	/// <summary>
-	/// Use this along with <see cref="FlushConfig"/> to flush a configuration setting that WILL be Version Controlled AND is overriden by files in <see cref="Constants.CONFIG_LOCAL_OVERRIDES_DIRECTORY"/>.
-	/// </summary>
-	public string SetConfigString(string key, string value) => SetConfig(key, value);
-
-	/// <summary>
-	/// Calling this function allows you to set the local config (VCS).
-	/// </summary>
-	public void FlushConfig() => FlushConfig(_config, ConfigDirectoryPath, true);
-
-	/// <summary>
-	/// Calling this function allows you to set the local config overrides (ignore by VCS).
-	/// </summary>
-	public void FlushLocalOverrides() => FlushConfig(_configLocalOverrides, ConfigLocalDirectoryPath, false);
+	public string WriteConfigString(string key, string value) => WriteConfig(key, value);
 
 	private static object _flushConfigLock = new();
+	private static object _configLock = new();
 	private void FlushConfig(JObject config, string path, bool createSubDirs)
 	{
 		// Because we have the CLI server, this block of code that writes to the config file must be guarded so that it 
@@ -1016,11 +1247,17 @@ public class ConfigService
 
 				try
 				{
-					File.WriteAllText(fullPath, json);
+					LockedWrite(fullPath, json);
 					written = true;
 				}
 				catch (IOException e)
 				{
+					ex = e;
+					written = false;
+				}
+				catch (UnauthorizedAccessException e)
+				{
+					// Windows surfaces a locked destination as an access violation rather than an IOException.
 					ex = e;
 					written = false;
 				}
@@ -1179,6 +1416,12 @@ public class ConfigService
 	/// </summary>
 	public static string CustomDockerExe => Environment.GetEnvironmentVariable(ENV_VAR_DOCKER_EXE);
 
+	/// <summary>
+	/// The local Scala backend requires a Java 8 <c>JAVA_HOME</c>. By default the CLI guesses it; this env
+	/// var (or the <c>--java-path</c> option) overrides that guess.
+	/// </summary>
+	public static string CustomJavaHome => Environment.GetEnvironmentVariable(ENV_VAR_JAVA_HOME);
+
 
 	public string GetPathFromRelativeToService(string path, string servicePath)
 	{
@@ -1235,11 +1478,30 @@ public class ConfigService
 
 	public void SaveOtelConfigToFile(OtelConfig config)
 	{
-		SetConfig(CFG_JSON_FIELD_OBJ_OTEL, config);
-		FlushConfig();
+		WriteConfig(CFG_JSON_FIELD_OBJ_OTEL, config);
 	}
 
 	public bool ExistsOtelConfig() => GetConfig<OtelConfig>(CFG_JSON_FIELD_OBJ_OTEL, null) != null;
+
+	#endregion
+
+	#region Helpers - Portal Extensions
+
+	public void SavePortalExtensionConfig(PortalExtensionConfig config)
+	{
+		WriteConfig(CFG_JSON_FIELD_OBJ_PORTAL_EXTENSION, config);
+	}
+
+	public PortalExtensionConfig LoadPortalExtensionConfig()
+	{
+		var config = GetConfig(CFG_JSON_FIELD_OBJ_PORTAL_EXTENSION, new PortalExtensionConfig());
+		if (config.fileExtensionsToObserve == null)
+		{
+			config.fileExtensionsToObserve = new List<string>();
+		}
+
+		return config;
+	}
 
 	#endregion
 
@@ -1260,14 +1522,14 @@ public class ConfigService
 	{
 		var currentPaths = GetConfig<List<string>>(CFG_JSON_FIELD_ARR_ADDITIONAL_PROJECT_PATHS, new List<string>());
 		currentPaths.AddRange(paths);
-		SetConfig(CFG_JSON_FIELD_ARR_ADDITIONAL_PROJECT_PATHS, currentPaths.Distinct().ToList());
+		WriteConfig(CFG_JSON_FIELD_ARR_ADDITIONAL_PROJECT_PATHS, currentPaths.Distinct().ToList());
 	}
 
 	public void SavePathsToIgnoreToFile(List<string> paths)
 	{
 		var currentPaths = GetConfig<List<string>>(CFG_JSON_FIELD_ARR_IGNORED_PROJECT_PATHS, new List<string>());
 		currentPaths.AddRange(paths);
-		SetConfig(CFG_JSON_FIELD_ARR_IGNORED_PROJECT_PATHS, currentPaths.Distinct().ToList());
+		WriteConfig(CFG_JSON_FIELD_ARR_IGNORED_PROJECT_PATHS, currentPaths.Distinct().ToList());
 	}
 
 	public string GetProjectRootPath()
@@ -1343,12 +1605,14 @@ public class ConfigService
 
 	#region Helpers - Microservice Codegen Settings
 
-	public EngineProjectData GetLinkedEngineProjects() => GetConfig(CFG_JSON_FIELD_OBJ_LINKED_ENGINE_PROJECTS, new EngineProjectData());
+	public EngineProjectData GetLinkedEngineProjects()
+	{
+		return GetConfig(CFG_JSON_FIELD_OBJ_LINKED_ENGINE_PROJECTS, new EngineProjectData());
+	}
 
 	public void SetLinkedEngineProjects(EngineProjectData data)
 	{
-		_ = SetConfig(CFG_JSON_FIELD_OBJ_LINKED_ENGINE_PROJECTS, data);
-		FlushConfig();
+		_ = WriteConfig(CFG_JSON_FIELD_OBJ_LINKED_ENGINE_PROJECTS, data);
 	}
 
 	#endregion
@@ -1364,9 +1628,12 @@ public class ConfigService
 
 		try
 		{
-			var content = File.ReadAllText(fullPath);
+			var content = LockedRead(fullPath);
 			response = JsonConvert.DeserializeObject<CliToken>(content);
-			return true;
+
+			// An empty or "null" file deserializes to null. Reporting success with a null token makes every
+			// caller dereference it, so treat that as "no token" instead.
+			return response != null;
 		}
 		catch
 		{
@@ -1384,7 +1651,10 @@ public class ConfigService
 		Directory.CreateDirectory(dir!);
 
 		var json = JsonConvert.SerializeObject(response, new JsonSerializerSettings() { TypeNameHandling = TypeNameHandling.Auto, Formatting = Formatting.Indented });
-		File.WriteAllText(fullPath, json);
+		// Every command refreshes an expired token on startup, so concurrent beam processes write this file
+		// at the same time. LockedWrite swaps the file in atomically; a plain write truncates it first and
+		// lets a concurrent reader see an empty file.
+		LockedWrite(fullPath, json);
 	}
 
 	public void DeleteTokenFile()
@@ -1399,6 +1669,8 @@ public class ConfigService
 
 	/// <summary>
 	/// Utility function that goes up from the relative path looking for a folder with the name <see cref="CFG_FOLDER"/>.
+	/// Traversal stops if a <see cref="BEAM_ROOT_FILE"/> file is found in a parent directory, preventing the search
+	/// from escaping a designated root (e.g. a test output directory).
 	/// </summary>
 	public static bool TryToFindBeamableFolder(string relativePath, out string result)
 	{
@@ -1410,9 +1682,20 @@ public class ConfigService
 			return true;
 		}
 
+		if (File.Exists(Path.Combine(basePath, BEAM_ROOT_FILE)))
+		{
+			// this is the root.
+			return false;
+		}
+
 		var parentDir = Directory.GetParent(basePath);
 		while (parentDir != null)
 		{
+			if (File.Exists(Path.Combine(parentDir.FullName, BEAM_ROOT_FILE)))
+			{
+				return false;
+			}
+
 			var path = Path.Combine(parentDir.FullName, CFG_FOLDER);
 			if (Directory.Exists(path))
 			{
@@ -1424,6 +1707,92 @@ public class ConfigService
 		}
 
 		return false;
+	}
+
+	private const int FILE_LOCK_ATTEMPTS = 10;
+	private const int FILE_LOCK_DELAY_MS = 25;
+	private const int FILE_LOCK_MAX_DELAY_MS = 500;
+
+	/// <summary>
+	/// A fixed retry delay makes every contending process wake up at the same instant and collide again,
+	/// so back off exponentially and add jitter to spread the retries out.
+	/// </summary>
+	private static int GetRetryDelayMs(int baseDelayMs, int attempt)
+	{
+		var backoff = Math.Min(baseDelayMs * (1 << Math.Min(attempt, 5)), FILE_LOCK_MAX_DELAY_MS);
+		return backoff + Random.Shared.Next((backoff / 2) + 1);
+	}
+
+	public static void LockedWrite(string path, string content, int allowedAttempts = FILE_LOCK_ATTEMPTS, int retryDelayMs = FILE_LOCK_DELAY_MS)
+	{
+		// Write to a sibling temp file and swap it in, instead of truncating the real file in place.
+		// FileMode.Create empties the file before the content lands, so a reader that slips into that
+		// window sees an empty config; a rename is atomic, so readers only ever see old or new content.
+		var tempPath = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+		try
+		{
+			File.WriteAllText(tempPath, content);
+
+			for (var i = 0; i < allowedAttempts; i++)
+			{
+				try
+				{
+					File.Move(tempPath, path, true);
+					return;
+				}
+				catch (IOException) when (i < allowedAttempts - 1)
+				{
+					Thread.Sleep(GetRetryDelayMs(retryDelayMs, i));
+				}
+				catch (UnauthorizedAccessException) when (i < allowedAttempts - 1)
+				{
+					Thread.Sleep(GetRetryDelayMs(retryDelayMs, i));
+				}
+			}
+		}
+		finally
+		{
+			// The move consumes the temp file, so this only cleans up after a failed write.
+			if (File.Exists(tempPath))
+			{
+				try
+				{
+					File.Delete(tempPath);
+				}
+				catch (IOException)
+				{
+					// a leftover temp file is not worth masking the write failure over.
+				}
+			}
+		}
+	}
+
+	public static string LockedRead(string path, int allowedAttempts = FILE_LOCK_ATTEMPTS, int retryDelayMs = FILE_LOCK_DELAY_MS)
+	{
+		for (var i = 0; i < allowedAttempts; i++)
+		{
+			try
+			{
+				// FileShare.Delete lets a concurrent LockedWrite rename its temp file over this one while
+				// the read is in flight; without it, the swap fails on Windows whenever a reader is open.
+				using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				using var reader = new StreamReader(stream);
+				return reader.ReadToEnd();
+			}
+			catch (IOException ex)
+			{
+				// Keep the original exception (and the path) on the last attempt. A bare
+				// "failed after N attempts" hides both the file and the reason it could not be read.
+				if (i == allowedAttempts - 1)
+				{
+					throw new IOException($"Failed to read file after {allowedAttempts} attempts. PATH=[{path}]", ex);
+				}
+
+				Thread.Sleep(GetRetryDelayMs(retryDelayMs, i));
+			}
+		}
+
+		throw new IOException($"Failed to read file after {allowedAttempts} attempts. PATH=[{path}]");
 	}
 
 	/// <summary>
@@ -1447,23 +1816,33 @@ public class ConfigService
 			return false;
 		}
 
-		var content = File.ReadAllText(fullPath);
-		
-		var read = JsonConvert.DeserializeObject<JObject>(content);
-		if (read == null)
-		{
-			// do not set the result to a null value, ever. 
-			
-			if (isOptional)
-			{
-				return true;
-			}
-			BeamableLogger.LogWarning($"Config file was empty at {fullPath}!");
-			return false;
-		}
+		var content = LockedRead(fullPath);
+		// var content = File.ReadAllText(fullPath);
 
-		result = read;
-		return true;
+		try
+		{
+			var read = JsonConvert.DeserializeObject<JObject>(content);
+			if (read == null)
+			{
+				// do not set the result to a null value, ever. 
+
+				if (isOptional)
+				{
+					return true;
+				}
+
+				BeamableLogger.LogWarning($"Config file was empty at {fullPath}!");
+				return false;
+			}
+
+			result = read;
+			return true;
+		}
+		catch (Exception ex)
+		{
+			Log.Error(ex.Message);
+			throw;
+		}
 	}
 
 	/// <summary>
@@ -1545,6 +1924,30 @@ public class OtelConfig
 }
 
 [Serializable]
+public class PortalExtensionConfig
+{
+	public List<string> fileExtensionsToObserve;
+}
+
+/// <summary>
+/// JsonConverter that ensures null arrays are deserialized as empty arrays
+/// </summary>
+public class EmptyArrayConverter<T> : JsonConverter<T[]>
+{
+	public override T[] ReadJson(JsonReader reader, Type objectType, T[] existingValue, bool hasExistingValue, JsonSerializer serializer)
+	{
+		if (reader.TokenType == JsonToken.Null || reader.TokenType == JsonToken.None || reader.TokenType == JsonToken.Undefined)
+			return Array.Empty<T>();
+		return serializer.Deserialize<T[]>(reader) ?? Array.Empty<T>();
+	}
+
+	public override void WriteJson(JsonWriter writer, T[] value, JsonSerializer serializer)
+	{
+		serializer.Serialize(writer, value);
+	}
+}
+
+[Serializable]
 public class EngineProjectData
 {
 	public HashSet<Unity> unityProjectsPaths = new();
@@ -1575,6 +1978,10 @@ public class EngineProjectData
 	[Serializable]
 	public struct Unreal : IEquatable<string>, IEquatable<Unreal>
 	{
+
+		public const string CORE_NAME_SUFFIX = "MicroserviceClients";
+		public const string BP_CORE_NAME_SUFFIX = "MicroserviceClientsBp";
+		
 		/// <summary>
 		/// Name for the project's core module (the module every other module has access to).
 		/// This will be used to generate the ______API UE Macros for the generated types.
@@ -1624,6 +2031,41 @@ public class EngineProjectData
 		/// </summary>
 		public string BeamableBackendGenerationPassFile;
 
+		/// <summary>
+		/// Custom type mappings that replace default generated types with hand-written types in the Unreal SDK code generation
+		/// </summary>
+		[JsonConverter(typeof(EmptyArrayConverter<ReplacementTypeInfo>))]
+		public ReplacementTypeInfo[] ReplacementTypeInfos = Array.Empty<ReplacementTypeInfo>();
+
+		public Unreal()
+		{
+			CoreProjectName = "";
+			BlueprintNodesProjectName = "";
+			Path = "";
+			SourceFilesPath = "";
+			MsCoreHeaderPath = "";
+			MsCoreCppPath = "";
+			MsBlueprintNodesHeaderPath = "";
+			MsBlueprintNodesCppPath = "";
+			BeamableBackendGenerationPassFile = "";
+			ReplacementTypeInfos = Array.Empty<ReplacementTypeInfo>();
+		}
+
+		/// <summary>
+		/// Called after deserialization to ensure null arrays become empty arrays.
+		/// Works with Newtonsoft.Json (via OnDeserialized) and System.Text.Json (via null-coalescing).
+		/// </summary>
+		[System.Runtime.Serialization.OnDeserialized]
+		internal void OnDeserializedMethod(System.Runtime.Serialization.StreamingContext context)
+		{
+			ReplacementTypeInfos ??= Array.Empty<ReplacementTypeInfo>();
+		}
+
+		public string GetProjectName()
+		{
+			return CoreProjectName.Remove(CoreProjectName.Length - CORE_NAME_SUFFIX.Length);
+		}
+
 		public bool Equals(string other) => Path.Equals(other);
 		public bool Equals(Unreal other) => Path == other.Path;
 
@@ -1634,5 +2076,10 @@ public class EngineProjectData
 
 		public static bool operator ==(Unreal left, Unreal right) => left.Equals(right);
 		public static bool operator !=(Unreal left, Unreal right) => !(left == right);
+		
+		public static string GetCoreName(string projectName) => $"{projectName}{CORE_NAME_SUFFIX}";
+		public static string GetBlueprintNodesProjectName(string projectName) => $"{projectName}{BP_CORE_NAME_SUFFIX}";
+		
+		
 	}
 }

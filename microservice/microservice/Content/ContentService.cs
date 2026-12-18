@@ -10,6 +10,7 @@ using Beamable.Common.Reflection;
 using Beamable.Server.Api.Content;
 using microservice.Common;
 using System.Diagnostics;
+using System.IO;
 using static Beamable.Common.Constants.Features.Content;
 
 namespace Beamable.Server.Content
@@ -115,6 +116,9 @@ namespace Beamable.Server.Content
 
    public class CachedContentManifest
    {
+	   private const int MaxManifestAttempts = 3;
+	   private static readonly TimeSpan MaxManifestRetryDelay = TimeSpan.FromSeconds(2);
+
 	   public string _name;
 	   private readonly MicroserviceRequester _requester;
 	   private readonly ConcurrentDictionary<string, ContentReference> _idToContentReference = new ConcurrentDictionary<string, ContentReference>();
@@ -124,8 +128,8 @@ namespace Beamable.Server.Content
 	   private readonly IContentResolver _contentResolver;
 	   private readonly MicroserviceContentSerializer _serializer = new MicroserviceContentSerializer();
 	   private readonly ContentTypeReflectionCache _contentTypeReflectionCache;
+	   private volatile Dictionary<string, BakedContentEntry> _bakedById = new Dictionary<string, BakedContentEntry>();
 
-	   
 	   public CachedContentManifest(string name, MicroserviceRequester requester, IContentResolver contentResolver, ReflectionCache reflectionCache)
 	   {
 		   _name = name;
@@ -135,8 +139,32 @@ namespace Beamable.Server.Content
 		   _contentTypeReflectionCache = reflectionCache.GetFirstSystemOfType<ContentTypeReflectionCache>();
 	   }
 	   
+	   public void SetBakedContent(BakedContentArchive archive)
+	   {
+		   _contentCache.PurgeAll();
+		   _bakedById = archive != null && archive.manifestId == _name
+		      ? archive.content.Where(entry => !string.IsNullOrEmpty(entry.contentId))
+		         .GroupBy(entry => entry.contentId).ToDictionary(group => group.Key, group => group.Last())
+		      : new Dictionary<string, BakedContentEntry>();
+	   }
+
 	   private async Task<IContentObject> CacheResolver(ContentCacheKey key)
 	   {
+		   var baked = _bakedById;
+		   if (baked.TryGetValue(key.Id, out var entry) &&
+		       _idToContentReference.TryGetValue(key.Id, out var current) &&
+		       current.version == entry.contentVersion)
+		   {
+		      try
+		      {
+		         var bakedType = _contentTypeReflectionCache.GetTypeFromId(key.Id);
+		         return _serializer.DeserializeByType(entry.data, bakedType);
+		      }
+		      catch (Exception ex)
+		      {
+		         BeamableLogger.LogWarning("Baked content could not be read for {id}: {message}", key.Id, ex.Message);
+		      }
+		   }
 		   var json = await _contentResolver.RequestContent(key.Uri);
 		   var referencedType = _contentTypeReflectionCache.GetTypeFromId(key.Id);
 		   var content = _serializer.DeserializeByType(json, referencedType);
@@ -145,11 +173,12 @@ namespace Beamable.Server.Content
 	   
 	   public Promise<ClientManifest> WaitForManifest()
 	   {
-		   var hasNoManifest = true;
 		   lock (_manifestLock)
 		   {
-			   hasNoManifest = _waitForManifest == null;
-			   if (hasNoManifest)
+			   // Refetch when there is no manifest yet, or when the cached promise settled in a
+			   // failed state (e.g. a 503 during a refresh). Without the IsFailed check the failed
+			   // promise would be re-awaited forever, breaking all content resolution until restart.
+			   if (_waitForManifest == null || _waitForManifest.IsFailed)
 			   {
 				   RefreshManifest();
 			   }
@@ -172,17 +201,13 @@ namespace Beamable.Server.Content
 	   }
 
 	   
-      public void RefreshManifest()
+	   public void RefreshManifest()
       {
          lock (_manifestLock)
          {
             var oldPromise = _waitForManifest;
             // reset the manifest promise, so that if a content request comes while a manifest is being retrieved, we wait for the updated content to be served
-            _waitForManifest = _requester.Request<ContentManifest>(Method.GET, $"/basic/content/manifest?id={_name}")
-	            .RecoverFrom404(ex => new ContentManifest
-	            {
-		            id = _name, created = 0, references = new List<ContentReference>()
-	            })
+            _waitForManifest = RequestManifestWithRetries()
 	            .Map(manifest =>
                {
                   _idToContentReference.Clear();
@@ -226,10 +251,61 @@ namespace Beamable.Server.Content
             }
          }
       }
+
+	   private Promise<ContentManifest> RequestManifestWithRetries()
+	   {
+		   return RequestManifestWithRetriesAsync().ToPromise();
+	   }
+
+	   private async Task<ContentManifest> RequestManifestWithRetriesAsync()
+	   {
+		   for (var attempt = 1; attempt < MaxManifestAttempts; attempt++)
+		   {
+			   try
+			   {
+				   return await RequestManifestOnceAsync();
+			   }
+			   catch (RequesterException ex) when (IsTransientManifestFailure(ex.Status))
+			   {
+				   var delay = GetManifestRetryDelay(attempt);
+				   Log.Warning("Content manifest {manifestId} request failed with status {status}. Scheduling attempt {nextAttempt} of {maxAttempts} in {delayMs} ms.",
+				      _name, ex.Status, attempt + 1, MaxManifestAttempts, (int)delay.TotalMilliseconds);
+				   await Task.Delay(delay);
+			   }
+		   }
+
+		   return await RequestManifestOnceAsync();
+	   }
+
+	   private async Task<ContentManifest> RequestManifestOnceAsync()
+	   {
+		   return await _requester.Request<ContentManifest>(Method.GET, $"/basic/content/manifest?id={_name}")
+			   .RecoverFrom404(ex => new ContentManifest
+			   {
+				   id = _name, created = 0, references = new List<ContentReference>()
+			   });
+	   }
+
+	   private static bool IsTransientManifestFailure(long status)
+	   {
+		   return status is 0 or 408 or 429 or 500 or 502 or 503 or 504;
+	   }
+
+	   private static TimeSpan GetManifestRetryDelay(int attempt)
+	   {
+		   var backoffMilliseconds = 200 * Math.Pow(2, attempt - 1);
+		   var delay = TimeSpan.FromMilliseconds(backoffMilliseconds + Random.Shared.Next(0, 101));
+		   return delay > MaxManifestRetryDelay ? MaxManifestRetryDelay : delay;
+	   }
    }
 
    public class ContentService : IMicroserviceContentApi
    {
+      /// <summary>Realm config: service_content|disable_baked_content=true bypasses image content.</summary>
+      public const string BakeConfigNamespace = "service_content";
+      public const string BakeDisableKey = "disable_baked_content";
+      private volatile BakedContentArchive _bakedArchive;
+      private bool? _bakedContentEnabled;
       private readonly MicroserviceRequester _requester;
       private readonly SocketRequesterContext _socket;
       private readonly IContentResolver _contentResolver;
@@ -237,11 +313,17 @@ namespace Beamable.Server.Content
       private readonly MicroserviceContentSerializer _serializer = new MicroserviceContentSerializer();
       private readonly ContentTypeReflectionCache _contentTypeReflectionCache;
 
-      private bool _hasStartedInit;
+      private bool _subscribed;
+      private readonly object _initGate = new object();
+      private Promise _initializationAttempt;
 
       private ConcurrentDictionary<string, CachedContentManifest> _nameToManifest =
 	      new ConcurrentDictionary<string, CachedContentManifest>();
 
+      /// <summary>
+      /// Completes on the first successful initialization. A failed attempt leaves this signal pending
+      /// so a later retry can complete it. Await <see cref="Init(bool)"/> to observe an attempt's failure.
+      /// </summary>
       public Promise initializedPromise;
 
       public ContentService(MicroserviceRequester requester, SocketRequesterContext socket, IContentResolver contentResolver, ReflectionCache reflectionCache)
@@ -252,6 +334,33 @@ namespace Beamable.Server.Content
          _contentResolver = contentResolver;
          _reflectionCache = reflectionCache;
          _contentTypeReflectionCache = reflectionCache.GetFirstSystemOfType<ContentTypeReflectionCache>();
+      }
+
+      public void ConfigureBakedContent(string cid, string pid, bool enabled)
+      {
+         if (_bakedContentEnabled == enabled) return;
+         _bakedContentEnabled = enabled;
+         _bakedArchive = null;
+         if (enabled)
+         {
+            var path = Path.Combine(AppContext.BaseDirectory, BakedContentArchive.ContentFileName);
+            if (File.Exists(path))
+            {
+               try
+               {
+                  var archive = BakedContentArchive.Read(path);
+                  if (archive.cid == cid && archive.pid == pid)
+                     _bakedArchive = archive;
+                  else
+                     BeamableLogger.LogWarning("Ignoring baked content from a different realm.");
+               }
+               catch (Exception ex)
+               {
+                  BeamableLogger.LogWarning("Ignoring invalid baked content: {message}", ex.Message);
+               }
+            }
+         }
+         foreach (var manifest in _nameToManifest.Values) manifest.SetBakedContent(_bakedArchive);
       }
 
       private Promise<ClientManifest> WaitForManifest(string manifestName=null)
@@ -265,36 +374,51 @@ namespace Beamable.Server.Content
 	      var manifest = _nameToManifest.GetOrAdd(manifestName, name =>
 	      {
 		      var entry = new CachedContentManifest(name, _requester, _contentResolver, _reflectionCache);
+		      entry.SetBakedContent(_bakedArchive);
 		      return entry;
 	      });
 	      return manifest;
       }
       
-      public async Promise Init(bool preload = false)
-      {
-		  if (_hasStartedInit) return;
-	      _hasStartedInit = true;
-	      try
-	      {
-		      _socket.Subscribe<ContentManifestEvent>(Constants.Features.Services.CONTENT_UPDATE_EVENT,
-			      HandleContentPublish);
+      /// <summary>Initializes content, or joins the current initialization attempt. A call after failure starts a new attempt.</summary>
+      /// <param name="preload">Download content if this call starts an initialization attempt.</param>
+      /// <returns>The current attempt's result, including any initialization error.</returns>
+      public Promise Init(bool preload = false) => Init(preload, null);
 
-		      if (!preload) return;
-		      await DownloadAllContent();
-	      }
-	      finally
-	      {
-		      initializedPromise.CompleteSuccess();
-	      }
+      internal Promise Init(bool preload, PlatformReplyWait replies)
+      {
+         lock (_initGate)
+         {
+            if (_initializationAttempt == null || _initializationAttempt.IsFailed)
+               _initializationAttempt = Initialize(preload, replies);
+            return _initializationAttempt;
+         }
       }
 
-      private async Promise DownloadAllContent()
+      private async Promise Initialize(bool preload, PlatformReplyWait replies)
+      {
+         if (!_subscribed)
+         {
+            _socket.Subscribe<ContentManifestEvent>(Constants.Features.Services.CONTENT_UPDATE_EVENT,
+               HandleContentPublish);
+            _subscribed = true;
+         }
+
+         // A failed preload can be retried on the replacement socket. Keep the startup
+         // signal pending until an attempt succeeds.
+         if (preload) await DownloadAllContent(replies);
+         initializedPromise.CompleteSuccess();
+      }
+
+      private async Promise DownloadAllContent(PlatformReplyWait replies)
       {
 	      // cache entire content
 	      Log.Verbose($"LOADING MANIFEST");
 	      var sw = new Stopwatch();
 	      sw.Start();
-	      var manifest = await GetManifest();
+	      var manifest = replies == null
+		      ? await GetManifest()
+		      : await replies.Wait("eager content manifest", () => GetManifest());
 	      if ((manifest?.entries?.Count ?? 0) == 0)
 	      {
 		      sw.Stop();
@@ -342,6 +466,18 @@ namespace Beamable.Server.Content
 	      }
 	      Log.Verbose($"Content Load - [{(processed / manifest.entries.Count) * 100:00}%] processed=[{processedCount}] total-time=[{sw.ElapsedMilliseconds}]");
 	      sw.Stop();
+      }
+
+      /// <summary>
+      /// Refreshes the manifests already loaded, for when content may have been published while the realm event
+      /// subscription's connection was down.
+      /// </summary>
+      public void RefreshLoadedManifests()
+      {
+	      foreach (var manifest in _nameToManifest.Values)
+	      {
+		      manifest.RefreshManifest();
+	      }
       }
 
       void HandleContentPublish(ContentManifestEvent manifestEvent)

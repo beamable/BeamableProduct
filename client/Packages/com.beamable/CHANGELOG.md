@@ -5,7 +5,205 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [5.0.0]
+## [Unreleased]
+
+### Added
+
+- `PlatformRequester.UseSmallerJsonParser` reads response bodies with SmallerJSON instead of `JsonUtility`. It is off by default. With it on, text and list fields missing from a response are empty instead of `null`.
+- SmallerJSON additions: `Json.ConvertToType`, `Json.Populate`, `Json.EscapeString`, `Json.Walk`, `JsonStringWriter`, `IJsonTypeConverter`, `JsonSerializable.FromJsonArray`, and `TryGetString`, `TryGetLong`, `TryGetObject` and `TryGetList` on `ArrayDict`.
+
+### Changed
+
+- The SmallerJSON and `JsonSerializable` source now comes from the `Beamable.SmallerJSON` package. Namespaces, folders and assembly definitions are unchanged.
+- Content objects are written to JSON faster and with less memory. The JSON and its checksums are unchanged.
+- **Breaking:** `IFederatedMessageRail<T>` follows the new Message Rail federation contract: no `SendMessage`, one `MessageRailResult` per outreach id with a status from `MessageRailContract`, `MessageRailPayload.content` instead of `extraDataFed`, and `registrationData` on `UnregisterUserWithMessageRail`. See the CLI changelog.
+- The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
+
+### Fixed
+
+- Microservice client calls that return a dictionary of `float`, `double` or `decimal` no longer fail when a value is a whole number.
+- `JsonSerializable.ToJson` escapes object keys and control characters.
+- `PresenceService.SetPlayerStatus` and the `ToJson` of `BeamContentId`, `BeamContentManifestId`, `BeamPid` and `BeamStats` escape quotes and backslashes in their text.
+- Reading a `Color` that is missing from the JSON no longer throws, and a `Gradient` written by `JsonSerializable` can be read back.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
+- Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
+- The Content window no longer reports "Publishing paused" after a publish succeeds.
+
+## [6.3.1]
+
+### Changed
+
+- Update CLI to 7.4.1
+
+## [6.3.0]
+
+### Added
+
+- Compare local and realm properties or read-only JSON. The Content window adds a reconciliation queue, clearer status and Inspector warnings, and saved column widths.
+- The Inspector lists the comparators each `MustBeComparatorString` field accepts and explains them in tooltips.
+- Added email-aware overloads of `IAuthApi.ConfirmPasswordUpdate` and `PlayerAccounts.ConfirmPassword`.
+
+### Fixed
+
+- Importing default content no longer fails with `ContentDeserializationException: json=''`. The import now waits for every content file to be written before reloading the Content window.
+- Realm switches run in order and notify subscribers even if content fails to load. A startup stall releases the switch after 30 seconds without sync progress. The Content window explains watcher startup failures and shutdown timeouts and offers **Retry**. A replacement watcher waits for shutdown.
+- Cancelling or timing out the Local Mode exit check keeps Local Mode on and allows retry. Pending and refused Inspector edits survive exit review, conflict resolution, and the final check.
+- CLI discovery matches development and pinned versions, avoids duplicate launches, and reports incompatible or unavailable servers. Discovery can recover after configuration changes.
+- Play Mode loads the selected namespace, including unpublished content, from a read-only snapshot in the background. Restart Play Mode to pick up edits. Content stays on the context's realm, and shutdown cancels loads and manifest refreshes.
+- Content watchers recover across mode changes, script reloads, and failures. Telemetry discovery leaves active CLI servers running.
+- `MustBeComparatorString` validates comparators per field. Stat requirements also accept `neq`, `gte`, `lte`, and the long-form names (`equal`, `notequal`, `greaterthan`, `greaterthanequal`, `lessthan`, `lessthanequal`). Offer purchase rules accept `eq`, `ne`, `gt`, `ge`, `lt`, and `le`. Cohort rules accept only `eq` and `ne`. Use `ne` for nonmembers.
+- Unity IAP 5 can reinitialize across logins, contexts, and Play Mode without domain reload. SKUs without a store product ID are skipped with a warning. Unknown store products leave purchasing available, and Steam builds use the Beamable Steam store.
+- Failed fulfillment leaves orders pending. `StartPurchase` completes for unknown SKUs, concurrent attempts (`ExistingPurchasePending`), deferred payments (`PURCHASE_DEFERRED_ERROR_CODE`, also on IAP 4), and store disconnects. Reinitializing or disposing settles purchases left in flight. Transactions close under the original account, and prices use invariant formatting.
+- Unity IAP 5 on iOS and macOS uses the App Store receipt and refreshes it during player-initiated purchases. The buying account can retry fulfillment without another charge by buying the same SKU or calling `RestorePurchases`. Startup no longer restores transactions.
+- The Inspector explains missing or invalid item and currency icons. Clear the reference, replace it with a supported Addressable asset, or import the default coin and gem icons without changing currency definitions.
+- Loading, syncing, and reverting preserve JSON fields missing from the local C# model. Inspector edits preserve them too. **Revert All** leaves these items Up to Date. Review schema changes per item before applying them. `validateSchemaDifference` controls notices only. Requires the matching CLI.
+- The Inspector shows refused saves with **Discard edit** and preserves pending edits through watcher updates from earlier saves. Schema warnings refresh after a save resolves a difference. If you close the review during Apply, refusals go to the Console with the item ID.
+
+### Changed
+
+- Update CLI to 7.4.0
+- Local Mode defaults to off and is saved per developer and project. Shared configuration values are ignored.
+- Review incoming changes and conflicts before leaving Local Mode. A new realm revision that needs review keeps Local Mode on. After exit, later publications sync normally and unrelated edits stay local.
+- Local Mode pauses auto-sync while History tracks realm publications. Resolve validation errors, conflicts, and incoming changes before publishing.
+- Choose local or realm in Issues for unverified content. Keep `referenceManifestId` in external JSON. Empty or null values need review. Files without it fail to load.
+- Beam Account login pre-fills the environment and organization from project settings and restores the last selected realm.
+- Password reset helpers and Account Management send the email the backend will require. A literal `null` in `ConfirmPassword(code, newPassword, null)` is ambiguous. Cast it to `(PlayerAccount)null` to keep the account-specific overload and refresh.
+
+#### Deprecated
+
+- Local Mode ignores `ContentConfiguration.EditorManifestID` and uses the Content window namespace. The setting remains for source compatibility.
+- Use the email-aware overloads of `IAuthApi.ConfirmPasswordUpdate` and `PlayerAccounts.ConfirmPassword`. The older overloads are obsolete, and the backend will soon require the email.
+
+## [6.2.0] - 2026-10-08
+
+### Added
+
+- Added build-scoped suppression and per-player runtime opt-in for automatic Player Social friend-invitation Mail checks.
+
+### Changed
+
+- Detect if Unity is running in batch mode and do not attempt to show OptionDialogWindow if that is the case.
+- Improved Microservice build failure reporting: a build that fails without compiler errors, such as in a post-build step, now reports the failure and its build output in Unity instead of the service silently never starting.
+- Improve content validation QOL with clearer Inspector issue badges, errors above collapsed lists, softer error text with bright red bars, and faster validation error counting for large lists.
+- Add a shared Issues icon for Content window validation errors and conflicts, an Issues footer filter, and a Publish badge.
+- Explain blocked publishing in a popup with issue counts and an action to view affected items.
+- Improve Content window tooltips, filter behavior, and toolbar layout.
+- Add `/` to focus content search and Escape or an outside click to unfocus it.
+- Update CLI to 7.3.0
+
+### Fixed
+
+- Fixed the Unity Content window failing to reconcile large local content changes after filesystem watcher overflow, which previously required a manual refresh.
+- Keep deleted content from being recreated by pending autosaves or running properties/tag writes in the Content window.
+- Prevent older property saves from overwriting newer tag edits, and restore editable content after a failed file deletion.
+- Content checksums use definite ordering of fields now, for robustness even when published content is unsorted or sorted differently.
+- Fixed Microservice client calls that return a list or array of tuples resolving with `null` instead of the result.
+
+## [6.1.0] - 2026-08-26
+
+### Added
+- Fixed `CommerceService.GetCurrent()` waiting indefinitely when called without a store scope; unscoped Commerce requests now fail immediately with a clear error.
+- Content Manifest caching between runs.
+- Added support for silent login to the Google Sign In integration.
+
+### Fixed
+
+- Fixed repeated content validation during Unity Inspector repaints, reducing Editor log spam and performance overhead when viewing content.
+- Fixed Unity Editor hitches after editing content properties by avoiding synchronous end-of-stream checks while reading streamed CLI responses.
+
+### Changed
+
+- Update CLI to 7.2.3
+
+## [6.0.1] - 2026-07-31
+
+### Changed
+
+- Unity In-App Purchasing (UnityIAP) 5.4.2 is now supported. The Beamable Steam store implements `IOrderInfo.PaymentProviders`, which UnityIAP introduced in 5.4.2.
+- The supported UnityIAP 5 range is **5.2.0 through 5.4.2**. UnityIAP 5.0.x and 5.1.x do not compile against Beamable 6.x, because they predate the `StoreController.OnStoreConnected` event that the purchasing integration requires.
+
+## [6.0.0] - 2026-07-28
+
+### Changed
+
+- **Breaking:** Unity In-App Purchasing (UnityIAP) 5 is now the selected version, since Unity deprecated UnityIAP 4. Projects still on UnityIAP 4 keep working.
+
+### Added
+
+- Added Content Manager publish history with diff inspection, pagination, preview, and local file restoration.
+- Added `BEAMABLE_PURCHASING_IMPLEMENTATION_DISABLED` to turn off the Beamable UnityIAP integration entirely.
+- Added `CoreConfiguration.SkipCommerceInitialization` to opt out of automatic purchaser initialization and its commerce SKU request.
+
+### Fixed
+
+- Fixed the Content window Snapshot tab hanging at "Loading snapshots" when snapshots in different realm folders share a name (e.g. `LastPublished-global.json` auto snapshots from publishing to multiple realms)
+- Unity SDK version headers were not being sent by default.
+- Fixed `BeamContext` initialization throwing `IndexOutOfRangeException` from its own retry handler when initialization kept failing with infinite context retries enabled, which masked the underlying initialization error.
+- Fixed CLI bootstrap failing when the installed .NET SDK is a supported version newer than the pinned feature band (for example 10.0.301 when the pin is 10.0.100); the generated `global.json` now rolls forward to any compatible installed SDK.
+
+## [5.1.2] - 2026-07-16
+
+### Changed
+
+- Update CLI to 7.2.2
+
+## [5.1.1] - 2026-06-30
+
+### Added
+
+- Content fields with attribute `MustReferenceContent` will have display content picker inspector in Editor
+
+### Fixed
+
+- Fixed `Accounts.OnReady` failing when stale or invalid remembered device tokens are present, while preserving strict validation for the active player token.
+- Fixed BeamContext infinite retry handling so retry attempts past the configured retry-delay array do not overflow the
+tracked error buffer.
+
+### Changed
+
+- Validation of the content no longer can automatically try to update the content value
+- Update CLI to 7.2.1
+
+
+
+## [5.1.0] - 2026-06-16
+### Added
+- Added `OmitContentManifestTags` option to `ContentConfiguration` to opt out of content tag download in the public manifest. Tag-based `ContentQuery` filters (e.g. `tag:weapon`) return no results when this is enabled. [4597](https://github.com/beamable/BeamableProduct/issues/4597)
+- Added in-window Content Manager progress for sync and revert operations.
+- Added editor content sync download concurrency configuration.
+- Implemented new Admin Console feature
+
+### Fixed
+- Improved content sync resilience for transient SSL/socket reset download failures.
+- Fixed first-run Account window build config setup when `config-defaults.txt` is missing or has no PID.
+- Fixed intermittent Account login `TaskCanceledException` from overlapping Unity editor CLI refreshes.
+- Deserialization issue with `properties` field in Score Items of Events
+- Fixed an issue where the Unity Editor would not detect changes to Icon subObject (for Sprites in Multiple Mode) and thus not saving it correctly
+- Fixed CLI web command spamming `ObjectDisposedException` when the local CLI server is unreachable [4581](https://github.com/beamable/BeamableProduct/issues/4581)
+- Fixed an issue when creating a new Content Object some Optional and string values were null instead of default values.
+- Fix issue where Critical log errors where not being parsed to Unity LogLevels.
+- Fix periodic freeze caused by telemetry collector polling.
+
+### Changed
+- Added support to configure Max Parallel Service Build count on MicroserviceConfiguration.
+- Reworked Lightbeam samples
+- Changed default gem icon
+- "Beam Library" Window is now "Beam Samples" Window and was updated with latest docs and samples
+- AdminFlow prefab (ConsoleFlow) was removed from the Beam Samples Window and is now considered Deprecated
+- Now Renamed content entries will be shown as Modified Renamed in the Content Manager Window rather than a New and Deleted entries.
+- Default assets and content are imported manually on first visit to Content Manager
+- Update CLI to 7.2.0
+
+## [5.0.1] - 2026-04-02
+### Fixed
+- No longer automatically generate clients for readonly service references
+### Changed
+- Update CLI to 7.0.1
+
+## [5.0.0] - 2026-02-19
 ### Added
 - Unity 6.3 Support
 - Dotnet 10 Support
@@ -13,6 +211,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Update CLI to 7.0.0
+- CLI Debugger windows shows _Created_ status for commands that have not been started yet
+- Autogenerated API layer uses new type name and fields for the new Realms API
+- Beamable button is visible while Beamable is loading
 
 ### Fixed
 - Sudden account switching no longer accidentally happens when unpredictable errors happen during account switching [4321](https://github.com/beamable/BeamableProduct/issues/4321)
@@ -24,6 +225,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed an issue when right-clicking the content it was not highlighting it.
 - Ensure that AccountWindow has the minimum width when logged in.
 - Issue which Service Storage Editor couldn't stop Storage from running.
+- Now content names support dots as previous content manager versions.
+- All spaces in a content name during a rename operation will be replaces by underscores.
+- Warnings related to `Unity.Beamable.Customer.Common.asmdef` not being compiled because no scripts are associated
+- Hitting the `Return` automatically accepts the primary button in the editor sign in flow.
 
 ## [4.0.2] - 2025-11-20
 ### Changed
@@ -47,7 +252,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Improved Beamable CLI installation reliability with automatic retry mechanism (up to 5 attempts) on timeout failures, along with enhanced error messaging for troubleshooting.
-- Improved Beam Accounts window when the `config-defaults.txt` is missing values. 
+- Improved Beam Accounts window when the `config-defaults.txt` is missing values.
 - Updated Beam CLI version to 6.2.0
 
 ## [3.1.7] - 2025-12-05
@@ -67,7 +272,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Fixed an `IndexOutOfRangeException` occurring when using the Content Editor Window.
 - Fixed an issue where button to create a new snapshot was not displayed when no snapshots existed.
- 
+
 ## [3.1.4] - 2025-10-7
 ### Fixed
 - Fixed an issue where content drawer was not including subtype contents
@@ -100,7 +305,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.0.0] - 2025-08-05
 
 ### Changed
-- Heartbeats are no longer sent when Realm is configured to use the Beamable websocket. 
+- Heartbeats are no longer sent when Realm is configured to use the Beamable websocket.
 - Able to use the new Client Code Generator from CLI that uses OpenAPI instead of the old one that uses Reflection
 - `Core.Platform.Api` namespace moved into `Beamable.Api` namespace
 - `Core.Platform` namespace moved into `Beamable` namespace
@@ -119,10 +324,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Beamable Environment Switcher is now part of the login flow.
 
 ### Added
-- New Login window that uses CLI workflows rather than storing editor login information twice. 
+- New Login window that uses CLI workflows rather than storing editor login information twice.
 - New Content Manager window that uses CLI workflows and receives dynamic updates.
 - `BeamEditorContext.Microservices` property allows access to Microservice clients at editor time. [4102](https://github.com/beamable/BeamableProduct/issues/4102)
 - New Validation for Cron Schedule Definition
+
+## [2.4.5] - 2026-03-17
+
+### Changed
+
+- Upgrade CLI to 4.3.6
+- Backported content serialization performance improvements [4123](https://github.com/beamable/BeamableProduct/issues/4123)
+
+## [2.4.4] - 2026-03-03
+
+### Changed
+
+- Upgrade CLI to 4.3.5
 
 ## [2.4.3] - 2025-08-01
 ### Fixed
@@ -139,7 +357,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Beamable Editor only checks for TMP and Addressable dependencies once per session.
 
-## [2.4.0] - 2025-06-11 
+## [2.4.0] - 2025-06-11
 
 ### Fixed
 - Fixed issue that CloudSaving could generate corrupted save files if the application was closed during saving process.

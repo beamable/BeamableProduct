@@ -9,9 +9,15 @@ using Beamable.Content.Utility;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 namespace Beamable.Player
 {
+	/// <summary>Manages the current player's friends, blocked players, and invitations.</summary>
+	/// <remarks>Await <see cref="OnReady"/> before reading lists. When
+	/// <see cref="CoreConfiguration.SuppressAutomaticMailUpdatesFromPlayerSocial"/> is enabled, sending and
+	/// accepting invitations requires <see cref="EnableFriendInvitationMailChecks"/> for this context.
+	/// Inherited <c>OnUpdated</c> notifications expose changes; detach consumer handlers when no longer needed.</remarks>
 	[Serializable]
 	public class PlayerSocial : DefaultObservable, IBeamableDisposable
 	{
@@ -19,15 +25,19 @@ namespace Beamable.Player
 		private const string MAIL_UPDATE_CHANNEL = "MAILBOX.UPDATE";
 		private const string MAIL_SOCIAL_INVITE_CATEGORY = "SOCIAL.FRIEND.INVITE";
 		private const string FRIEND_PRESENCE_CHANGED = "social.friend_presence_changed";
+		private const string MAIL_SUPPRESSION_MESSAGE =
+			"Friend invitation Mail checks are disabled for this player context. " +
+			"Call EnableFriendInvitationMailChecks before sending or accepting friend invitations.";
 
-		/// <summary>
-		/// This promise will complete when the first social data has arrived
-		/// </summary>
+		/// <summary>Gets the promise for the initial social refresh and any enabled invitation-mail checks.</summary>
+		/// <value>A promise that completes after initial loading, or rejects on loading failure.</value>
+		/// <remarks>Mail checks are omitted when suppressed by configuration. Call
+		/// <see cref="EnableFriendInvitationMailChecks"/> before invitation operations in that case.</remarks>
 		public Promise OnReady { get; private set; }
 
-		/// <summary>
-		/// A list of <see cref="PlayerFriend"/>s for the current player. Friends can be invited via the <see cref="Invite"/> method.
-		/// </summary>
+		/// <summary>The current player's observable list of friends.</summary>
+		/// <remarks>Await <see cref="OnReady"/> before reading. Send invitations with <see cref="Invite"/>
+		/// and accept incoming invitations with <see cref="AcceptInviteFrom"/>.</remarks>
 		public PlayerFriendList Friends;
 
 		/// <summary>
@@ -42,10 +52,9 @@ namespace Beamable.Player
 		/// </summary>
 		public SentFriendInviteList SentInvites;
 
-		/// <summary>
-		/// A list of <see cref="ReceivedFriendInvite"/>s that the current player has available to accept.
-		/// Invitations can be accepted with the <see cref="AcceptInviteFrom"/> method.
-		/// </summary>
+		/// <summary>The incoming friend invitations known to this context.</summary>
+		/// <remarks>Await <see cref="EnableFriendInvitationMailChecks"/> to ensure invitation mail is loaded.
+		/// Use an invitation's <see cref="ReceivedFriendInvite.invitingPlayerId"/> with <see cref="AcceptInviteFrom"/>.</remarks>
 		public ReceivedFriendInviteList ReceivedInvites;
 
 		/// <summary>
@@ -53,6 +62,8 @@ namespace Beamable.Player
 		/// </summary>
 		public event Action<PlayerFriend> FriendPresenceChanged;
 
+		private bool _friendInvitationMailChecksEnabled;
+		private bool _mailUpdateSubscribed;
 		private SocialList _socialList;
 
 		private ISocialApi _socialApi;
@@ -69,6 +80,9 @@ namespace Beamable.Player
 			_presenceApi = presenceApi;
 			_inviteMail = new List<MailMessage>();
 
+			_friendInvitationMailChecksEnabled =
+				!CoreConfiguration.Instance.SuppressAutomaticMailUpdatesFromPlayerSocial;
+
 			Friends = new PlayerFriendList(FriendsListRefresh);
 			Blocked = new BlockedPlayerList(BlockedListRefresh);
 			SentInvites = new SentFriendInviteList(SentInviteRefresh);
@@ -77,12 +91,35 @@ namespace Beamable.Player
 			// lots of events will show up on the social update channel
 			_notificationService.Subscribe<FriendRequestUpdateNotification>(SOCIAL_UPDATE_CHANNEL, OnSocialUpdate);
 
-			// but critically, friend invitations only appear on the mail channel :/
-			_notificationService.Subscribe(MAIL_UPDATE_CHANNEL, OnMailUpdate);
+			if (_friendInvitationMailChecksEnabled)
+			{
+				SubscribeToMailUpdates();
+			}
+			else
+			{
+				Debug.LogWarning(MAIL_SUPPRESSION_MESSAGE);
+			}
 
 			_notificationService.Subscribe<FriendStatusChangedNotification>(FRIEND_PRESENCE_CHANGED, OnFriendPresenceChanged);
 
 			OnReady = Refresh().FlatMap(_ => RefreshMail()).ToPromise();
+		}
+
+		// Subscribe to mail updates while preventing duplicate subscriptions.
+		private void SubscribeToMailUpdates()
+		{
+			if (_mailUpdateSubscribed) return;
+
+			// Invitation mail IDs arrive through the mail notification channel.
+			_notificationService.Subscribe(MAIL_UPDATE_CHANNEL, OnMailUpdate);
+			_mailUpdateSubscribed = true;
+		}
+
+		private void UnsubscribeFromMailUpdates()
+		{
+			if (!_mailUpdateSubscribed) return;
+			_notificationService.Unsubscribe(MAIL_UPDATE_CHANNEL, OnMailUpdate);
+			_mailUpdateSubscribed = false;
 		}
 
 		private async void OnFriendPresenceChanged(FriendStatusChangedNotification notification)
@@ -103,6 +140,8 @@ namespace Beamable.Player
 
 		private async Promise RefreshMail()
 		{
+			if (!_friendInvitationMailChecksEnabled) return;
+
 			var inviteMail = await _mailApi.GetMail(MAIL_SOCIAL_INVITE_CATEGORY);
 			_inviteMail = inviteMail.result;
 
@@ -223,28 +262,61 @@ namespace Beamable.Player
 		/// <returns>True if given player is a friend.</returns>
 		public bool IsFriend(long playerId) => _socialList.IsFriend(playerId);
 
-		/// <summary>
-		/// Send an friend invitation to a player.
-		/// Friendship invitations can be cancelled with the <see cref="CancelInvite"/> method.
-		/// The invited player may accept the invitation with the <see cref="AcceptInviteFrom"/> method.
-		/// After the resultant <see cref="Promise"/> completes, the <see cref="SentInvites"/> list will contain an invite for the given <see cref="playerId"/>
-		/// </summary>
-		/// <param name="playerId">the player id of the player to invite to become friends</param>
+		/// <summary>Sends a friend invitation to another player and refreshes social data.</summary>
+		/// <param name="playerId">The recipient's Beamable gamer tag, not an email or local player code.</param>
+		/// <returns>A promise that completes after the request and refresh; request or refresh failures reject it.</returns>
+		/// <exception cref="InvalidOperationException">Invitation mail checks are disabled for this context.</exception>
+		/// <remarks>Await <see cref="EnableFriendInvitationMailChecks"/> first if checks may be suppressed.
+		/// The recipient accepts using <see cref="AcceptInviteFrom"/>. Use <see cref="CancelInvite"/> to cancel.</remarks>
+		/// <example>
+		/// <para>Example: send an invitation to a known gamer tag, enabling checks for this context.</para>
+		/// <code>
+		/// var context = await BeamContext.Default.Instance;
+		/// await context.Social.EnableFriendInvitationMailChecks();
+		/// await context.Social.Invite(recipientGamerTag);
+		/// </code>
+		/// </example>
 		public async Promise Invite(long playerId)
 		{
+			if (!_friendInvitationMailChecksEnabled)
+			{
+				throw new InvalidOperationException(MAIL_SUPPRESSION_MESSAGE);
+			}
+
 			await _socialApi.SendFriendRequest(playerId);
 			await Refresh();
 		}
 
-		/// <summary>
-		/// Accept a friend invite from a player.
-		/// If the player has not invited this player to be friends, this method will fail.
-		/// Pending invitations can be seen from the <see cref="ReceivedInvites"/> field.
-		/// After the resultant <see cref="Promise"/> completes, the <see cref="ReceivedInvites"/> list will no longer include the given <see cref="playerId"/>
-		/// </summary>
-		/// <param name="playerId">the gamerTag of the player to accept friendship for</param>
+		/// <summary>Accepts a known incoming friend invitation and refreshes social data.</summary>
+		/// <param name="playerId">The inviting player's gamer tag from <see cref="ReceivedInvites"/>.</param>
+		/// <returns>A promise that completes after acceptance, mail update, and social refresh.</returns>
+		/// <exception cref="InvalidOperationException">Invitation mail checks are disabled for this context.</exception>
+		/// <exception cref="Exception">No invitation or associated invitation mail is known for the player.</exception>
+		/// <remarks>Enable mail checks first. Request and refresh failures also reject the promise.</remarks>
+		/// <example>
+		/// <para>Example: accept an invitation from a known sender on the recipient device or context.</para>
+		/// <code>
+		/// var context = await BeamContext.Default.Instance;
+		/// var social = context.Social;
+		/// await social.EnableFriendInvitationMailChecks();
+		/// await social.Refresh();
+		/// var invite = social.ReceivedInvites.FirstOrDefault(
+		///     entry =&gt; entry.invitingPlayerId == senderGamerTag);
+		/// if (invite == null)
+		/// {
+		///     Debug.LogWarning("No invitation from this player is available yet.");
+		///     return;
+		/// }
+		/// await social.AcceptInviteFrom(invite.invitingPlayerId);
+		/// </code>
+		/// </example>
 		public async Promise AcceptInviteFrom(long playerId)
 		{
+			if (!_friendInvitationMailChecksEnabled)
+			{
+				throw new InvalidOperationException(MAIL_SUPPRESSION_MESSAGE);
+			}
+
 			await OnReady;
 			var invite = ReceivedInvites.FirstOrDefault(i => i.invitingPlayerId == playerId);
 			if (invite == null)
@@ -341,10 +413,38 @@ namespace Beamable.Player
 			await Refresh();
 		}
 
+		/// <summary>Enables and loads the mailbox checks needed for friend invitations in this context.</summary>
+		/// <returns>A promise that completes when mail checks are enabled and loaded, or rejects on failure.</returns>
+		/// <remarks>This waits for <see cref="OnReady"/>, subscribes to future mail updates, and loads invitation mail.
+		/// It is safe to call when already enabled. If enabling fails, the new mail subscription is removed.
+		/// This enables checks only for this context and does not change the global suppression setting.</remarks>
+		/// <seealso cref="Invite"/>
+		public async Promise EnableFriendInvitationMailChecks()
+		{
+			await OnReady;
+
+			// Recheck because another caller may have enabled it while awaiting.
+			if (_friendInvitationMailChecksEnabled) return;
+
+			_friendInvitationMailChecksEnabled = true;
+			SubscribeToMailUpdates();
+
+			try
+			{
+				await RefreshMail();
+			}
+			catch
+			{
+				_friendInvitationMailChecksEnabled = false;
+				UnsubscribeFromMailUpdates();
+				throw;
+			}
+		}
+
 		public Promise OnDispose()
 		{
 			_notificationService.Unsubscribe<FriendRequestUpdateNotification>(SOCIAL_UPDATE_CHANNEL, OnSocialUpdate);
-			_notificationService.Unsubscribe(MAIL_UPDATE_CHANNEL, OnMailUpdate);
+			UnsubscribeFromMailUpdates();
 			_notificationService.Unsubscribe<FriendStatusChangedNotification>(FRIEND_PRESENCE_CHANGED, OnFriendPresenceChanged);
 			_socialApi = null;
 			return Promise.Success;

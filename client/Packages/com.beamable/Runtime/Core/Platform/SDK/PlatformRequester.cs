@@ -1,9 +1,3 @@
-#if !BEAMABLE_DISABLE_VERSION_HEADERS
-#define BEAMABLE_ENABLE_VERSION_HEADERS
-#else
-#undef BEAMABLE_ENABLE_VERSION_HEADERS
-#endif
-
 using Beamable.Api.Analytics;
 using Beamable.Api.Caches;
 using Beamable.Api.Connectivity;
@@ -64,7 +58,7 @@ namespace Beamable.Api
 			// if the routing map is empty, do not include the header
 			if (string.IsNullOrEmpty(self.RoutingMap))
 				return headers;
-			
+
 			headers[Constants.Requester.HEADER_ROUTINGKEY] = self.RoutingMap;
 			return headers;
 		}
@@ -219,11 +213,30 @@ namespace Beamable.Api
 			requester.Cid = Cid;
 			requester.Pid = Pid;
 			requester.Shard = Shard;
+			requester.UseSmallerJsonParser = UseSmallerJsonParser;
 			requester.TimeOverride = TimeOverride;
 			requester.AuthService = AuthService;
 			requester.Token = new AccessToken(accessTokenStorage, Cid, Pid, token.access_token, token.refresh_token,
 											  token.expires_in);
 			return requester;
+		}
+
+		/// <summary>
+		/// How a response is read when the request brings no parser of its own.
+		/// When false, which is the default, <see cref="JsonUtility"/> reads it, as it always has.
+		/// When true, <c>Json.Deserialize</c> of SmallerJSON reads it.
+		///
+		/// The two do not give the same object for every response. For example, a field that is
+		/// <c>null</c> or missing in the response is handled differently. The cases are listed in the
+		/// test <c>JsonUtilityParityTests</c>. So this is something to turn on and try, not a new default.
+		/// </summary>
+		public bool UseSmallerJsonParser { get; set; }
+
+		private T ParseResponse<T>(string responsePayload)
+		{
+			return UseSmallerJsonParser
+				? Beamable.Serialization.SmallerJSON.Json.Deserialize<T>(responsePayload)
+				: JsonUtility.FromJson<T>(responsePayload);
 		}
 
 		public Promise<T> ManualRequest<T>(Method method, string url, object body = null, Dictionary<string, string> headers = null, string contentType = "application/json", Func<string, T> parser = null)
@@ -260,7 +273,7 @@ namespace Beamable.Api
 					else
 					{
 						T parsedResult = parser == null
-							? JsonUtility.FromJson<T>(responsePayload)
+							? ParseResponse<T>(responsePayload)
 							: parser(responsePayload);
 						result.CompleteSuccess(parsedResult);
 					}
@@ -385,7 +398,7 @@ namespace Beamable.Api
 				contentType = "application/json";
 			}
 
-			var safetyClone = new SDKRequesterOptions<T>(req); // TODO: since its a struct, do we need to do this? 
+			var safetyClone = new SDKRequesterOptions<T>(req); // TODO: since its a struct, do we need to do this?
 			return MakeRequestWithTokenRefresh<T>(contentType, bodyBytes, safetyClone);
 		}
 
@@ -444,7 +457,7 @@ namespace Beamable.Api
 						   }
 						   else if (httpNoInternet)
 						   {
-							   return Promise<T>.Failed(error); 
+							   return Promise<T>.Failed(error);
 						   }
 
 						   return HandleError<T>(error, contentType, body, opts);
@@ -485,11 +498,11 @@ namespace Beamable.Api
 					if (settings.EnableTokenAnalytics)
 					{
 						analytics.TrackEvent(TokenEvent.InvalidAccessToken(playerId: userId,
-						                                                   accessToken: oldToken?.Token, 
-						                                                   refreshToken: oldToken?.RefreshToken, 
+						                                                   accessToken: oldToken?.Token,
+						                                                   refreshToken: oldToken?.RefreshToken,
 						                                                   error: code?.Error.error), true);
 					}
-					
+
 					var nextToken = await AuthService.LoginRefreshToken(Token.RefreshToken);
 					Token = new AccessToken(accessTokenStorage, Cid, Pid, nextToken.access_token,
 											nextToken.refresh_token, nextToken.expires_in);
@@ -497,9 +510,9 @@ namespace Beamable.Api
 					if (settings.EnableTokenAnalytics)
 					{
 						analytics.TrackEvent(
-							TokenEvent.GetNewToken(playerId: userId, 
-							                       newAccessToken: Token?.Token, 
-							                       newRefreshToken: Token?.RefreshToken, 
+							TokenEvent.GetNewToken(playerId: userId,
+							                       newAccessToken: Token?.Token,
+							                       newRefreshToken: Token?.RefreshToken,
 							                       oldAccessToken: oldToken?.Token,
 							                       oldRefreshToken: oldToken?.RefreshToken), true);
 						analytics.TrackEvent(
@@ -548,13 +561,12 @@ namespace Beamable.Api
 					PlatformLogger.Log($"<b>[PlatformRequester][{opts.method.ToString()}]</b> {Host}{opts.uri} -- trying again due to ssl error.");
 					return true;
 				}
-				// the error is not a known retry case... 
+				// the error is not a known retry case...
 				return false;
 			});
 
 		}
-		
-		[Conditional("BEAMABLE_ENABLE_VERSION_HEADERS")]
+
 		protected void AddVersionHeaders(Dictionary<string, string> headers)
 		{
 #if !BEAMABLE_DISABLE_VERSION_HEADERS
@@ -628,14 +640,14 @@ namespace Beamable.Api
 
 			var headers = new Dictionary<string, string>();
 			headers["Accept"] = GetAcceptHeader();
-			
+
 			if (!opts.disableScopeHeaders)
 			{
 				AddCidPidHeaders(headers);
 			}
 
 			_routingKeyResolution?.ApplyRoutingHeaders(headers);
-			
+
 			AddVersionHeaders(headers);
 			AddAuthHeader(headers, opts);
 			AddShardHeader(headers);
@@ -653,7 +665,7 @@ namespace Beamable.Api
 			{
 				request.SetRequestHeader(kvp.Key, kvp.Value);
 			}
-			
+
 			return request;
 		}
 
@@ -714,14 +726,14 @@ namespace Beamable.Api
 						}
 						else if (typeof(T) == typeof(Unit) )
 						{
-							// don't even bother trying to interpret the response payload if our type is _Unit_. 
+							// don't even bother trying to interpret the response payload if our type is _Unit_.
 							//  we don't care about the server response anyway.
-							//  btw, if the server returns `""` as a response, then the JsonUtility.FromJson call fails. 
+							//  btw, if the server returns `""` as a response, then the JsonUtility.FromJson call fails.
 							result = default;
 						}
 						else
 						{
-							result = JsonUtility.FromJson<T>(responsePayload);
+							result = ParseResponse<T>(responsePayload);
 						}
 						promise.CompleteSuccess(result);
 					}
@@ -745,7 +757,7 @@ namespace Beamable.Api
 			{
 				return;
 			}
-			
+
 			LatestServerTime = parsedDate;
 		}
 

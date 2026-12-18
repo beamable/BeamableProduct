@@ -4,11 +4,12 @@ using Beamable.Server;
 using cli.Services;
 using Spectre.Console;
 using System.CommandLine;
+using System.Text.RegularExpressions;
 
 namespace cli.OtelCommands;
 
 [Serializable]
-public class FetchTelemetryLogsCommandArgs : CommandArgs
+public class FetchTelemetryLogsCommandArgs : CommandArgs, IHasZoneScopeArgs
 {
 	public string ServiceName;
 	public string LogLevel;
@@ -17,6 +18,7 @@ public class FetchTelemetryLogsCommandArgs : CommandArgs
 	public bool FullMatch;
 	public string FromTime;
 	public bool AscendingOrder;
+	public bool IsZoneScope { get; set; }
 }
 
 public class FetchTelemetryLogsResult
@@ -30,6 +32,26 @@ public class FetchCommandLogRecord
 	public string LogLevel;
 	public string ServiceName;
 	public string Message;
+	public Dictionary<string, string> LogAttributes;
+
+	public string RenderMessage()
+	{
+		return Regex.Replace(
+			Message,
+			@"\{([^}]+)\}",
+			match =>
+			{
+				var key = match.Groups[1].Value.Trim();
+
+				if (LogAttributes != null && LogAttributes.TryGetValue(key, out var value) && value != null)
+				{
+					return value.ToString();
+				}
+
+				// no attribute → keep original "{key}"
+				return match.Value;
+			});
+	}
 }
 
 public class FetchTelemetryLogsCommand : AtomicCommand<FetchTelemetryLogsCommandArgs, FetchTelemetryLogsResult>, ISkipManifest
@@ -53,6 +75,7 @@ public class FetchTelemetryLogsCommand : AtomicCommand<FetchTelemetryLogsCommand
 			(args, i) => args.FromTime = i);
 		AddOption(new Option<bool>(new string[]{"--ascending", "--asc"}, () => false,"If set, this will force the order to be ascending instead of the default descending order"),
 			(args, i) => args.AscendingOrder = i);
+		ZoneScope.AddScopeOption(this);
 	}
 
 	public override bool AutoLogOutput => false;
@@ -62,6 +85,7 @@ public class FetchTelemetryLogsCommand : AtomicCommand<FetchTelemetryLogsCommand
 		OtelAuthConfig config;
 		if (!ClickhouseConnection.GetClickhouseAuthOverrides(out config))
 		{
+			using var scopeHandle = await ZoneScope.ApplyAsync(args);
 			config = await args.OtelApi.GetOtelAuthReaderConfig();
 		}
 
@@ -81,7 +105,7 @@ public class FetchTelemetryLogsCommand : AtomicCommand<FetchTelemetryLogsCommand
 			var timestampMarkup = new Markup($"{log.Timestamp}");
 			var logLevelMarkup = new Markup($"{log.LogLevel}");
 			var serviceMarkup = new Markup($"{log.ServiceName}");
-			var messageMarkup = new Markup($"{Markup.Escape(log.Message)}");
+			var messageMarkup = new Markup($"{Markup.Escape(log.RenderMessage())}");
 
 			table.AddRow(new TableRow(new[] { timestampMarkup, logLevelMarkup, serviceMarkup, messageMarkup}));
 		}

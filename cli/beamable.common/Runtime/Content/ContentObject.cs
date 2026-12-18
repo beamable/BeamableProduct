@@ -76,7 +76,7 @@ namespace Beamable.Common.Content
 		internal const string TooltipCohort1 = "The cohort";
 		internal const string TooltipCohortTrial1 = "The cohort trial";
 		internal const string TooltipColor1 = "The color";
-		internal const string TooltipConstraint1 = "The constraint";
+		internal const string TooltipConstraint1 = "Comparison operator used to evaluate this requirement. Hover over options in the picker for details.";
 		internal const string TooltipCount1 = "The count";
 		internal const string TooltipCurrency1 = "The currency";
 		internal const string TooltipCurrencyAmount1 = "The currency amount";
@@ -359,6 +359,9 @@ namespace Beamable.Common.Content
       public static IValidationContext ValidationContext { get; set; }
       [IgnoreContentField] private bool _hadValidationErrors;
       private EditorCoroutine _validateCoroutine;
+      [NonSerialized, IgnoreContentField, HideInInspector]
+      private string _lastChecksum = string.Empty;
+
 
       public Guid ValidationGuid { get; set; }
       public static bool ShowChecksum { get; set; }
@@ -401,12 +404,8 @@ namespace Beamable.Common.Content
 
 	      ValidationGuid = Increment(ValidationGuid);
 	      _serializedValidationGUID = ValidationGuid.ToString();
-
-	      if (_validateCoroutine != null)
-	      {
-		      EditorCoroutineUtility.StopCoroutine(_validateCoroutine);
-	      }
-	      _validateCoroutine = EditorCoroutineUtility.StartCoroutine(DelayedValidate(), this);
+	      _lastChecksum = GetEditorDataChecksum();
+	      ScheduleDelayedValidate();
 	      
 
 	      if (ValidationContext == null)
@@ -429,26 +428,97 @@ namespace Beamable.Common.Content
 	      }
       }
 
-      private IEnumerator DelayedValidate()
-      {
-	      double baseTime = EditorApplication.timeSinceStartup;
-	      double elapsed = 0d;
-	      double delay = 0.3d;
-	      
-	      while (elapsed < delay)
-	      {
-		     elapsed = EditorApplication.timeSinceStartup - baseTime;
-		     yield return null;
-	      }
-	      
-	      OnEditorChanged?.Invoke();
-	      _validateCoroutine = null;
-      }
+		private IEnumerator DelayedValidate()
+		{
+			double baseTime = EditorApplication.timeSinceStartup;
+			double elapsed = 0d;
+			double delay = 0.3d;
+
+			while (elapsed < delay)
+			{
+				elapsed = EditorApplication.timeSinceStartup - baseTime;
+				yield return null;
+			}
+
+			_validateCoroutine = null;
+			if (ContentStatus != ContentStatus.Deleted)
+			{
+				OnEditorChanged?.Invoke();
+			}
+		}
+
+		public bool HasPendingEditorChangeNotification => _validateCoroutine != null;
+
+		public void CancelPendingEditorChangeNotification()
+		{
+			if (_validateCoroutine == null)
+			{
+				return;
+			}
+
+			EditorCoroutineUtility.StopCoroutine(_validateCoroutine);
+			_validateCoroutine = null;
+		}
+
+		private void ScheduleDelayedValidate()
+		{
+			CancelPendingEditorChangeNotification();
+
+			if (ContentStatus == ContentStatus.Deleted)
+			{
+				return;
+			}
+
+			_validateCoroutine = EditorCoroutineUtility.StartCoroutine(DelayedValidate(), this);
+		}
+
+		private string CalculateDataChecksum()
+		{
+			string jsonData;
+			try
+			{
+				jsonData = ClientContentSerializer.SerializeProperties(this);
+			}
+			catch
+			{
+				jsonData = EditorJsonUtility.ToJson(this);
+			}
+			return ClientContentSerializer.CalculateChecksum(jsonData);
+		}
+
+		public string GetEditorDataChecksum()
+		{
+			return CalculateDataChecksum();
+		}
 
       public void ForceValidate()
       {
          OnValidate();
+      }
 
+      
+		/// <summary>Establish the loaded content as the editor baseline without scheduling a save.</summary>
+		public void ResetEditorChangeTracking()
+		{
+			CancelPendingEditorChangeNotification();
+			_lastChecksum = GetEditorDataChecksum();
+		}
+
+      public void CheckForNonDetectedChanges()
+      {
+		 var nextChecksum = GetEditorDataChecksum();
+		 if (string.IsNullOrEmpty(_lastChecksum))
+		 {
+			_lastChecksum = nextChecksum;
+			return;
+		 }
+		 if (string.Equals(_lastChecksum, nextChecksum, StringComparison.Ordinal))
+		 {
+			return;
+		 }
+
+		 _lastChecksum = nextChecksum;
+		 ScheduleDelayedValidate();
       }
 
       [ContextMenu("Force Validate")]

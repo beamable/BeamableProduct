@@ -17,11 +17,93 @@ public class CliRequester : IRequester
 
 	private readonly int ProgressiveDelayIncreaser = 5;
 	private readonly IRequesterInfo _requesterInfo;
+
+	/// <summary>
+	/// How many times a rate-limited (429) request is retried before giving up. A parallel service
+	/// launch (`beam project run --with-group`) fans every service's `generate-env` at the gateway
+	/// at once, which trips the limiter; without a retry here the losing service dies outright.
+	/// </summary>
+	private const int MaxRateLimitRetries = 5;
+
+	/// <summary>
+	/// Exponential back-off with +/-20% jitter: ~2s, 4s, 8s, 16s, 32s. The jitter matters more than
+	/// the curve — a fixed delay just re-synchronises the herd that caused the 429 in the first
+	/// place. Mirrors <c>ContentService.PostBatchWithRetryAsync</c>.
+	/// </summary>
+	private static int RateLimitDelayMs(int attempt)
+	{
+		var baseDelayMs = 1000 << (attempt + 1);
+		var jitterMs = Random.Shared.Next(-baseDelayMs / 5, baseDelayMs / 5);
+		return Math.Max(500, baseDelayMs + jitterMs);
+	}
+	
 	public IAccessToken AccessToken => _requesterInfo.Token;
 	public string Pid => AccessToken.Pid;
 	public string Cid => AccessToken.Cid;
 
 	public Dictionary<string, string> GlobalHeaders { get; } = new Dictionary<string, string>();
+
+	/// <summary>
+	/// When set, overrides the <c>X-BEAM-SCOPE</c> header for every request instead of the default
+	/// <c>{cid}.{pid}</c>. Used by zone-scoped operations (e.g. <c>beam deploy --scope zone</c>) to target
+	/// the zone manifest via a <c>{cid}.{zid}</c> scope. Set it around the scoped operation and clear it
+	/// (null/empty) afterward — see <see cref="WithBeamScope"/>.
+	/// </summary>
+	public string BeamScopeOverride { get; set; }
+
+	/// <summary>
+	/// Sets <see cref="BeamScopeOverride"/> for the lifetime of the returned handle and restores the prior
+	/// value on dispose, so callers can scope a block of requests without leaking the override.
+	/// </summary>
+	public IDisposable WithBeamScope(string scope)
+	{
+		var previous = BeamScopeOverride;
+		BeamScopeOverride = scope;
+		return new ScopeResetter(this, previous);
+	}
+
+	/// <summary>
+	/// The <c>X-BEAM-SCOPE</c> value the next request will send: <see cref="BeamScopeOverride"/> when set
+	/// (e.g. a zone deploy's <c>{cid}.{zid}</c>), otherwise the default <c>{cid}.{pid}</c> (or just <c>{cid}</c>
+	/// with no realm selected). Surfaced in the verbose request log so callers can confirm the scope.
+	/// </summary>
+	private string GetEffectiveScope()
+	{
+		if (!string.IsNullOrEmpty(BeamScopeOverride))
+		{
+			return BeamScopeOverride;
+		}
+		var pid = AccessToken?.Pid ?? Pid;
+		var cid = AccessToken?.Cid ?? Cid;
+		return string.IsNullOrEmpty(pid) ? cid : $"{cid}.{pid}";
+	}
+
+	/// <summary>
+	/// The cid and scope id the next request targets: parsed from <see cref="BeamScopeOverride"/> when set (a zone
+	/// deploy's <c>{cid}.{zid}</c> gives the zid), otherwise the current cid and pid.
+	/// </summary>
+	public (string cid, string scopeId) GetEffectiveScopeIds()
+	{
+		if (string.IsNullOrEmpty(BeamScopeOverride))
+		{
+			return (AccessToken?.Cid ?? Cid, AccessToken?.Pid ?? Pid);
+		}
+
+		var scopeParts = BeamScopeOverride.Split('.', 2);
+		return (scopeParts[0], scopeParts.Length > 1 ? scopeParts[1] : AccessToken?.Pid ?? Pid);
+	}
+
+	private sealed class ScopeResetter : IDisposable
+	{
+		private readonly CliRequester _requester;
+		private readonly string _previous;
+		public ScopeResetter(CliRequester requester, string previous)
+		{
+			_requester = requester;
+			_previous = previous;
+		}
+		public void Dispose() => _requester.BeamScopeOverride = _previous;
+	}
 
 	public CliRequester(IRequesterInfo requesterInfo)
 	{
@@ -40,9 +122,9 @@ public class CliRequester : IRequester
 	public async Promise<T> CustomRequest<T>(Method method, string uri, object body = null, bool includeAuthHeader = true,
 										  Func<string, T> parser = null, bool customerScoped = false, IEnumerable<string> customHeaders = null)
 	{
-		Log.Verbose($"{method} call: {uri}");
-		
-		using HttpClient client = GetClient(_requesterInfo.Host, includeAuthHeader, AccessToken?.Pid ?? Pid, AccessToken?.Cid ?? Cid, AccessToken, customerScoped);
+		Log.Verbose($"{method} call: {uri} (X-BEAM-SCOPE={GetEffectiveScope()})");
+
+		using HttpClient client = GetClient(_requesterInfo.Host, includeAuthHeader, AccessToken?.Pid ?? Pid, AccessToken?.Cid ?? Cid, AccessToken, customerScoped, BeamScopeOverride);
 		var request = PrepareRequest(method, _requesterInfo.Host, uri, body);
 		
 		if (GlobalHeaders != null)
@@ -89,6 +171,7 @@ public class CliRequester : IRequester
 			await using Stream stream = await result.Content.ReadAsStreamAsync();
 			using var reader = new StreamReader(stream, Encoding.UTF8);
 			var rawResponse = await reader.ReadToEndAsync();
+			Log.Verbose($"RESPONSE BODY:\n{rawResponse}");
 			throw new RequesterException("Cli", method.ToReadableString(), uri, (int)result.StatusCode, rawResponse);
 		}
 
@@ -102,6 +185,10 @@ public class CliRequester : IRequester
 			if (typeof(T) == typeof(string) && rawResponse is T response)
 			{
 				return response;
+			}
+			if (parser != null && string.IsNullOrWhiteSpace(rawResponse) && typeof(JsonSerializable.ISerializable).IsAssignableFrom(typeof(T)))
+			{
+				return default;
 			}
 			if (parser != null)
 			{
@@ -127,6 +214,14 @@ public class CliRequester : IRequester
 		Func<string, T> parser = null,
 		bool useCache = false, int retryCount = 0)
 	{
+		// A request to the auth-token endpoint must never itself trigger a token refresh:
+		// GetTokenAndRetry -> LoginRefreshToken -> POST /basic/auth/token, so if that POST
+		// fails (e.g. auth host down -> 401/502/timeout) and re-entered the refresh path it
+		// would mutually recurse (token POST -> refresh -> token POST -> ...) into a
+		// StackOverflow. Fail such requests fast instead of refreshing.
+		var isAuthTokenRequest = !string.IsNullOrEmpty(uri) &&
+		                         uri.ToLowerInvariant().Contains("auth/token");
+
 		return CustomRequest(method, uri, body, includeAuthHeader, parser, false).RecoverWith(error =>
 		{
 			switch (error)
@@ -135,24 +230,47 @@ public class CliRequester : IRequester
 					Log.Warning(
 						$"Unauthorized access with token: [{AccessToken.Token}], please make sure you're logged in");
 
-					if (retryCount >= 1 || string.IsNullOrEmpty(AccessToken.RefreshToken))
+					if (retryCount >= 1 || string.IsNullOrEmpty(AccessToken.RefreshToken) || isAuthTokenRequest)
 					{
 						break;
 					}
 
 					return GetTokenAndRetry<T>(method, uri, body, includeAuthHeader, parser, useCache, retryCount);
-				case RequesterException e when e.RequestError.error is "TimeOutError":
+				case RequesterException { RequestError.error: "TimeOutError" }:
+					if (isAuthTokenRequest)
+					{
+						break;
+					}
+
 					BeamableLogger.LogWarning("Timeout error, retrying in few seconds... ");
+					// Carry retryCount forward: routing through Request<T> resets it to 0, turning this
+					// into an unbounded fixed-delay loop instead of a progressive one.
 					return Task.Delay(TimeSpan.FromSeconds(ProgressiveDelayIncreaser * (retryCount + 1))).ToPromise().FlatMap(_ =>
-						Request<T>(method, uri, body, includeAuthHeader, parser, useCache));
-				case RequesterException e when e.RequestError.error is "ExpiredTokenError" ||
+						InternalRequest<T>(method, uri, body, includeAuthHeader, parser, useCache, retryCount + 1));
+				case RequesterException e when e.Status == 429:
+					// The gateway rate-limits bursts; a 429 is transient by definition, so retry it
+					// rather than failing the caller. Note RequesterException carries no headers, so
+					// Retry-After cannot be honoured — the back-off is purely exponential.
+					if (retryCount >= MaxRateLimitRetries || isAuthTokenRequest)
+					{
+						BeamableLogger.LogWarning(
+							$"Rate limited by {_requesterInfo.Host} on [{uri}] and out of retries after {retryCount} attempt(s).");
+						break;
+					}
+
+					var rateLimitDelayMs = RateLimitDelayMs(retryCount);
+					BeamableLogger.LogWarning(
+						$"Rate limited (429) on [{uri}] — retrying in {rateLimitDelayMs}ms (attempt {retryCount + 1}/{MaxRateLimitRetries}).");
+					return Task.Delay(rateLimitDelayMs).ToPromise().FlatMap(_ =>
+						InternalRequest<T>(method, uri, body, includeAuthHeader, parser, useCache, retryCount + 1));
+				case RequesterException e when e.RequestError?.error is "ExpiredTokenError" ||
 				                               e.Status == 403 ||
 				                               (!string.IsNullOrWhiteSpace(AccessToken.RefreshToken) &&
 				                                AccessToken.ExpiresAt < DateTime.Now):
 					Log.Debug(
-						"Got failure for token " + AccessToken.Token + " because " + e.RequestError.error);
+						"Got failure for token " + AccessToken.Token + " because " + e.RequestError?.error);
 
-					if (retryCount >= 1 || string.IsNullOrEmpty(AccessToken.RefreshToken))
+					if (retryCount >= 1 || string.IsNullOrEmpty(AccessToken.RefreshToken) || isAuthTokenRequest)
 					{
 						break;
 					}
@@ -161,7 +279,7 @@ public class CliRequester : IRequester
 				case RequesterException e when e.Status == 502:
 					BeamableLogger.LogWarning(
 						$"Problems with host {_requesterInfo.Host}. Got a [{e.Status}] and Message = [{e.Message}]");
-					if (retryCount >= 5 || string.IsNullOrEmpty(AccessToken.RefreshToken))
+					if (retryCount >= 5 || string.IsNullOrEmpty(AccessToken.RefreshToken) || isAuthTokenRequest)
 					{
 						break;
 					}
@@ -185,8 +303,10 @@ public class CliRequester : IRequester
 		TokenResponse tokenResponse = await authService.LoginRefreshToken(AccessToken.RefreshToken);
 		Log.Debug(
 			$"Got new token: access=[{tokenResponse.access_token}] refresh=[{tokenResponse.refresh_token}] type=[{tokenResponse.token_type}] ");
+		
 		_requesterInfo.SetToken(tokenResponse);
-
+		_requesterInfo.SaveCurrentTokenToFile();
+		
 		return await InternalRequest<T>(method, uri, body, includeAuthHeader, parser, useCache, ++retryCount);
 	}
 
@@ -233,7 +353,7 @@ public class CliRequester : IRequester
 		return filter;
 	}
 	
-	private static HttpClient GetClient(string host, bool includeAuthHeader, string pid, string cid, IAccessToken token, bool customerScoped)
+	private static HttpClient GetClient(string host, bool includeAuthHeader, string pid, string cid, IAccessToken token, bool customerScoped, string scopeOverride = null)
 	{
 		var handler = new HttpClientHandler();
 		handler.ServerCertificateCustomValidationCallback = (message, _, _, _) =>
@@ -257,7 +377,9 @@ public class CliRequester : IRequester
 
 		client.DefaultRequestHeaders.Add("contentType", "application/json"); // confirm that it is required
 
-		var scope = string.IsNullOrEmpty(pid) ? cid : $"{cid}.{pid}";
+		var scope = !string.IsNullOrEmpty(scopeOverride)
+			? scopeOverride
+			: (string.IsNullOrEmpty(pid) ? cid : $"{cid}.{pid}");
 		if (!string.IsNullOrEmpty(scope))
 		{
 			client.DefaultRequestHeaders.Add("X-BEAM-SCOPE", scope);
@@ -278,8 +400,7 @@ public class CliRequester : IRequester
 
 	public string EscapeURL(string url)
 	{
-		// TODO: Fix this/
-		return url;
+		return url == null ? null : Uri.EscapeDataString(url);
 	}
 
 	public Promise<T> BeamableRequest<T>(SDKRequesterOptions<T> req)
