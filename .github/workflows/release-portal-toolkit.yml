@@ -168,9 +168,26 @@ jobs:
           git add package.json pnpm-lock.yaml custom-elements.json src/generated
           git commit -m "change: Portal toolkit $VERSION pins @beamable/sdk $(node -p "require('./package.json').peerDependencies['@beamable/sdk']") and agentic-portal's components"
           git push origin "$BRANCH"
-          gh pr create --base main --head "$BRANCH" \
+          NEW_PR=$(gh pr create --base main --head "$BRANCH" \
             --title "Portal toolkit $VERSION" \
-            --body "What the portal toolkit $VERSION release published with: its \`@beamable/sdk\` pin and the components synced from agentic-portal."
+            --body "What the portal toolkit $VERSION release published with: its \`@beamable/sdk\` pin and the components synced from agentic-portal.")
+          echo "Opened $NEW_PR"
+
+          # Every release PR is a full snapshot taken off main, so this one supersedes the ones still open.
+          # The release is already published by now: a failure in this cleanup only warns.
+          if ! OLD_PRS=$(gh pr list --state open --base main --author "app/github-actions" --limit 100 \
+            --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("toolkit-release/")) | "\(.number)\t\(.headRefName)"'); then
+            echo "::warning::Could not list the open portal toolkit PRs, so none were closed"
+            OLD_PRS=""
+          fi
+          while IFS=$'\t' read -r OLD_PR OLD_BRANCH; do
+            if [ -z "$OLD_PR" ] || [ "$OLD_BRANCH" == "$BRANCH" ]; then
+              continue
+            fi
+            gh pr close "$OLD_PR" --delete-branch --comment "Superseded by $NEW_PR." \
+              || echo "::warning::Could not close the superseded PR #$OLD_PR ($OLD_BRANCH)"
+          done <<< "$OLD_PRS"
 
       - name: Update agentic-portal's extensions
         if: ${{ inputs.dryRun == false && inputs.updateExtensions }}
