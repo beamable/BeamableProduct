@@ -37,4 +37,20 @@ public class ArrayOfMapsTests
 		Assert.That(tuna.records.Value[1], Is.Empty);
 		Assert.That(JsonSerializable.ToJson(tuna), Is.EqualTo(json));
 	}
+
+	public class Salmon : JsonSerializable.ISerializable
+	{
+		public MapOfInt[] counts;
+
+		public void Serialize(JsonSerializable.IStreamSerializer s) => s.SerializeArray("counts", ref counts);
+	}
+
+	[Test]
+	public void A_null_in_a_map_of_numbers_reads_as_zero()
+	{
+		var salmon = JsonSerializable.FromJson<Salmon>("{\"counts\":[{\"a\":1,\"b\":null}]}");
+
+		Assert.That(salmon.counts[0]["a"], Is.EqualTo(1));
+		Assert.That(salmon.counts[0]["b"], Is.EqualTo(0));
+	}
 }

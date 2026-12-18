@@ -18,6 +18,7 @@ namespace Beamable.Server.PullSources
 	{
 		private const string Key = "sync";
 		private const int MaxError = 300;
+		private const int MaxValue = 1000;
 		private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
 		/// <summary>
@@ -41,8 +42,16 @@ namespace Beamable.Server.PullSources
 		public async Task Save(IBeamableRequester requester, string sourceId)
 		{
 			if (LastRunError?.Length > MaxError) LastRunError = LastRunError[..MaxError];
-			await new BeamDatasetkitApi(requester).PutKitState(
-				sourceId, Key, new SetKitStateRequest { value = JsonSerializer.Serialize(this, Json) });
+			var value = JsonSerializer.Serialize(this, Json);
+			// The error gives way, never the cursor. Written as JSON a character is six at most, so
+			// each round cuts no more than it has to.
+			while (value.Length > MaxValue && LastRunError?.Length > 0)
+			{
+				LastRunError = LastRunError[..^Math.Min(LastRunError.Length, (value.Length - MaxValue + 5) / 6)];
+				value = JsonSerializer.Serialize(this, Json);
+			}
+
+			await new BeamDatasetkitApi(requester).PutKitState(sourceId, Key, new SetKitStateRequest { value = value });
 		}
 	}
 }

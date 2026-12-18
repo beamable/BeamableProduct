@@ -1996,7 +1996,7 @@ namespace Beamable.Serialization
 					foreach (var kvp in d)
 					{
 						object value = null;
-						if (kvp.Value == null || CreateElemType(valueType, kvp.Value, ref value))
+						if (CreateElemType(valueType, kvp.Value, ref value))
 						{
 							map[kvp.Key] = value;
 						}

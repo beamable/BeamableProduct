@@ -18,7 +18,8 @@ public class PullSourceTests
 	private static readonly DateTime Now = new DateTime(2026, 1, 1, 12, 0, 30, DateTimeKind.Utc);
 
 	/// <summary>A source as the gateway writes it: camelCase, with what is null left out, and the last records it took.</summary>
-	private static string SourceJson(string kind = "sample", string revokedAt = null, string cursor = null) =>
+	private static string SourceJson(
+		string kind = "sample", string revokedAt = null, string cursor = null, string lastRunError = null) =>
 		JsonSerializer.Serialize(new
 		{
 			id = "s1",
@@ -30,7 +31,7 @@ public class PullSourceTests
 				settings = new Dictionary<string, string> { ["delay"] = "60" },
 				state = cursor == null
 					? new Dictionary<string, string>()
-					: new Dictionary<string, string> { ["sync"] = JsonSerializer.Serialize(new { cursor }) },
+					: new Dictionary<string, string> { ["sync"] = JsonSerializer.Serialize(new { cursor, lastRunError }) },
 				revokedAt,
 			},
 			connector = new
@@ -101,6 +102,19 @@ public class PullSourceTests
 	}
 
 	[Test]
+	public async Task A_run_with_nothing_new_clears_the_error_of_the_run_before()
+	{
+		var requester = new FakeRequester(SourceJson(cursor: "c2", lastRunError: "inlet down"));
+
+		await PullSource.Run(requester, "s1", Now, "sample", Pull);
+
+		var state = requester.SavedState();
+		Assert.That(state.LastRunError, Is.Null);
+		Assert.That(state.Cursor, Is.EqualTo("c2"));
+		Assert.That(state.LastRunAt, Is.EqualTo(Now));
+	}
+
+	[Test]
 	public void A_failed_send_is_recorded_on_the_source_and_thrown()
 	{
 		var requester = new FakeRequester(SourceJson(cursor: "c1")) { SendFails = true };
@@ -114,6 +128,32 @@ public class PullSourceTests
 		Assert.That(state.LastRunError, Is.EqualTo("inlet down"));
 		Assert.That(state.LastRunRecords, Is.EqualTo(0));
 		Assert.That(state.LastRunAt, Is.EqualTo(Now));
+	}
+
+	[Test]
+	public void A_failed_run_that_cannot_be_recorded_still_throws_its_own_error()
+	{
+		var requester = new FakeRequester(SourceJson(cursor: "c1")) { SendFails = true, SaveFails = true };
+
+		var thrown = Assert.CatchAsync(() => PullSource.Run(requester, "s1", Now, "sample", Pull));
+
+		Assert.That(thrown.Message, Is.EqualTo("inlet down"));
+	}
+
+	[Test]
+	public void A_long_error_gives_way_so_the_state_fits_and_the_cursor_is_kept()
+	{
+		var cursor = new string('c', 700);
+		var requester = new FakeRequester(SourceJson(cursor: cursor));
+
+		// Each quote is six characters once the state is written as JSON.
+		Assert.CatchAsync(() => PullSource.Run(
+			requester, "s1", Now, "sample", (_, _) => throw new Exception("refused: " + new string('"', 400))));
+
+		Assert.That(requester.SavedValue().Length, Is.LessThanOrEqualTo(1000));
+		var state = requester.SavedState();
+		Assert.That(state.Cursor, Is.EqualTo(cursor));
+		Assert.That(state.LastRunError, Does.StartWith("refused: "));
 	}
 
 	[Test]
@@ -136,17 +176,20 @@ public class PullSourceTests
 		public FakeRequester(string sourceJson) => _sourceJson = sourceJson;
 
 		public bool SendFails { get; set; }
+		public bool SaveFails { get; set; }
 		public List<string> Calls { get; } = new List<string>();
 		public List<(string Key, string Body)> Sent { get; } = new List<(string Key, string Body)>();
 
-		public SyncState SavedState() =>
-			JsonSerializer.Deserialize<SyncState>(JsonDocument.Parse(_savedBody).RootElement.GetProperty("value").GetString(), Json);
+		public string SavedValue() => JsonDocument.Parse(_savedBody).RootElement.GetProperty("value").GetString();
+
+		public SyncState SavedState() => JsonSerializer.Deserialize<SyncState>(SavedValue(), Json);
 
 		public Promise<T> Request<T>(
 			Method method, string uri, object body = null, bool includeAuthHeader = true, Func<string, T> parser = null,
 			bool useCache = false)
 		{
 			Calls.Add($"{method} {uri}");
+			if (method == Method.PUT && SaveFails) return Promise<T>.Failed(new Exception("state refused"));
 			if (method == Method.PUT) _savedBody = (string)body;
 			return Promise<T>.Successful(parser(_sourceJson));
 		}
