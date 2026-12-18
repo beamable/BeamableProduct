@@ -194,7 +194,8 @@ public class ContentSchemaSaveTests
     {
         var original = FileJson(Properties); await File.WriteAllTextAsync(path, original);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(original))).ToLowerInvariant();
-        Assert.ThrowsAsync<CliException>(() => Save(Model, hash: "stale"));
+        var stale = Assert.ThrowsAsync<CliException>(() => Save(Model, hash: "stale"));
+        Assert.That(stale!.NonZeroOrOneExitCode, Is.EqualTo(ContentPropertyEdits.StaleEditExitCode));
         Assert.That(File.ReadAllText(path), Is.EqualTo(original));
         await Save(Model, hash: hash);
         using var saved = JsonDocument.Parse(File.ReadAllText(path));
@@ -202,13 +203,16 @@ public class ContentSchemaSaveTests
         Assert.That(saved.RootElement.GetProperty("properties").TryGetProperty("added", out _), Is.True);
         Assert.That(saved.RootElement.GetProperty("tags")[0].GetString(), Is.EqualTo("mine"));
         Assert.That(saved.RootElement.GetProperty("baseline").GetString(), Is.EqualTo("checksum@v1"));
-        Assert.ThrowsAsync<CliException>(() => Save(Model, hash: hash));
+        stale = Assert.ThrowsAsync<CliException>(() => Save(Model, hash: hash));
+        Assert.That(stale!.NonZeroOrOneExitCode, Is.EqualTo(ContentPropertyEdits.StaleEditExitCode));
     }
 
     [Test] public async Task Deleted_item_is_not_recreated_by_an_edit_or_migration()
     {
-        Assert.ThrowsAsync<CliException>(() => Save(Edited, FileJson(Properties), Model));
-        Assert.ThrowsAsync<CliException>(() => Save(Model, hash: "stale"));
+        var deletedSinceLoad = Assert.ThrowsAsync<CliException>(() => Save(Edited, FileJson(Properties), Model));
+        Assert.That(deletedSinceLoad!.NonZeroOrOneExitCode, Is.EqualTo(ContentPropertyEdits.StaleEditExitCode));
+        var deletedSinceReview = Assert.ThrowsAsync<CliException>(() => Save(Model, hash: "stale"));
+        Assert.That(deletedSinceReview!.NonZeroOrOneExitCode, Is.EqualTo(ContentPropertyEdits.StaleEditExitCode));
         Assert.That(File.Exists(path), Is.False);
         await Save(Model);
         Assert.That(File.Exists(path), Is.True, "Ordinary creation still works.");

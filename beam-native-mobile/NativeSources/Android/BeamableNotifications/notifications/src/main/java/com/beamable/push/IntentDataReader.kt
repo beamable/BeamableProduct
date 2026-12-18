@@ -38,9 +38,9 @@ object IntentDataReader {
         val marker = intent.getStringExtra(MARKER_KEY)
         // A push carrying an FCM `notification` block is displayed by the OS, not by this library,
         // so it never gets the marker — but FCM still copies the `data` map into the intent extras.
-        // Recognizing those by their campaign keys is what keeps attribution working for pushes the
+        // Recognizing those by their journey keys is what keeps attribution working for pushes the
         // library did not post itself; without it such a tap looks like a plain launch.
-        if (marker != "1" && !hasCampaignExtras(intent)) return null
+        if (marker != "1" && !hasJourneyExtras(intent)) return null
 
         val payloadJson = intent.getStringExtra(PAYLOAD_JSON_KEY)
         var result = if (!payloadJson.isNullOrEmpty()) {
@@ -64,11 +64,11 @@ object IntentDataReader {
     }
 
     /**
-     * True when [intent] carries campaign attribution in its extras even though this library did
+     * True when [intent] carries journey attribution in its extras even though this library did
      * not stamp it — the signature of an OS-displayed FCM `notification`-block push.
      */
-    private fun hasCampaignExtras(intent: Intent): Boolean =
-        !intent.getStringExtra(NotificationIntentData.KEY_CAMPAIGN_ID).isNullOrEmpty() ||
+    private fun hasJourneyExtras(intent: Intent): Boolean =
+        !intent.getStringExtra(NotificationIntentData.KEY_JOURNEY_ID).isNullOrEmpty() ||
             !intent.getStringExtra(NotificationIntentData.KEY_NODE_ID).isNullOrEmpty()
 
     /** Returns [json] with an "actionId" field set, tolerating a malformed/empty input. */

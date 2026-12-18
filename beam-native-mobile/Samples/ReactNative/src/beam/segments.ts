@@ -3,7 +3,7 @@
  *
  * A segment is a rule authored in the Portal over a player's *stats* — e.g.
  * `PLAYER_LEVEL >= 10`. When a stat a segment's rule reads changes for a player, the backend
- * decides the player again and moves them IN or OUT of the segment. Campaigns, announcements and
+ * decides the player again and moves them IN or OUT of the segment. Journeys, announcements and
  * listings then target the segment rather than individual players.
  *
  * A rule leaf now names the **namespace** its key lives in — `{domain}.{visibility}`, e.g.

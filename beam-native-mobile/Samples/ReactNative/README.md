@@ -8,7 +8,7 @@ end to end:
 - **push-token registration** — request permission, register for remote, and register
   the device's APNs/FCM token with Beamable;
 - **listing registered devices** for the player;
-- **tracking `Clicked`** funnel analytics (iOS + Android), and meeting a campaign objective
+- **tracking `Clicked`** funnel analytics (iOS + Android), and meeting a journey objective
   (which is how a conversion is counted — a device never reports one);
 - **native events** — `notificationOpened`, `notificationReceived`,
   `notificationPresented`, token, delivery receipts, funnel results — in a live log;
@@ -159,17 +159,17 @@ would otherwise wipe), and removes the Gradle build output — then runs the nor
 Reach for it after editing the web SDK, after restaging the notifications `.aar`, or whenever
 a change you know you made doesn't show up on device.
 
-### Checking the campaign funnel end to end
+### Checking the journey funnel end to end
 
 The funnel is read in the portal extension, not in this app. Before trusting any number, check
 `.beamable/config.beam.json`: its committed value points at the shared dev environment, which
 may not have the current funnel changes. The funnel then reads zeros, which looks exactly like a
 broken client.
 
-1. Send a campaign to the device. `beam_sent` and `beam_delivered` move.
+1. Send a journey to the device. `beam_sent` and `beam_delivered` move.
 2. Open the notification. `beam_opened` moves, and `beam_delivered` is non-zero even if its receipt
    arrived late (the server backfills delivery from an open).
-3. **Analytics → Track offer clicked** (the Campaign/Node IDs and the `outreachId` auto-fill from
+3. **Analytics → Track offer clicked** (the Journey/Node IDs and the `outreachId` auto-fill from
    the push). `beam_clicked` moves. A click with hand-typed IDs has no `outreachId` and never counts.
 4. **Analytics → Meet objective** sends the objective event configured on that tab. `beam_met_<goal>`
    moves once the player meets the goal. `beam_goal_<goal>` counts players who fired an observed
@@ -208,9 +208,9 @@ Tabs are listed below in bar order; the bar follows the order of the `Tabs.Scree
 | **Deep links** (`deeplinks.tsx`) | Simulate · Navigate directly · Open any URL · Last received | OS-routed deep link, in-app navigation, `normalizeDeepLink`'s schemeless back-stop |
 | **In-game** (`inbox.tsx`) | Opt in/out of in-game · Inbox (auto-refreshes on focus, ↻ in the corner) | the `ingame` rail and the player's Beamable mailbox |
 | **Email** (`email.tsx`) | Account (read-only) · Add email to account · Opt in/out of email | `beam.account.current()` guest-vs-credentialed state; `addCredentials` → POST `/basic/accounts/register`; the `email` rail |
-| **Offers** (`offers.tsx`) | Provider filter (All · Store · Reward · Badge · Custom id) · Wallet with a **⊕ per currency** that grants the amount in the field (↻) · Offers with the offer, its price and **what it pays out** (↻) · **Buy** (priced) or **Claim** (free) · Claim from the last push | the **virtual offer federation** (`IFederatedVirtualOffer`) end to end, against each of the three providers Beamable ships (see [Offers: three federations](#offers-three-federations)). `beam.offers.getOffers({ states, federationId?, cursor? })` → GET `/api/offers/grants` and `beam.offers.redeem(grantId)` → POST `/api/offers/grants/{grantId}/redeem` — the only two routes a player token can reach. Beamable keeps every grant, so one list holds every provider's offers and a claim needs only the grant id. Each grant embeds the whole offer (title, cost, `rewards`), so one call renders the screen, and the card is drawn from the offer itself — a cost means Buy, an empty cost means a free Claim, a `badge` reward draws as a badge — never from the federation id. After a claim, "what you received" is a wallet diff around it (and, for a badge, the stat read back), not the redeem response. Real-money offers are a separate federation and are not in this sample. The wallet's ⊕ grants currency through the **`DebugWalletService`** microservice — still needed because store prices are soft currency, so a fresh player has nothing to pay with and every Buy is refused for insufficient funds. Also the deep-link: a campaign that attaches an offer writes every grant id, comma-separated, into the push under the reserved `beam_offer_grants` key, and the last section claims each straight from it |
+| **Offers** (`offers.tsx`) | Provider filter (All · Store · Reward · Badge · Custom id) · Wallet with a **⊕ per currency** that grants the amount in the field (↻) · Offers with the offer, its price and **what it pays out** (↻) · **Buy** (priced) or **Claim** (free) · Claim from the last push | the **virtual offer federation** (`IFederatedVirtualOffer`) end to end, against each of the three providers Beamable ships (see [Offers: three federations](#offers-three-federations)). `beam.offers.getOffers({ states, federationId?, cursor? })` → GET `/api/offers/grants` and `beam.offers.redeem(grantId)` → POST `/api/offers/grants/{grantId}/redeem` — the only two routes a player token can reach. Beamable keeps every grant, so one list holds every provider's offers and a claim needs only the grant id. Each grant embeds the whole offer (title, cost, `rewards`), so one call renders the screen, and the card is drawn from the offer itself — a cost means Buy, an empty cost means a free Claim, a `badge` reward draws as a badge — never from the federation id. After a claim, "what you received" is a wallet diff around it (and, for a badge, the stat read back), not the redeem response. Real-money offers are a separate federation and are not in this sample. The wallet's ⊕ grants currency through the **`DebugWalletService`** microservice — still needed because store prices are soft currency, so a fresh player has nothing to pay with and every Buy is refused for insufficient funds. Also the deep-link: a journey that attaches an offer writes every grant id, comma-separated, into the push under the reserved `beam_offer_grants` key, and the last section claims each straight from it |
 | **Segments** (`segments.tsx`) | namespace picker · `CLIENT_LEVEL` card (`beam.stats`) · `PLAYER_LEVEL` card (microservice) · Set/delete any stat in either namespace · Create N players with a stat · My segments (↻) · Recent transitions | the stats → segment loop in both namespaces a rule can read: `beam.stats.set` writes `client.*` directly, `PlayerStatsService.AddToMyStat` writes `game.private`, the backend re-evaluates the Portal rules watching that attribute, and `GET /api/realms/{realmId}/players/{playerId}/segments` (+ `/transitions`) reads the membership back. The screen renders the rule JSON to author, including a cross-namespace one |
-| **Analytics** (`analytics.tsx`) | Objective events · Campaign/Node ID · Track offer clicked · Meet objective · Clear native auth | the native `Clicked` funnel event (iOS + Android), objective events that drive a conversion (`beam_met_<goal>`), and the closed-app auth handoff |
+| **Analytics** (`analytics.tsx`) | Objective events · Journey/Node ID · Track offer clicked · Meet objective · Clear native auth | the native `Clicked` funnel event (iOS + Android), objective events that drive a conversion (`beam_met_<goal>`), and the closed-app auth handoff |
 | **Unity** (`unity.tsx`) | Send message to Unity | the Unity ↔ React WebView bridge. **Web only** — the tab is hidden on native |
 
 > **New to the offer system?** `docs/offer-federation.md` in this repo is a full walkthrough —
@@ -222,7 +222,7 @@ strip: **Activity** (outcomes of button presses) and **Native events** (every SD
 its payload, color-coded).
 
 The device auto-registers as soon as the `tokenReceived` event fires (Push → Remote
-registration). Push **delivery** is driven from the Portal Campaign Builder.
+registration). Push **delivery** is driven from the Portal Journeys builder.
 
 > Rail opt-in state is shown as "last action here", not as current status:
 > `MessageRailService` exposes only `optIn` / `optOut` — the platform has no endpoint to read a
@@ -279,20 +279,19 @@ plugin writes into `android/app/src/main/java/<pkg>/` after `expo prebuild`.
 
 ---
 
-## The `CampaignService` microservice
+## Device registration and the push rail
 
-The app registers each device's push token with the **`CampaignService`** microservice
-via three player-facing (`[ClientCallable]`) endpoints; delivery is driven from the
-Portal Campaign Builder:
+The app registers each device's push token with the backend **`push` message rail**
+through the Web SDK's `beam.messageRail` service (`optIn('push', …)` /
+`optOut('push')`); the gateway forwards it to the **`PushMessageRailService`**
+microservice, which stores it against the player. Delivery is driven from the Portal
+Journeys builder.
 
-| Endpoint | Purpose |
-|---|---|
-| `RegisterDeviceToken(token, environment, platform)` | store the caller's APNs/FCM token (de-duplicated) |
-| `UnregisterDeviceToken(token)` | remove a token |
-| `ListMyDevices()` | list the caller's devices (masked) |
-
-The typed client (`src/beam/beamable/clients/CampaignServiceClient.ts`) is registered
-via `beam.use(CampaignServiceClient)` and reached with `getPushService()`. See
+The message-rail API has no read, so listing the player's devices is the one direct call
+to the microservice: its player-facing (`[ClientCallable]`) `ListMyDevices()` returns the
+caller's devices with masked tokens. The typed client
+(`src/beam/beamable/clients/PushMessageRailServiceClient.ts`) is registered via
+`beam.use(PushMessageRailServiceClient)` and reached with `getPushService()`. See
 [`INTEGRATION.md`](./INTEGRATION.md) for how it's generated and wired.
 
 ---
@@ -361,7 +360,7 @@ The service must be reachable in the realm this sample connects to
   binding is registered behind a **per-machine routing key**, and the platform routes to it *only*
   for callers presenting that key. Every call otherwise fails with
   `BindingNotFoundException: No binding found for … micro_playerstatsservice`, which reads like
-  the service doesn't exist. This applies to **every** microservice, `CampaignService` included —
+  the service doesn't exist. This applies to **every** microservice, `PushMessageRailService` included —
   it is not specific to stats.
 
   ```bash
@@ -372,7 +371,7 @@ The service must be reachable in the realm this sample connects to
 
   `app.config.js` passes it through `extra`, `src/beam/config.ts` exposes it as
   `LOCAL_ROUTING_KEY`, and `beamClient.ts` expands it to
-  `X-BEAM-SERVICE-ROUTING-KEY: micro_CampaignService:<key>,micro_PlayerStatsService:<key>,micro_DebugWalletService:<key>`.
+  `X-BEAM-SERVICE-ROUTING-KEY: micro_PushMessageRailService:<key>,micro_PlayerStatsService:<key>,micro_DebugWalletService:<key>`.
 
   Two safeguards there are deliberate, and worth preserving if you touch that code:
 
@@ -392,13 +391,13 @@ The service must be reachable in the realm this sample connects to
 The Offers tab's picker covers the three offer providers the agentic-portal workspace ships
 (`bundles/features/player-engagement-offers/microservices/`); **Custom** takes any other id, since the
 federation is an extension point and nothing in the tab branches on the value. All three are
-authored in the Portal's **Campaigns** builder — a lane attaches the offer to its message, through
-the `player-engagement-campaign-offer`, `player-engagement-reward-offer` or
-`player-engagement-badge-offer` extension — and the campaign grants it to each recipient as the
+authored in the Portal's **Journeys** builder — a lane attaches the offer to its message, through
+the `player-engagement-journey-offer`, `player-engagement-reward-offer` or
+`player-engagement-badge-offer` extension — and the journey grants it to each recipient as the
 send goes out. An operator can also grant one directly with `POST /api/offers/grants`; it lands in
 the same list.
 
-A locked offer shows why under its card. For a campaign gate the reason's `properties` name the
+A locked offer shows why under its card. For a journey gate the reason's `properties` name the
 requirement (`attribute`, `target` and, when the stat is client-visible, `current`), which the card
 renders as progress — `level 7 / 10`. A refused claim says the same, plus where the grant stands.
 
@@ -470,9 +469,9 @@ src/
   beam/
     config.ts        # cid / pid / environment (EDIT THIS)
     beamClient.ts    # Beam.init() singleton + getPushService()
-    beamable/clients/# generated microservice clients (CampaignService, PlayerStatsService,
+    beamable/clients/# generated microservice clients (PushMessageRailService, PlayerStatsService,
                      #   DebugWalletService)
-    pushNotifications.ts # binds device register/list to CampaignServiceClient
+    pushNotifications.ts # device register/unregister via beam.messageRail, list via PushMessageRailServiceClient
     segments.ts      # namespace model + rule JSON, beam.stats and PlayerStatsService writes, segment reads
     offers.ts        # offer bindings over beam.offers (list + claim), gate progress, badge stat read-back
     inventory.ts     # currency balances, the DebugWalletService grant, and the diff that

@@ -311,7 +311,7 @@ public class LocalStackStep
 
 	/// <summary>
 	/// When true, this step runs the current beam CLI: <see cref="arguments"/> is the beam
-	/// sub-command line (e.g. <c>project run --ids CampaignService --host ${host}</c>) and the
+	/// sub-command line (e.g. <c>project run --ids PushMessageRailService --host ${host}</c>) and the
 	/// executable + host prefix are resolved automatically. <see cref="command"/> is ignored.
 	/// </summary>
 	public bool beam = false;

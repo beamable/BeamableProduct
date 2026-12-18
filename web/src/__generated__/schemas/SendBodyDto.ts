@@ -3,19 +3,19 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignOfferDto } from './CampaignOfferDto';
-import type { CampaignOfferGroupDto } from './CampaignOfferGroupDto';
 import type { GoalDto } from './GoalDto';
-import type { CampaignOfferDelivery } from './enums/CampaignOfferDelivery';
+import type { JourneyOfferDto } from './JourneyOfferDto';
+import type { JourneyOfferGroupDto } from './JourneyOfferGroupDto';
+import type { JourneyOfferDelivery } from './enums/JourneyOfferDelivery';
 
 export type SendBodyDto = { 
-  campaignOfferGroups?: CampaignOfferGroupDto[] | null; 
-  campaignOffers?: CampaignOfferDto[] | null; 
   deliveryMaxWaitMs?: bigint | string | null; 
   goals?: GoalDto[]; 
+  journeyOfferGroups?: JourneyOfferGroupDto[] | null; 
+  journeyOffers?: JourneyOfferDto[] | null; 
   maxWaitMs?: bigint | string; 
   message?: string; 
-  offerDelivery?: CampaignOfferDelivery; 
+  offerDelivery?: JourneyOfferDelivery; 
   offerMaxGrantWaitMs?: bigint | string | null; 
   railFederationId?: string; 
   targetPid?: string; 

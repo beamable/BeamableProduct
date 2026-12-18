@@ -37,10 +37,9 @@ tests. When in doubt, fewer files.
 ## Other conventions
 
 - The funnel analytics contract (CoreEvent params: `offerData` as a stringified JSON array,
-  `customData`/`campaignData` as stringified JSON strings — Athena takes no nested objects) is the
+  `customData`/`journeyData` as stringified JSON strings — Athena takes no nested objects) is the
   cross-platform source of truth; keep Android, iOS, and the microservice emitting identical shapes.
 - Slack forwarding of funnel data is **microservice-only** by policy; native libraries POST
-  analytics and may mirror to the portal CampaignService's `ForwardFunnelToSlack` endpoint, but
-  never call a Slack webhook directly.
+  analytics and never call a Slack webhook directly.
 - After changing native source, rebuild + restage binaries (`beam local run native-libs`, or for Android the
   `:notifications:assembleRelease` AAR copied into the engine packages) before testing in a sample.

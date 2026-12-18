@@ -4,12 +4,10 @@
  */
 
 import type { BeamoPullRequestActorPostManifestRequest } from './BeamoPullRequestActorPostManifestRequest';
-import type { PullRequestAclWidening } from './PullRequestAclWidening';
 import type { PullRequestComment } from './PullRequestComment';
 import type { PullRequestStatus } from './enums/PullRequestStatus';
 
 export type ProposedManifest = { 
-  aclWidenings?: PullRequestAclWidening[]; 
   comments?: PullRequestComment[]; 
   created?: bigint | string; 
   id?: string; 

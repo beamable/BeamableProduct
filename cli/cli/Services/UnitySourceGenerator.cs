@@ -672,7 +672,41 @@ public static class UnityHelper
 					break;
 				case ParameterLocation.Query:
 
-					if (param.Required)
+					if (param.Schema?.Type == "array")
+					{
+						// One escaped name=value per item (page=a&page=b); ToString() on the array would send "System.String[]".
+						CodeExpression arrayExpr = param.Required
+							? paramRef
+							: new CodeFieldReferenceExpression(paramRef, nameof(Optional<int>.Value));
+						var indexRef = new CodeVariableReferenceExpression("gsIndex");
+						var itemEscaped = new CodeMethodInvokeExpression(requesterReference,
+							nameof(IBeamableRequester.EscapeURL),
+							new CodeMethodInvokeExpression(new CodeArrayIndexerExpression(arrayExpr, indexRef), nameof(object.ToString)));
+						var addItem = new CodeMethodInvokeExpression(queryListRef, nameof(List<string>.Add),
+							new CodeMethodInvokeExpression(new CodeTypeReferenceExpression(typeof(string)),
+								nameof(string.Concat), new CodePrimitiveExpression($"{param.Name}="), itemEscaped));
+						CodeStatement loop = new CodeIterationStatement(
+							new CodeVariableDeclarationStatement(typeof(int), indexRef.VariableName, new CodePrimitiveExpression(0)),
+							new CodeBinaryOperatorExpression(indexRef, CodeBinaryOperatorType.LessThan,
+								new CodePropertyReferenceExpression(arrayExpr, nameof(Array.Length))),
+							new CodeAssignStatement(indexRef,
+								new CodeBinaryOperatorExpression(indexRef, CodeBinaryOperatorType.Add, new CodePrimitiveExpression(1))),
+							new CodeExpressionStatement(addItem));
+
+						if (!param.Required)
+						{
+							var arrayIsNotNull = new CodeBinaryOperatorExpression(paramRef,
+								CodeBinaryOperatorType.IdentityInequality,
+								new CodeDefaultValueExpression(new GenSchema(param.Schema).GetOptionalTypeReference()));
+							loop = new CodeConditionStatement(
+								new CodeBinaryOperatorExpression(arrayIsNotNull, CodeBinaryOperatorType.BooleanAnd,
+									new CodeFieldReferenceExpression(paramRef, nameof(Optional.HasValue))),
+								loop);
+						}
+
+						queryStatements.Add(loop);
+					}
+					else if (param.Required)
 					{
 						var toStringExpr =
 							new CodeMethodInvokeExpression(new CodeVariableReferenceExpression(param.Name),
@@ -1794,11 +1828,16 @@ public static class UnityHelper
 				case PrimitiveBranchKind.Integer:
 					sb.AppendLine($"            if (raw is long vLong_)       {{ target.{field} = new OptionalLong(vLong_); return; }}");
 					sb.AppendLine($"            if (raw is int vInt_)         {{ target.{field} = new OptionalLong(vInt_); return; }}");
+					// the parser makes a ulong only above long.MaxValue, but a caller can put any ulong into the dictionary. One that fits is a whole number like the others.
+					sb.AppendLine($"            if (raw is ulong vWhole_ && vWhole_ <= long.MaxValue) {{ target.{field} = new OptionalLong((long)vWhole_); return; }}");
 					break;
 				case PrimitiveBranchKind.Number:
 					// OptionalDouble has no parameterized ctor — use the implicit conversion operator.
 					sb.AppendLine($"            if (raw is double vDouble_)   {{ target.{field} = vDouble_; return; }}");
 					sb.AppendLine($"            if (raw is float vFloat_)     {{ target.{field} = (double)vFloat_; return; }}");
+					// a whole number above long.MaxValue is a ulong in the tree. It was a double before, and no integer branch holds it.
+					// One that fits a long was taken by the integer branch above, when the model has one.
+					sb.AppendLine($"            if (raw is ulong vULong_)     {{ target.{field} = (double)vULong_; return; }}");
 					break;
 			}
 		}

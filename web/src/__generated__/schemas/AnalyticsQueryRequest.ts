@@ -4,5 +4,6 @@
  */
 
 export type AnalyticsQueryRequest = { 
+  skipCache?: boolean; 
   sql?: string | null; 
 };

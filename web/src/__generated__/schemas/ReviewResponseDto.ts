@@ -3,13 +3,13 @@
  * All manual edits will be lost when this file is regenerated.
  */
 
-import type { CampaignChangeErrorDto } from './CampaignChangeErrorDto';
+import type { JourneyChangeErrorDto } from './JourneyChangeErrorDto';
 import type { QueueConflictDto } from './QueueConflictDto';
 import type { UnboundedParamDto } from './UnboundedParamDto';
 
 export type ReviewResponseDto = { 
   conflicts?: QueueConflictDto[]; 
-  errors?: CampaignChangeErrorDto[]; 
+  errors?: JourneyChangeErrorDto[]; 
   ok?: boolean; 
   unboundedParams?: UnboundedParamDto[]; 
   version?: number | null; 

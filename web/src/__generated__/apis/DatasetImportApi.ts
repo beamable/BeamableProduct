@@ -52,10 +52,12 @@ export async function datasetsGetImportsPreviewByDatasetId(requester: HttpReques
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param datasetId - The `datasetId` parameter to include in the API request.
+ * @param after - The `after` parameter to include in the API request.
+ * @param limit - The `limit` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsGetImportsByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<ListImportsResponse>> {
+export async function datasetsGetImportsByDatasetId(requester: HttpRequester, datasetId: string, after?: string, limit?: number, gamertag?: string): Promise<HttpResponse<ListImportsResponse>> {
   let endpoint = "/api/datasets/{datasetId}/imports".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
@@ -63,6 +65,10 @@ export async function datasetsGetImportsByDatasetId(requester: HttpRequester, da
     r: requester,
     e: endpoint,
     m: GET,
+    q: {
+      after,
+      limit
+    },
     g: gamertag,
     w: true
   });

@@ -11,7 +11,7 @@
  * The microservice client itself is app-specific (its typed proxy is auto-generated per
  * game), so this module does NOT import it. Instead `createPushDevice(getClient)` adapts to
  * any client exposing the standard `registerDeviceToken` / `unregisterDeviceToken` /
- * `listMyDevices` / `sendCampaignPushToSelf` methods. The app supplies the binding (see the
+ * `listMyDevices` / `sendJourneyPushToSelf` methods. The app supplies the binding (see the
  * sample's `src/beam/pushNotifications.ts`).
  *
  * Remote delivery needs a physical device (neither APNs nor FCM deliver reliably to a
@@ -47,21 +47,21 @@ export interface PushDeviceServiceClient {
   unregisterDeviceToken(params: { token: string }): Promise<unknown>;
   listMyDevices(): Promise<unknown>;
   /**
-   * Campaign-aware self-send. `sendToSelf` calls this with the campaign fields left
+   * Journey-aware self-send. `sendToSelf` calls this with the journey fields left
    * empty (an "untracked" send carrying only title/body/deepLink); the app can also call
-   * it directly with campaign metadata for a tracked funnel send.
+   * it directly with journey metadata for a tracked funnel send.
    */
-  sendCampaignPushToSelf(request: {
+  sendJourneyPushToSelf(request: {
     title?: string;
     body?: string;
     deepLink?: string;
-    campaignId?: string;
+    journeyId?: string;
     nodeId?: string;
     gamerTag?: string;
     accountId?: string;
     cidPid?: string;
     offers?: unknown;
-    campaignData?: unknown;
+    journeyData?: unknown;
   }): Promise<unknown>;
 }
 
@@ -91,7 +91,7 @@ export interface PushDevice<C extends PushDeviceServiceClient> {
     title: string,
     body: string,
     deepLink?: string,
-  ): ReturnType<C['sendCampaignPushToSelf']>;
+  ): ReturnType<C['sendJourneyPushToSelf']>;
 }
 
 /**
@@ -132,11 +132,11 @@ export function createPushDevice<C extends PushDeviceServiceClient>(
       return client().listMyDevices() as ReturnType<C['listMyDevices']>;
     },
     sendToSelf(title, body, deepLink) {
-      return client().sendCampaignPushToSelf({
+      return client().sendJourneyPushToSelf({
         title,
         body,
         deepLink: deepLink ?? '',
-      }) as ReturnType<C['sendCampaignPushToSelf']>;
+      }) as ReturnType<C['sendJourneyPushToSelf']>;
     },
   };
 }

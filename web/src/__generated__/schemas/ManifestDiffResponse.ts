@@ -4,9 +4,7 @@
  */
 
 import type { ManifestDiffEntry } from './ManifestDiffEntry';
-import type { ReferenceDiffEntry } from './ReferenceDiffEntry';
 
 export type ManifestDiffResponse = { 
   components?: ManifestDiffEntry[]; 
-  references?: ReferenceDiffEntry[]; 
 };

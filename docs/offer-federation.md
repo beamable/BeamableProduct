@@ -24,7 +24,7 @@ This is the *system* view. Neighbours that are not repeated here:
 
 ## 1. The one idea
 
-A campaign lane can attach **offers** to the message it sends. The operator authors them in the Portal,
+A journey lane can attach **offers** to the message it sends. The operator authors them in the Portal,
 Beamable **grants** each one to each recipient as the send goes out, and the player redeems it in-game.
 An operator can also grant an offer by hand.
 
@@ -38,7 +38,7 @@ Three sentences carry almost the whole design:
 > **"Which provider" is a federation, not a feature.** `beamable_virtual_store` (a commerce listing,
 > bought on redeem), `beamable_reward` (free currency and items) and `beamable_badge` (a free badge,
 > written as a stat) are the providers Beamable ships. A game with its own virtual economy implements the
-> same interface under its own id and is treated identically by the gateway, the registry, the campaign
+> same interface under its own id and is treated identically by the gateway, the registry, the journey
 > runtime and the Portal.
 
 > **A catalog is not a federation concern.** Listing and describing offers has one consumer — the
@@ -64,7 +64,7 @@ Pending ─▶ Granted ─▶ Claiming ─Settled─▶ Redeemed
 ```
 
 - **Pending is invisible.** A grant is written Pending before its provider is asked and becomes Granted
-  only once whatever tells the player about it is durable — for a campaign, the staged message. A
+  only once whatever tells the player about it is durable — for a journey, the staged message. A
   grant whose message never went out is never shown.
 - **Expiry is folded in on read.** A Granted grant past its `expiresAt`, or whose origin was closed,
   reads `Expired` the first time anyone looks. Never cache the list across a session.
@@ -80,7 +80,7 @@ Pending ─▶ Granted ─▶ Claiming ─Settled─▶ Redeemed
 | Repo | Owns |
 |---|---|
 | **BeamableProduct** | The **contract** (the DTOs every side shares), the web/JS SDK, the React Native sample |
-| **BeamableAPI** | The **offer registry** and **gateway** routes, the **campaign runtime** (grants on send), and a mirror of the contract |
+| **BeamableAPI** | The **offer registry** and **gateway** routes, the **journey runtime** (grants on send), and a mirror of the contract |
 | **agentic-portal** | The three Beamable providers, the shared provider code, the catalog service, the Portal authoring extensions |
 | **BeamableBackend** | The Scala platform: `commerce`, `inventory`, `stats`, `content`. Knows nothing about offers |
 
@@ -108,25 +108,25 @@ Pending ─▶ Granted ─▶ Claiming ─Settled─▶ Redeemed
   `Revoke`, `ExpireOrigin`, the paged `GetOffers`, `Redeem`, `PlayerOffers` (the list with availability).
 - `BeamableShared/Federation/Offer/OfferFederation.cs` — provider discovery (kept
   `Federation:OfferDiscoveryCacheMs`, 5 s, per realm) and calls.
-- `BeamableShared/Services/Offer/OfferGate.cs` — the campaign's condition, evaluated by the gateway.
+- `BeamableShared/Services/Offer/OfferGate.cs` — the journey's condition, evaluated by the gateway.
 - `BeamableGateway/Controllers/OfferController.cs` — the routes (§3).
 
-**Campaign runtime — BeamableAPI**
+**Journey runtime — BeamableAPI**
 
-- `BeamableShared/Services/Campaigns/Runtime/CampaignOfferStep.cs` — a send's hand-out: checks the
+- `BeamableShared/Services/Journeys/Runtime/JourneyOfferStep.cs` — a send's hand-out: checks the
   version still runs, grants through the registry, confirms after the message is staged (re-checking the
   version), fails the grants of a send that gives up.
-- `BeamableShared/Services/Campaigns/Runtime/CampaignDrainMonitor.cs` — closes a version's offers
+- `BeamableShared/Services/Journeys/Runtime/JourneyDrainMonitor.cs` — closes a version's offers
   (`ExpireOrigin`) before it goes Inactive.
 
 **Providers — agentic-portal `bundles/features/player-engagement-offers/`**
 
 - `libs/OfferProviders/OfferProvider.cs` — shared code (a common library): resolve once per distinct
   offer, answer a redeem. Providers keep no data.
-- `microservices/PlayerEngagementCampaignOfferService/` — `beamable_virtual_store`.
+- `microservices/PlayerEngagementJourneyOfferService/` — `beamable_virtual_store`.
 - `microservices/PlayerEngagementRewardOfferService/` — `beamable_reward`.
 - `microservices/PlayerEngagementBadgeOfferService/` — `beamable_badge`.
-- `microservices/PlayerEngagementCampaignOfferCatalogService/` — the store's catalog, an ordinary
+- `microservices/PlayerEngagementJourneyOfferCatalogService/` — the store's catalog, an ordinary
   microservice (`CommerceCatalog.cs` reads the Mongo catalog, `ContentCatalog.cs` published content).
 
 **Web SDK — `BeamableProduct/web/`**
@@ -147,12 +147,12 @@ Pending ─▶ Granted ─▶ Claiming ─Settled─▶ Redeemed
 |---|---|---|
 | **`GET /grants`** | **yes** | `ThrowIfNotSelfOrPrivileged`, per-player read limit |
 | **`POST /grants/{grantId}/redeem`** | **yes** | `ThrowIfNotSelfOrPrivileged`, per-player redeem limit |
-| `POST /grants` (batch) | no | `CampaignOffer:Write` |
-| `POST /grants/revocations` (batch) | no | `CampaignOffer:Write` |
-| `DELETE /origins/{originId}` | no | `CampaignOffer:Write` |
-| `POST /grants/redemptions` (batch) | no | `CampaignOffer:Write` |
-| `GET /grants/on-hold` | no | `CampaignOffer:Write` |
-| `POST /grants/resolutions` (batch) | no | `CampaignOffer:Write` |
+| `POST /grants` (batch) | no | `JourneyOffer:Write` |
+| `POST /grants/revocations` (batch) | no | `JourneyOffer:Write` |
+| `DELETE /origins/{originId}` | no | `JourneyOffer:Write` |
+| `POST /grants/redemptions` (batch) | no | `JourneyOffer:Write` |
+| `GET /grants/on-hold` | no | `JourneyOffer:Write` |
+| `POST /grants/resolutions` (batch) | no | `JourneyOffer:Write` |
 
 The client routes are deliberately not permission-scoped: a player holds no operator permissions, so a
 resource permission cannot express "may act on themselves". `ThrowIfNotSelfOrPrivileged` lets a player act on
@@ -203,7 +203,7 @@ delivered }] }` serve the grants on hold (§5).
 - **`offer` is the snapshot the provider resolved at grant time.** Editing a catalog afterwards does not
   change what a player was given.
 - **`available` is not `state`.** A `Granted` grant can be unavailable because its provider's rules say
-  so (asked on every read, for the page's grants) or because the campaign's gate is closed (§5b).
+  so (asked on every read, for the page's grants) or because the journey's gate is closed (§5b).
   `unavailableReasons` is non-empty whenever it is false. A provider that does not answer in time
   leaves its grants listed without its rules; a redeem still meets them. A provider whose realm config
   sets `offers|{federationId}.hasAvailabilityRules` to `false` is not asked: its grants are available
@@ -228,7 +228,7 @@ of showing an empty picker.
 ```
 1. claim      the registry moves the grant Granted → Claiming (compare-and-set; for an exclusive
               group, also takes the group's anchor, so two alternatives cannot both be redeemed)
-2. gate       the campaign's condition is checked on fresh stats; closed → released, refused with a reason
+2. gate       the journey's condition is checked on fresh stats; closed → released, refused with a reason
 3. deliver    RedeemGrant(grant, params) on the grant's provider
 4. record     Settled → Redeemed, forfeits the rest of an exclusive group and any named entries
               Refused → back to Granted
@@ -295,7 +295,7 @@ from the inventory by whoever needs it.
 
 ## 5b. Conditions: a gate, not a filter
 
-A campaign can gate an offer. **It does not decide whether to grant.** Every recipient is granted, and
+A journey can gate an offer. **It does not decide whether to grant.** Every recipient is granted, and
 the offer reports itself unavailable until the player qualifies — someone who receives a push for an
 offer they cannot yet take keeps it and watches it unlock.
 
@@ -304,7 +304,7 @@ offer they cannot yet take keeps it and watches it unlock.
   with the segments engine's own evaluator. The list and the redeem use the same method, so a locked
   offer and a refused redeem cannot disagree. A provider reports its own rules on `available` /
   `unavailableReasons`.
-- **Snapshotted at grant.** Editing a campaign afterwards does not change the rule a player was granted
+- **Snapshotted at grant.** Editing a journey afterwards does not change the rule a player was granted
   under.
 - **Ordering operators need numbers.** `>`, `>=`, `<`, `<=` and `between` compare numerically; an
   operand that can never be ordered is refused at publish.
@@ -322,7 +322,7 @@ offer they cannot yet take keeps it and watches it unlock.
 player half end to end.
 
 ```
-app/(tabs)/offers.tsx          the screen: provider filter · Wallet · Campaign Offers · From the last push
+app/(tabs)/offers.tsx          the screen: provider filter · Wallet · Journey Offers · From the last push
 src/beam/offers.ts             list + claim over beam.offers, the normalised offer model, badge read-back
 src/beam/inventory.ts          currency balances and the wallet diff
 src/ui/OfferCard.tsx           one grant, rendered from its offer
@@ -347,11 +347,11 @@ run in the `group: player-engagement` step.
 - **Scala services**: `commerce` (store), `inventory` (store, reward) and `stats` (badge, gates) must be
   running.
 - **Provider registration**: without a running provider the registry fails the grant retriably and logs
-  `Unable to find an IFederatedVirtualOffer registration for '<id>'`; the campaign's publish refuses an
+  `Unable to find an IFederatedVirtualOffer registration for '<id>'`; the journey's publish refuses an
   offer whose federation is not registered (`OfferFederationNotRegistered`).
 - **Realm setup for the store**: published `currency.*` content (one the offer pays, one it is priced
   in), a listing priced in `currency.*` with a real payout in an active store, some of the price currency
-  on the player, and a published campaign whose lane offers it.
+  on the player, and a published journey whose lane offers it.
 - **Changing the contract** means rebuilding the SDK the providers consume
   (`cd BeamableProduct && ./dev.sh --skip-unreal --skip-sams-sandbox`) and regenerating the web client
   from the gateway's OpenAPI.

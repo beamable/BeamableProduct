@@ -29,7 +29,7 @@ RCT_EXTERN_METHOD(getLaunchNotification:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
 // Offer click funnel tracking — additive. Arg is an OfferTrackRequest JSON
-// string (campaign context + the single offer).
+// string (journey context + the single offer).
 RCT_EXTERN_METHOD(trackOfferClicked:(NSString *)requestJson)
 
 // Auth for the closed-app analytics funnel — additive. Arg is a JSON string carrying

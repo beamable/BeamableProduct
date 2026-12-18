@@ -1,7 +1,7 @@
 /**
- * Firing arbitrary analytics events, for validating campaign objectives from a real device.
+ * Firing arbitrary analytics events, for validating journey objectives from a real device.
  *
- * A campaign lane's objective ("watched analytics") converts when the enrolled player emits a named
+ * A journey lane's objective ("watched analytics") converts when the enrolled player emits a named
  * event whose params satisfy the goal's conditions. Everything else in this sample emits events as a
  * side effect of doing something — reading mail, tapping a push — which is useless for testing a
  * condition like `amount >= 10`, because you cannot choose the params. This is the deliberate,
@@ -17,7 +17,7 @@ const NOT_CONNECTED =
 
 /**
  * The namespace every platform-emitted event lives in (`beam_sent`, `beam_opened`, `beam_goal_*`...).
- * Mirrors `CampaignNodeEvents.ReservedPrefix` on the server.
+ * Mirrors `JourneyNodeEvents.ReservedPrefix` on the server.
  */
 export const RESERVED_EVENT_PREFIX = 'beam_';
 
@@ -27,8 +27,8 @@ export type EventParams = Record<string, unknown>;
 /**
  * Emits one analytics event for the current player.
  *
- * What keeps a test event out of the campaign funnel is its NAME: every funnel stage is a reserved
- * `beam_` name only the platform may emit, and the platform refuses to publish a campaign whose
+ * What keeps a test event out of the journey funnel is its NAME: every funnel stage is a reserved
+ * `beam_` name only the platform may emit, and the platform refuses to publish a journey whose
  * goals or triggers watch one — so an authored objective event can never be mistaken for a stage.
  * That rule is enforced on the GRAPH, not on the event: firing `beam_opened` from here would still be
  * accepted (`202`) and quietly miscount a live funnel, so this refuses reserved names locally.
@@ -44,7 +44,7 @@ export async function emitObjectiveEvent(name: string, params: EventParams): Pro
   if (trimmed.startsWith(RESERVED_EVENT_PREFIX)) {
     throw new Error(
       `"${trimmed}" is reserved: names starting with "${RESERVED_EVENT_PREFIX}" are platform funnel ` +
-        'stages. Firing one here would miscount a live campaign funnel, and no objective can watch it.',
+        'stages. Firing one here would miscount a live journey funnel, and no objective can watch it.',
     );
   }
 

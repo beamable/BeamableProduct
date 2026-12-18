@@ -8,8 +8,8 @@
  * the push federation microservice, which stores it against the authenticated player. The
  * client never talks to the rail microservice directly.
  *
- * Listing the player's devices is still a direct read from `CampaignService`
- * (`listMyDevices`) — the message-rail endpoint only registers/unregisters.
+ * Listing the player's devices is a direct call to the push rail microservice
+ * (`PushMessageRailService.listMyDevices`) — the message-rail endpoint only registers/unregisters.
  *
  * Remote delivery needs a physical device (neither APNs nor FCM deliver reliably to a
  * simulator/emulator for the push token) and the matching provider credentials in the realm
@@ -44,7 +44,7 @@ function messageRail() {
   return beam.messageRail;
 }
 
-/** Resolve the CampaignService client (used only for listing), or throw if not connected. */
+/** Resolve the push rail client (used only for listing), or throw if not connected. */
 function service() {
   const svc = getPushService();
   if (!svc) throw new Error(NOT_CONNECTED);
@@ -65,7 +65,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * is restarting the gateway answers 503 — routinely, on every local stack restart. That is the
  * transient case, and it is the one that matters: a dropped registration is not retried by
  * anything else, so the token is lost until the app happens to ask again, and the player silently
- * stops receiving every campaign push. A 4xx is the opposite — a rejected token or the wrong
+ * stops receiving every journey push. A 4xx is the opposite — a rejected token or the wrong
  * player — and repeating it just delays the error the caller needs to see.
  */
 function isTransientRegistrationFailure(error: unknown): boolean {
@@ -114,7 +114,7 @@ export function unregisterDevice(): Promise<MessageRailRegistrationResponse> {
   return messageRail().optOut('push');
 }
 
-/** Lists the player's registered devices (tokens come back masked) via CampaignService. */
+/** Lists the player's registered devices (tokens come back masked) via the push rail. */
 export function listDevices(): Promise<DeviceList> {
   return service().listMyDevices();
 }

@@ -922,7 +922,7 @@ namespace Beamable.Editor.Tests
                     try
                     {
                         Event.current = new Event { type = eventType };
-                        typeof(GUIUtility).GetMethod("BeginGUI", statics).Invoke(null, new object[] { 1, window.GetInstanceID(), 1 });
+                        EditorGuiTestUtility.BeginGui(window);
                         typeof(ContentSchemaWindow).GetMethod("OnGUI", Fields).Invoke(window, null);
                         if (eventType == EventType.Layout)
                             typeof(GUILayoutUtility).GetMethod("LayoutFromContainer", statics).Invoke(null, new object[] { (float)width, (float)height });

@@ -396,8 +396,8 @@ public class PortalExtensionCommandTests : CLITestExtensions
 	[Test]
 	public void ValidateMountArgs_SiteNeedsNoPage_ExceptExtensionPage()
 	{
-		Assert.That(NewPortalExtensionCommand.ValidateMountArgs(new[] { "campaign-offer", "campaign-offer" }, null, true),
-			Is.EqualTo(new[] { "campaign-offer" }));
+		Assert.That(NewPortalExtensionCommand.ValidateMountArgs(new[] { "journey-offer", "journey-offer" }, null, true),
+			Is.EqualTo(new[] { "journey-offer" }));
 		Assert.Throws<CliException>(() => NewPortalExtensionCommand.ValidateMountArgs(new[] { "extension-page" }, null, true));
 		Assert.Throws<CliException>(() => NewPortalExtensionCommand.ValidateMountArgs(null, null, true));
 		Assert.That(NewPortalExtensionCommand.ValidateMountArgs(null, null, false), Is.Empty, "the wizard picks the mount");

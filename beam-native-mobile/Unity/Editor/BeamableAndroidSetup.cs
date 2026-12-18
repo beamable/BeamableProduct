@@ -324,7 +324,7 @@ import com.beamable.push.PushNotificationReceivedHandler
  * SAMPLE Beamable push-received handler (generated; safe to edit).
  *
  * Runs natively on the device the moment a push arrives — including when the app is killed
- * (data-only FCM). Use it for closed-app side effects; campaign funnel analytics
+ * (data-only FCM). Use it for closed-app side effects; journey funnel analytics
  * (Sent/Received/Opened) are already emitted natively by the Beamable library, so you do NOT
  * need to post analytics here.
  *
@@ -336,7 +336,7 @@ import com.beamable.push.PushNotificationReceivedHandler
 class MyPushReceivedHandler : PushNotificationReceivedHandler {
     override fun onNotificationReceived(context: Context, event: PushReceivedEvent) {
         // TODO: your closed-app logic here. `event` carries the title/body/data payload and the
-        // 3.3 campaign intent-data (campaignId, nodeId, offers, deeplink, ...).
+        // 3.3 journey intent-data (journeyId, nodeId, offers, deeplink, ...).
     }
 }
 ";

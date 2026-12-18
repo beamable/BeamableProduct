@@ -168,13 +168,46 @@ public class LocalStackRemoteMicroservicesTests
 	}
 
 	[Test]
+	public void Apply_GivesTheBundleRuntimeTheGatewaysDeploySettings()
+	{
+		var config = TemplateConfig();
+
+		RemoteMicroservices.Apply(config.steps, Settings("justin"));
+
+		var gateway = Step(config, RemoteMicroservices.GatewayStepName).environment;
+		var runtime = Step(config, RemoteMicroservices.BundleRuntimeStepName).environment;
+		foreach (var (key, value) in gateway.Where(e => e.Key.StartsWith("BEAMABLE_")))
+		{
+			Assert.That(runtime[key], Is.EqualTo(value), key);
+		}
+
+		Assert.That(runtime["BEAMABLE_Beamo__DockerRegistryHostAndPort"], Is.EqualTo("justin-registry.ms.example.com:443"));
+		Assert.That(runtime["ASPNETCORE_URLS"], Is.EqualTo("http://localhost:5060"), "the template's own settings stay");
+	}
+
+	[Test]
+	public void Apply_WithoutTheBundleRuntime_StillApplies()
+	{
+		var config = TemplateConfig();
+		config.steps.RemoveAll(s => s.name == RemoteMicroservices.BundleRuntimeStepName);
+
+		RemoteMicroservices.Apply(config.steps, Settings("justin"));
+
+		Assert.That(Step(config, RemoteMicroservices.GatewayStepName).environment["BEAMABLE_Beamo__DockerRegistryProtocol"], Is.EqualTo("https"));
+	}
+
+	[Test]
 	public void Apply_GivesTheTunnelStepItsScript()
 	{
 		var config = TemplateConfig();
 
 		RemoteMicroservices.Apply(config.steps, Settings("justin"));
 
-		Assert.That(Step(config, RemoteMicroservices.TunnelStepName).arguments, Is.EqualTo(RemoteMicroservices.TunnelScript(Settings("justin"))));
+		var tunnel = Step(config, RemoteMicroservices.TunnelStepName);
+		Assert.That(tunnel.arguments, Is.EqualTo(OperatingSystem.IsWindows()
+			? RemoteMicroservices.TunnelPowerShellScript(Settings("justin"))
+			: RemoteMicroservices.TunnelScript(Settings("justin"))));
+		Assert.That(tunnel.shellKind, Is.EqualTo(OperatingSystem.IsWindows() ? "powershell" : "sh"));
 	}
 
 	[Test]
@@ -187,7 +220,7 @@ public class LocalStackRemoteMicroservicesTests
 		RemoteMicroservices.Apply(twice.steps, Settings("justin"));
 
 		Assert.That(twice.steps.Select(s => s.name), Is.EqualTo(once.steps.Select(s => s.name)));
-		foreach (var name in new[] { RemoteMicroservices.DockerStepName, RemoteMicroservices.GatewayStepName, RemoteMicroservices.TunnelStepName })
+		foreach (var name in new[] { RemoteMicroservices.DockerStepName, RemoteMicroservices.GatewayStepName, RemoteMicroservices.BundleRuntimeStepName, RemoteMicroservices.TunnelStepName })
 		{
 			Assert.That(Step(twice, name).arguments, Is.EqualTo(Step(once, name).arguments), name);
 			Assert.That(Step(twice, name).stopArguments, Is.EqualTo(Step(once, name).stopArguments), name);
@@ -258,11 +291,130 @@ public class LocalStackRemoteMicroservicesTests
 	}
 
 	[Test]
+	public void TunnelPowerShellScript_ForwardsAllThreeSocketsAndSurvivesTokenSubstitution()
+	{
+		var script = RemoteMicroservices.TunnelPowerShellScript(Settings("justin"));
+
+		Assert.That(script, Does.Contain("$dev = 'justin'"));
+		Assert.That(script, Does.Contain("-R ('/run/tunnels/' + $dev + '.sock:127.0.0.1:8080')"));
+		Assert.That(script, Does.Contain("-R ('/run/tunnels/' + $dev + '-registry.sock:127.0.0.1:5002')"));
+		Assert.That(script, Does.Contain("-R ('/run/tunnels/' + $dev + '-clickhouse.sock:127.0.0.1:8123')"));
+		Assert.That(script, Does.Contain("'LocalCommand echo " + RemoteMicroservices.TunnelReadyMarker + "'"));
+		Assert.That(script, Does.Contain("$sshDocument = 'example-ssh'"));
+		Assert.That(script, Does.Contain("--document-name ' + $sshDocument"));
+		Assert.That(script, Does.Not.Contain("portNumber"));
+		Assert.That(script, Does.Not.Contain("${"));
+		// Windows PowerShell reads a BOM-less script as the ANSI code page.
+		Assert.That(script.All(c => c < 128), Is.True, "ASCII only");
+	}
+
+	[Test]
+	public void TunnelPowerShellScript_Parses()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			Assert.Ignore("Windows PowerShell only.");
+		}
+
+		var path = Path.Combine(Path.GetTempPath(), $"beam-tunnel-test-{Guid.NewGuid():N}.ps1");
+		try
+		{
+			File.WriteAllText(path, RemoteMicroservices.TunnelPowerShellScript(Settings("justin")));
+			var check = "$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('" + path +
+			            "', [ref]$null, [ref]$errors); $errors | ForEach-Object { $_.ToString() }";
+			using var ps = Process.Start(new ProcessStartInfo("powershell", $"-NoProfile -Command \"{check}\"") { RedirectStandardOutput = true })!;
+			var errors = ps.StandardOutput.ReadToEnd();
+			ps.WaitForExit();
+
+			Assert.That(errors.Trim(), Is.Empty);
+		}
+		finally
+		{
+			File.Delete(path);
+		}
+	}
+
+	// The PowerShell loop's credentials: a profile, or keys in the environment, must reach every connection's assume-role.
+	[TestCase(true)]
+	[TestCase(false)]
+	public void TunnelPowerShellScript_KeepsTheCallersCredentialsForEveryConnection(bool withProfile)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			Assert.Ignore("Windows PowerShell only.");
+		}
+
+		var dir = Directory.CreateTempSubdirectory().FullName;
+		try
+		{
+			var bin = Path.Combine(dir, "bin");
+			Directory.CreateDirectory(bin);
+			var log = Path.Combine(dir, "assume.log");
+			File.WriteAllText(Path.Combine(bin, "aws.cmd"),
+				"@echo off\r\n" +
+				"if \"%1 %2\"==\"sts assume-role\" (\r\n" +
+				"  echo profile=%AWS_PROFILE% key=%AWS_ACCESS_KEY_ID%>>\"%ASSUME_LOG%\"\r\n" +
+				"  echo AK SK TOKEN\r\n" +
+				"  exit /b 0\r\n" +
+				")\r\n" +
+				"if \"%1 %2\"==\"ec2 describe-instances\" echo i-0123456789abcdef0\r\n" +
+				"exit /b 0\r\n");
+			File.WriteAllText(Path.Combine(bin, "ssh.cmd"), "@exit /b 255\r\n");
+			File.WriteAllText(Path.Combine(bin, "ssh-keygen.cmd"), "@exit /b 0\r\n");
+			var script = Path.Combine(dir, "tunnel.ps1");
+			File.WriteAllText(script, RemoteMicroservices.TunnelPowerShellScript(Settings("justin")));
+
+			var psi = new ProcessStartInfo("powershell", $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\"")
+			{
+				RedirectStandardOutput = true, RedirectStandardError = true
+			};
+			psi.Environment["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+			psi.Environment["ASSUME_LOG"] = log;
+			foreach (var name in new[] { "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN" })
+			{
+				psi.Environment.Remove(name);
+			}
+
+			if (withProfile)
+			{
+				psi.Environment["AWS_PROFILE"] = "dev-profile";
+			}
+			else
+			{
+				psi.Environment["AWS_ACCESS_KEY_ID"] = "caller-key";
+				psi.Environment["AWS_SECRET_ACCESS_KEY"] = "caller-secret";
+			}
+
+			using var ps = Process.Start(psi)!;
+			var stdout = ps.StandardOutput.ReadToEndAsync();
+			var stderr = ps.StandardError.ReadToEndAsync();
+			// Each closed connection waits 5 seconds before the next.
+			var deadline = DateTime.UtcNow.AddSeconds(30);
+			while (DateTime.UtcNow < deadline && (!File.Exists(log) || File.ReadAllLines(log).Length < 2))
+			{
+				Thread.Sleep(100);
+			}
+
+			ps.Kill(entireProcessTree: true);
+			ps.WaitForExit();
+
+			var expected = withProfile ? "profile=dev-profile key=" : "profile= key=caller-key";
+			var lines = File.Exists(log) ? File.ReadAllLines(log).Select(l => l.Trim()).ToArray() : Array.Empty<string>();
+			Assert.That(lines.Length, Is.GreaterThanOrEqualTo(2), $"two connections in a row\n{stdout.Result}\n{stderr.Result}");
+			Assert.That(lines, Is.All.EqualTo(expected), "no connection's role credentials leak into the next");
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
 	public void TunnelScript_IsValidSh()
 	{
 		if (System.OperatingSystem.IsWindows())
 		{
-			Assert.Ignore("POSIX sh only; :remote-ms refuses to run on Windows.");
+			Assert.Ignore("POSIX sh only; Windows runs TunnelPowerShellScript.");
 		}
 
 		var path = Path.GetTempFileName();
@@ -547,7 +699,7 @@ public class LocalStackRemoteMicroservicesTests
 	{
 		if (OperatingSystem.IsWindows())
 		{
-			Assert.Ignore("POSIX sh only; :remote-ms refuses to run on Windows.");
+			Assert.Ignore("POSIX sh only; Windows runs TunnelPowerShellScript.");
 		}
 
 		var dir = Directory.CreateTempSubdirectory().FullName;
@@ -621,5 +773,261 @@ public class LocalStackRemoteMicroservicesTests
 	public void LooksLikeExpiredSso(string output, bool expected)
 	{
 		Assert.That(RemoteMicroservices.LooksLikeExpiredSso(output), Is.EqualTo(expected));
+	}
+
+	[Test]
+	public void ServiceNames_ReadsAListServicesAnswer()
+	{
+		var output = "arn:aws:ecs:us-west-2:123456789012:service/local-42/42-DE-7-Inventory\t" +
+		             "arn:aws:ecs:us-west-2:123456789012:service/local-42/42-ZONE-8-ZoneSvc\n";
+		Assert.That(RemoteMicroservices.ServiceNames(output), Is.EqualTo(new[] { "42-DE-7-Inventory", "42-ZONE-8-ZoneSvc" }));
+	}
+
+	[TestCase("None\n")]
+	[TestCase("")]
+	[TestCase(null)]
+	public void ServiceNames_IsEmptyWithNothingDeployed(string output)
+	{
+		Assert.That(RemoteMicroservices.ServiceNames(output), Is.Empty);
+	}
+
+	[Test]
+	public void DeleteServiceArgs_DeregistersTheScalingTargetThenForceDeletes()
+	{
+		var calls = RemoteMicroservices.DeleteServiceArgs("us-west-2", RemoteMicroservices.ClusterName("42"), "42-DE-7-Inventory");
+		Assert.That(calls, Is.EqualTo(new[]
+		{
+			"application-autoscaling deregister-scalable-target --region us-west-2 --service-namespace ecs " +
+			"--scalable-dimension ecs:service:DesiredCount --resource-id service/local-42/42-DE-7-Inventory",
+			"ecs delete-service --region us-west-2 --cluster local-42 --service 42-DE-7-Inventory --force --output text --query service.serviceName",
+		}));
+	}
+
+	[Test]
+	public void ClusterName_MatchesTheOrchestrators()
+	{
+		// BeamableAPI's BeamoService.GetClusterName: "{environment}-{cid}", and local stacks run as "local".
+		Assert.That(RemoteMicroservices.ClusterName("42"), Is.EqualTo("local-42"));
+	}
+
+	/// <summary>A fake <c>aws</c>: answers by the sub-command, and records every call.</summary>
+	private sealed class FakeAws
+	{
+		public readonly List<string> Calls = new List<string>();
+		public string Services = "arn:aws:ecs:us-west-2:123456789012:service/local-42/a\tarn:aws:ecs:us-west-2:123456789012:service/local-42/b";
+		public Func<string, AwsPreflightService.CliOutcome> Deregister = _ => new AwsPreflightService.CliOutcome(true, "");
+		public Func<string, AwsPreflightService.CliOutcome> Delete = _ => new AwsPreflightService.CliOutcome(true, "");
+		public AwsPreflightService.CliOutcome Assume = new AwsPreflightService.CliOutcome(true, "{\"Credentials\":{}}");
+		public AwsPreflightService.CliOutcome? List;
+
+		public AwsPreflightService.CliOutcome Run(string aws, string arguments, string credentials)
+		{
+			lock (Calls)
+			{
+				Calls.Add(arguments);
+			}
+
+			if (arguments.StartsWith("sts assume-role"))
+			{
+				return Assume;
+			}
+
+			if (arguments.StartsWith("ecs list-services"))
+			{
+				return List ?? new AwsPreflightService.CliOutcome(true, Services);
+			}
+
+			var service = arguments.Contains("--resource-id")
+				? arguments.Split("--resource-id service/local-42/")[1].Split(' ')[0]
+				: arguments.Split("--service ")[1].Split(' ')[0];
+			return arguments.StartsWith("application-autoscaling") ? Deregister(service) : Delete(service);
+		}
+
+		public TimeSpan Budget = TimeSpan.FromSeconds(10);
+
+		public List<string> DeleteServices(string roleArn = RoleArn, string region = "us-west-2", string cid = "42") =>
+			RemoteMicroservices.DeleteServices(roleArn, region, cid, "aws", Run, Budget).OrderBy(n => n).ToList();
+	}
+
+	[Test]
+	public void DeleteServices_DeletesEveryServiceInTheStacksCluster()
+	{
+		var aws = new FakeAws();
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a", "b" }));
+		Assert.That(aws.Calls[0], Does.StartWith($"sts assume-role --role-arn {RoleArn} --role-session-name beam-stop-42"));
+		Assert.That(aws.Calls[1], Does.StartWith("ecs list-services --region us-west-2 --cluster local-42 "));
+		Assert.That(aws.Calls, Has.All.Contain("--cli-read-timeout"), "every call is bounded");
+		foreach (var service in new[] { "a", "b" })
+		{
+			var deregister = aws.Calls.FindIndex(c => c.Contains($"--resource-id service/local-42/{service} "));
+			var delete = aws.Calls.FindIndex(c => c.Contains($"--service {service} "));
+			Assert.That(deregister, Is.GreaterThan(1).And.LessThan(delete), "the scaling target goes first");
+		}
+	}
+
+	[Test]
+	public void DeleteServices_LeavesAServiceWhoseScalingTargetCantBeRemoved()
+	{
+		var aws = new FakeAws { Deregister = s => new AwsPreflightService.CliOutcome(s != "a", "AccessDeniedException") };
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "b" }));
+		Assert.That(aws.Calls, Has.None.Contains("--service a "));
+	}
+
+	[Test]
+	public void DeleteServices_DeletesAServiceWithNoScalingTarget()
+	{
+		var aws = new FakeAws { Deregister = _ => new AwsPreflightService.CliOutcome(false, "An error occurred (ObjectNotFoundException)") };
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a", "b" }));
+	}
+
+	[Test]
+	public void DeleteServices_CountsAServiceAlreadyBeingDeleted()
+	{
+		var aws = new FakeAws
+		{
+			Delete = s => s == "a" ? new AwsPreflightService.CliOutcome(false, "An error occurred (ServiceNotActiveException)") : new AwsPreflightService.CliOutcome(false, "ThrottlingException")
+		};
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a" }));
+	}
+
+	[TestCase("ServiceNotActiveException")]
+	[TestCase("ServiceNotFoundException")]
+	public void DeleteServices_CountsAServiceAlreadyGone(string error)
+	{
+		var aws = new FakeAws { Delete = _ => new AwsPreflightService.CliOutcome(false, $"An error occurred ({error}) when calling the DeleteService operation") };
+		Assert.That(aws.DeleteServices(), Is.EqualTo(new[] { "a", "b" }));
+	}
+
+	[Test]
+	public void DeleteServices_GivesUpAtItsBudget()
+	{
+		// A dead network: the first call alone would outlast the budget.
+		var aws = new FakeAws { Budget = TimeSpan.FromMilliseconds(200) };
+		var slow = new FakeAws();
+		var watch = Stopwatch.StartNew();
+		var deleted = RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
+			(a, arguments, c) => { Thread.Sleep(3000); return slow.Run(a, arguments, c); }, aws.Budget);
+		Assert.That(deleted, Is.Empty);
+		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+	}
+
+	[Test]
+	public void DeleteServices_StartsNoCallAfterItsBudget()
+	{
+		// Past the deadline a later deploy may have recreated the services, so the worker must not go on to delete them.
+		var aws = new FakeAws();
+		RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
+			(a, arguments, c) =>
+			{
+				if (arguments.StartsWith("sts assume-role"))
+				{
+					Thread.Sleep(500);
+				}
+
+				return aws.Run(a, arguments, c);
+			}, TimeSpan.FromMilliseconds(100));
+		Thread.Sleep(1000);
+		Assert.That(aws.Calls, Has.Count.EqualTo(1), string.Join("\n", aws.Calls));
+	}
+
+	[Test]
+	public async Task Ask_StopsWaitingWhenTheRunThatWouldAnswerIsGone()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"control-{Guid.NewGuid():N}", "local-stack.run.json");
+		var watch = Stopwatch.StartNew();
+		var answer = await LocalStackControl.Ask(path, new LocalStackControlRequest { action = "stop", items = new List<string>() },
+			TimeSpan.FromMinutes(1), CancellationToken.None, () => false);
+		Assert.That(answer, Is.Null);
+		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
+	}
+
+	[Test]
+	public void DeleteServices_StopsAtAMissingCluster()
+	{
+		var aws = new FakeAws { List = new AwsPreflightService.CliOutcome(false, "An error occurred (ClusterNotFoundException)") };
+		Assert.That(aws.DeleteServices(), Is.Empty);
+		Assert.That(aws.Calls, Has.Count.EqualTo(2));
+	}
+
+	[Test]
+	public void DeleteServices_StopsWhenTheRoleCantBeAssumed()
+	{
+		var aws = new FakeAws { Assume = new AwsPreflightService.CliOutcome(false, "ExpiredToken") };
+		Assert.That(aws.DeleteServices(), Is.Empty);
+		Assert.That(aws.Calls, Has.Count.EqualTo(1));
+	}
+
+	[TestCase(null, "us-west-2", "42", Description = "not a :remote-ms stack")]
+	[TestCase(RoleArn, "us-west-2", null, Description = "no saved login")]
+	[TestCase(RoleArn, "us-west-2", "42 --cluster local-7", Description = "a cid that isn't one")]
+	[TestCase(RoleArn, "us-west-2", "local-7", Description = "a cluster name instead of a cid")]
+	[TestCase(RoleArn, "--endpoint-url=http://example.com", "42", Description = "a region that isn't one")]
+	[TestCase("arn:aws:iam::1:role/x --profile y", "us-west-2", "42", Description = "a role that isn't one")]
+	public void DeleteServices_CallsNothingWithoutAValidRoleRegionAndCid(string roleArn, string region, string cid)
+	{
+		var aws = new FakeAws();
+		Assert.That(aws.DeleteServices(roleArn, region, cid), Is.Empty);
+		Assert.That(aws.Calls, Is.Empty);
+	}
+
+	[Test]
+	public void RunState_KeepsWhatStopNeedsToDeleteServices()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"run-state-{Guid.NewGuid():N}.json");
+		try
+		{
+			LocalStackRunStateIO.Save(path, new LocalStackRunState { remoteMsRoleArn = RoleArn, remoteMsRegion = "us-west-2", remoteMsTarget = "local" });
+			var loaded = LocalStackRunStateIO.Load(path);
+			Assert.That((loaded.remoteMsRoleArn, loaded.remoteMsRegion, loaded.remoteMsTarget), Is.EqualTo((RoleArn, "us-west-2", "local")));
+
+			// Written before these fields: stop deletes nothing.
+			File.WriteAllText(path, "{\"remoteMsHost\":\"jane.example.com\",\"steps\":[]}");
+			Assert.That(LocalStackRunStateIO.Load(path).remoteMsRoleArn, Is.Null);
+		}
+		finally
+		{
+			File.Delete(path);
+		}
+	}
+
+	[Test]
+	public void HoldExit_HoldsUntilDisposed()
+	{
+		var lifecycle = new cli.Services.AppLifecycle();
+		var server = new cli.Services.AppLifecycle();
+		var first = lifecycle.HoldExit();
+		var second = lifecycle.HoldExit();
+		Assert.That(server.ExitHeld, Is.True, "another invocation in the same process (beam server serve) waits too");
+		first.Dispose();
+		first.Dispose();
+		Assert.That(lifecycle.ExitHeld, Is.True, "disposing one hold twice doesn't release another");
+		second.Dispose();
+		Assert.That(lifecycle.ExitHeld, Is.False);
+	}
+
+	[Test]
+	public void StillRuns_EndsWhenTheRunsBoardGoesOrIsReplaced()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"board-{Guid.NewGuid():N}", LocalStackBoardIO.FileName);
+		var board = new LocalStackBoardSnapshot { stack = "s", attached = true, runnerPid = Environment.ProcessId, startedUtc = DateTime.UtcNow };
+		try
+		{
+			LocalStackBoardIO.Save(path, board);
+			var seen = LocalStackBoardIO.Load(path);
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.True);
+
+			LocalStackBoardIO.Save(path, new LocalStackBoardSnapshot
+			{
+				stack = "s", attached = true, runnerPid = Environment.ProcessId, startedUtc = board.startedUtc.AddSeconds(1)
+			});
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.False, "another run in the same process (beam server serve)");
+
+			LocalStackBoardIO.Clear(path);
+			Assert.That(LocalStackBoardIO.StillRuns(path, seen), Is.False, "the run ended, though its process lives on");
+		}
+		finally
+		{
+			Directory.Delete(Path.GetDirectoryName(path), true);
+		}
 	}
 }

@@ -13,7 +13,7 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * Verifies the SDK completes a remote push's deep link into a full `<scheme>://…` URL before
- * it reaches the engine — covering the two incomplete shapes campaigns send in the wild:
+ * it reaches the engine — covering the two incomplete shapes journeys send in the wild:
  * a schemeless value under the canonical key, and the app scheme prepended to the key itself.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -38,15 +38,15 @@ class DeepLinkNormalizerTest {
         DeepLinkNormalizer.resetSchemeCacheForTest()
     }
 
-    // ---- The two real campaign payloads from the wire -----------------------
+    // ---- The two real journey payloads from the wire -----------------------
 
     @Test
     fun schemelessValue_underCanonicalKey_isCompletedFromManifestScheme() {
         setScheme("beamrnsample")
         val data = mapOf(
-            "campaignId" to "test2",
+            "journeyId" to "test2",
             "nodeId" to "test2",
-            "title" to "Test Campaign",
+            "title" to "Test Journey",
             "deeplink" to "details/55"
         )
         val out = DeepLinkNormalizer.normalizeDataMap(context, data)
@@ -57,9 +57,9 @@ class DeepLinkNormalizerTest {
     fun schemePrefixedKey_isFoldedIntoCanonicalKey_usingSchemeFromKey() {
         // No manifest scheme needed: the scheme rides on the key.
         val data = mapOf(
-            "campaignId" to "test2",
+            "journeyId" to "test2",
             "nodeId" to "test2",
-            "title" to "Test Campaign",
+            "title" to "Test Journey",
             "beamrnsample://deeplink" to "details/55"
         )
         val out = DeepLinkNormalizer.normalizeDataMap(context, data)
@@ -88,7 +88,7 @@ class DeepLinkNormalizerTest {
 
     @Test
     fun noDeepLink_returnsMapUnchanged() {
-        val data = mapOf("campaignId" to "test2", "nodeId" to "test2")
+        val data = mapOf("journeyId" to "test2", "nodeId" to "test2")
         val out = DeepLinkNormalizer.normalizeDataMap(context, data)
         assertEquals(data, out)
     }

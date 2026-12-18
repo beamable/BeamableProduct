@@ -107,9 +107,9 @@ public class PortalExtensionDiscoveryTests
 	{
 		var path = WritePackage("ext", @"{ ""name"": ""offer-ext"", ""beamable"": {
 			""portalExtension"": true,
-			""sites"": [ { ""id"": ""campaign-offer"", ""presentation"": ""stack"", ""input"": { ""type"": ""object"" } } ],
+			""sites"": [ { ""id"": ""journey-offer"", ""presentation"": ""stack"", ""input"": { ""type"": ""object"" } } ],
 			""mounts"": [
-				{ ""siteIds"": [ ""campaign-offer"" ],
+				{ ""siteIds"": [ ""journey-offer"" ],
 				  ""args"": { ""federationId"": ""beamable_reward"", ""offerContractVersion"": 2, ""nested"": { ""on"": true } },
 				  ""static"": { ""federationId"": ""beamable_reward"" } },
 				{ ""page"": ""no-args"", ""siteIds"": [ ""extension-page"" ] }
@@ -120,11 +120,11 @@ public class PortalExtensionDiscoveryTests
 		observer.CreateMetaDataFile();
 
 		var properties = (JObject)JObject.Parse(File.ReadAllText(observer.MetadataPath))["Properties"];
-		Assert.That(properties["sites"]?[0]?["id"]?.ToString(), Is.EqualTo("campaign-offer"));
+		Assert.That(properties["sites"]?[0]?["id"]?.ToString(), Is.EqualTo("journey-offer"));
 		Assert.That(properties["sites"]?[0]?["input"]?["type"]?.ToString(), Is.EqualTo("object"), "unknown site field");
 
 		var mount = (JObject)properties["mounts"][0];
-		Assert.That(mount["siteIds"]?[0]?.ToString(), Is.EqualTo("campaign-offer"));
+		Assert.That(mount["siteIds"]?[0]?.ToString(), Is.EqualTo("journey-offer"));
 		Assert.That(mount["static"]?["federationId"]?.ToString(), Is.EqualTo("beamable_reward"), "unknown mount field");
 		Assert.That(mount["args"]["offerContractVersion"].Type, Is.EqualTo(JTokenType.Integer), "a number stays a number");
 		Assert.That((int)mount["args"]["offerContractVersion"], Is.EqualTo(2));

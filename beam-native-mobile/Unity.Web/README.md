@@ -140,7 +140,7 @@ serialized `Content Folder` field (default `react`).
 ## Auth & analytics
 
 The bridge does **not** wire auth to a Unity `BeamContext` (there isn't one). The **page** drives
-the closed-app campaign funnel by sending a `configureAuth` call with the Web SDK's player tokens
+the closed-app journey funnel by sending a `configureAuth` call with the Web SDK's player tokens
 (`accessToken`, `refreshToken`, `accessTokenExpiresAt`, `cid`, `pid`, `host`), which is forwarded to
 native verbatim. Offer-funnel analytics are likewise sent by the page via the Web SDK, so there is
 no `trackOffer*` on the Unity side.

@@ -26,29 +26,57 @@ namespace Beamable.Editor.UI.ContentWindow
 		private Vector2 _mainScrollPosition;
 
 		private ContentStatus _statusToDraw = ContentStatus.Invalid;
-		private Func<Promise> _revertAction; 
+		private Func<Promise> _revertAction;
+
+		// Set from the publish confirmation until the window leaves the Publish panel (or the publish fails).
+		private bool _publishInFlight;
+
+		internal const string PUBLISH_PAUSED_NOTIFICATION = "Publishing paused. Review the new content issues in Issues.";
+		internal const string PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION = "There are no remaining local changes to publish.";
+
+		/// <summary>
+		/// Decides whether the Publish panel should close on its own, and with which notification.
+		/// </summary>
+		/// <remarks>
+		/// While a publish runs, the CLI marks the published items as pending acknowledgement and the realm manifest
+		/// changes underneath them, so entries briefly report Unknown/Incoming change kinds. Those are not issues
+		/// the user must review; treating them as blockers made a successful publish report "Publishing paused".
+		/// </remarks>
+		internal static bool TryGetPublishPanelExit(bool isPublishing, bool hasChangedContents, bool hasIssues, out string notification)
+		{
+			notification = null;
+			if (isPublishing || (hasChangedContents && !hasIssues)) return false;
+			notification = hasIssues ? PUBLISH_PAUSED_NOTIFICATION : PUBLISH_NOTHING_TO_PUBLISH_NOTIFICATION;
+			return true;
+		}
 
 		private void DrawPublishPanel()
 		{
-			var hasIssues = _contentService.EntriesCache.Values.Any(HasContentIssue);
-			if (!_contentService.HasChangedContents || hasIssues)
+			var isPublishing = _publishInFlight || _contentService.CurrentProgress.IsActive;
+			var hasIssues = !isPublishing && _contentService.EntriesCache.Values.Any(HasContentIssue);
+			if (TryGetPublishPanelExit(isPublishing, _contentService.HasChangedContents, hasIssues, out var exitNotification))
 			{
-				ChangeWindowStatusDelayed(ContentWindowStatus.Normal, hasIssues
-					? "Publishing paused. Review the new content issues in Issues."
-					: "There are no remaining local changes to publish.");
+				ChangeWindowStatusDelayed(ContentWindowStatus.Normal, exitNotification);
 				return;
 			}
-			
+
 			string realmName = BeamEditorContext.Default.BeamCli.CurrentRealm.DisplayName;
 
 			void PublishContents()
 			{
 				if (EditorUtility.DisplayDialog("Publish Content", $"Are you sure you want to publish content changes to realm [{realmName}]?", "Publish", "Cancel"))
 				{
+					_publishInFlight = true;
 					_contentService.PublishContentsWithProgress().Then(_ =>
 					{
-						ChangeWindowStatusDelayed(ContentWindowStatus.Normal);
-					}).Error(error => EditorUtility.DisplayDialog("Publish did not complete", error.Message, "Close"));
+						// Keep _publishInFlight set: leaving the Publish panel clears it, so a repaint before this
+						// deferred switch cannot read the transient post-publish state as new issues.
+						ChangeWindowStatusDelayed(ContentWindowStatus.Normal, $"Content published to realm {realmName}.");
+					}).Error(error =>
+					{
+						_publishInFlight = false;
+						EditorUtility.DisplayDialog("Publish did not complete", error.Message, "Close");
+					});
 				}
 			}
 

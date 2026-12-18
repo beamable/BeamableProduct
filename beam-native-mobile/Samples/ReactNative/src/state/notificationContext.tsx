@@ -34,14 +34,14 @@ import { useLogActions } from './logContext';
 export type CapturedDeepLink = { url: string; isColdStart: boolean; at: string };
 
 type NotificationContextValue = {
-  /** Funnel coordinates — user-editable, auto-filled from a campaign push. */
-  campaignId: string;
+  /** Funnel coordinates — user-editable, auto-filled from a journey push. */
+  journeyId: string;
   nodeId: string;
-  setCampaignId: (v: string) => void;
+  setJourneyId: (v: string) => void;
   setNodeId: (v: string) => void;
   /**
-   * The attribution stamp of the campaign push that filled the coordinates above, if any. Only a
-   * funnel event carrying this can be counted against a send node — a hand-typed campaign/node has
+   * The attribution stamp of the journey push that filled the coordinates above, if any. Only a
+   * funnel event carrying this can be counted against a send node — a hand-typed journey/node has
    * no stamp, so it reaches the warehouse but never moves the portal's funnel columns.
    */
   outreachId: string | null;
@@ -53,9 +53,9 @@ type NotificationContextValue = {
   /** The deep link resolved off `launchNotification`, if it carried one. */
   launchDeepLink: string | null;
   /**
-   * The offer grant ids carried by the most recent campaign push that carried any.
+   * The offer grant ids carried by the most recent journey push that carried any.
    *
-   * A campaign that attaches offers to a send writes their grant ids, comma-separated, under the
+   * A journey that attaches offers to a send writes their grant ids, comma-separated, under the
    * reserved `beam_offer_grants` key, so the message can deep-link the player straight to what
    * they were given. This is the read side of that: the Offers tab claims each in one press.
    * Empty until a push carrying some arrives — most pushes do not.
@@ -67,7 +67,7 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const { append } = useLogActions();
-  const [campaignId, setCampaignId] = useState('');
+  const [journeyId, setJourneyId] = useState('');
   const [nodeId, setNodeId] = useState('');
   const [outreachId, setOutreachId] = useState<string | null>(null);
   const [trackId, setTrackId] = useState<string | null>(null);
@@ -76,10 +76,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   /**
    * Override the funnel coordinates from a notification that carries them. Notifications
-   * without campaignId/nodeId (e.g. the local test notifications) leave the user's typed
+   * without journeyId/nodeId (e.g. the local test notifications) leave the user's typed
    * values untouched.
    */
-  const applyCampaignCoords = useCallback(
+  const applyJourneyCoords = useCallback(
     (n: NotificationData) => {
       // Offers attached to the send ride the same push under their reserved key. Read them
       // before the coords so a push that carries only offers still registers.
@@ -91,21 +91,21 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      const coords = BeamNotifications.campaignCoordsFromNotification(n);
-      if (coords.campaignId) setCampaignId(coords.campaignId);
+      const coords = BeamNotifications.journeyCoordsFromNotification(n);
+      if (coords.journeyId) setJourneyId(coords.journeyId);
       if (coords.nodeId) setNodeId(coords.nodeId);
       // Replace the stamp wholesale (including clearing it) whenever new coordinates arrive, so a
       // later push can never be tracked under the previous one's outreach.
-      if (coords.campaignId || coords.nodeId) {
+      if (coords.journeyId || coords.nodeId) {
         setOutreachId(coords.outreachId ?? null);
         setTrackId(coords.trackId ?? null);
         append(
-          `Funnel coords from notification: campaignId=${coords.campaignId ?? '—'} nodeId=${coords.nodeId ?? '—'} ` +
+          `Funnel coords from notification: journeyId=${coords.journeyId ?? '—'} nodeId=${coords.nodeId ?? '—'} ` +
             `outreachId=${coords.outreachId ?? '—'} trackId=${coords.trackId ?? '—'}`,
         );
         if (!coords.outreachId || !coords.trackId) {
           append(
-            'No attribution stamp on this push — the funnel will be recorded but the portal’s campaign funnel will not count it.',
+            'No attribution stamp on this push — the funnel will be recorded but the portal’s journey funnel will not count it.',
           );
         }
       }
@@ -120,7 +120,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     // `actionId` is set only when an action button was tapped (vs the body) — the app decides
     // what each button does. Here we just log it so the behavior is visible on-device.
     if (n.actionId) append(`Action button tapped: ${n.actionId}`);
-    applyCampaignCoords(n);
+    applyJourneyCoords(n);
     const url = BeamNotifications.deepLinkFromNotification(n);
     if (url) Linking.openURL(url).catch(() => {});
   });
@@ -133,7 +133,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!launchNotification) return;
-    applyCampaignCoords(launchNotification);
+    applyJourneyCoords(launchNotification);
     const url = BeamNotifications.deepLinkFromNotification(launchNotification);
     if (url) Linking.openURL(url).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,9 +171,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<NotificationContextValue>(
     () => ({
-      campaignId,
+      journeyId,
       nodeId,
-      setCampaignId,
+      setJourneyId,
       setNodeId,
       outreachId,
       trackId,
@@ -183,7 +183,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       lastOfferGrantIds,
     }),
     [
-      campaignId,
+      journeyId,
       nodeId,
       outreachId,
       trackId,
@@ -204,14 +204,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
  *
  * The push rail passes every unreserved `extraDataFed` key straight through into the device
  * payload, and the native module surfaces those arbitrary extras under `userInfo` (with
- * `campaignData` carrying the campaign's own block). Read both and take the first hit rather
+ * `journeyData` carrying the journey's own block). Read both and take the first hit rather
  * than betting on one: the key is not part of `NotificationData`'s typed surface, so which
  * bucket it lands in is the native layer's business, not this app's.
  *
  * Returns an empty list for the overwhelmingly common case of a push with no offer attached.
  */
 function offerGrantsFromNotification(n: NotificationData): string[] {
-  const buckets: Array<Record<string, unknown> | undefined> = [n.userInfo, n.campaignData];
+  const buckets: Array<Record<string, unknown> | undefined> = [n.userInfo, n.journeyData];
   for (const bucket of buckets) {
     const ids = parseOfferGrantIds(bucket?.[OFFER_GRANTS_KEY]);
     if (ids.length) return ids;

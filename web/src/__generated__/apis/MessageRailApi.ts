@@ -105,11 +105,11 @@ export async function messageRailGetTByToken(requester: HttpRequester, token: st
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param externalSystemTrackId - Optional originating-system id to filter.
  * @param federationId - Optional federation id to filter.
- * @param trackId - Optional track id to filter staged items.
+ * @param sendId - Optional: only the send with this id, open or done.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function messageRailGetStaging(requester: HttpRequester, externalSystemTrackId?: string, federationId?: string, trackId?: string, gamertag?: string): Promise<HttpResponse<GetStagingStateResponse>> {
+export async function messageRailGetStaging(requester: HttpRequester, externalSystemTrackId?: string, federationId?: string, sendId?: string, gamertag?: string): Promise<HttpResponse<GetStagingStateResponse>> {
   let endpoint = "/api/message-rail/staging";
   
   // Make the API request
@@ -120,7 +120,7 @@ export async function messageRailGetStaging(requester: HttpRequester, externalSy
     q: {
       externalSystemTrackId,
       federationId,
-      trackId
+      sendId
     },
     g: gamertag,
     w: true

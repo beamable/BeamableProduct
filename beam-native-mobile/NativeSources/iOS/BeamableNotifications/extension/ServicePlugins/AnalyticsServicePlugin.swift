@@ -12,7 +12,7 @@ import BeamableNotifications
 ///      reports. If the refresh+POST can't finish within the NSE's ~30s budget, the event is
 ///      persisted to the App Group for authenticated replay on next app open (fallback).
 ///
-/// The funnel event is only emitted for tracked campaigns (`campaignId`+`nodeId`) that also
+/// The funnel event is only emitted for tracked journeys (`journeyId`+`nodeId`) that also
 /// carry the scope/gamerTag needed to authenticate. The receipt is logged regardless.
 ///
 /// IMPORTANT (chain altitude): `process` does NOT block the plugin chain on its network POST.
@@ -58,9 +58,9 @@ public final class AnalyticsServicePlugin: NotificationServicePlugin, FunnelDefe
         if case .object(let obj) = JSONValue(any: content.userInfo) { info = obj }
         shared.appendReceipt(DeliveryReceipt(id: id, timestamp: now(), source: "nse", userInfo: info))
 
-        // 2) Best-effort funnel `beam_delivered` for tracked campaigns. Kicked as a tracked task —
+        // 2) Best-effort funnel `beam_delivered` for tracked journeys. Kicked as a tracked task —
         // it does NOT gate `completion`, so the chain (and RichMedia) proceeds without delay.
-        let intent = info.bmnCampaignIntent
+        let intent = info.bmnJourneyIntent
         guard let event = BeamableAnalytics.makeEvent(.delivered, intent: intent) else {
             completion(content)
             return
@@ -97,7 +97,7 @@ public final class AnalyticsServicePlugin: NotificationServicePlugin, FunnelDefe
     /// Wait for the in-flight funnel POST to resolve (success or `emit`'s own persist-on-failure)
     /// OR until `deadline`, whichever comes first, then call `completion` exactly once. On the
     /// deadline path the event is persisted for replay so nothing is lost (FIX 2). If no POST was
-    /// kicked (no tracked campaign), returns immediately.
+    /// kicked (no tracked journey), returns immediately.
     public func awaitPendingFunnel(deadline: DispatchTime, completion: @escaping () -> Void) {
         lock.lock()
         // Nothing in flight, or it already finished — return synchronously.

@@ -14,12 +14,12 @@ routes and limits.
 
 ## 1. What the feature is
 
-A campaign lane can attach **offers** to the message it sends; an operator can also grant one by hand.
+A journey lane can attach **offers** to the message it sends; an operator can also grant one by hand.
 Beamable's offer registry records each grant, and the player redeems it in-game. Which provider delivers
 an offer is a **federation** — `IFederatedVirtualOffer<T>`, an extension point, not a Beamable feature:
 
 ```
-Portal (author) → campaign graph → campaign runtime → offer registry ──GrantOffers──▶ provider microservice
+Portal (author) → journey graph → journey runtime → offer registry ──GrantOffers──▶ provider microservice
                                                           ▲
 game client ── GET /api/offers, POST /api/offers/redeem ──┘ ──RedeemOffer──▶ provider microservice
 ```
@@ -57,7 +57,7 @@ Two routes, both client-callable (`BeamableGateway/Controllers/OfferController.c
 - **A redeem needs only the grant id.** The registry knows the provider. It is idempotent: a repeat is
   the same delivery, and a redeemed grant answers `success: true` again.
 - **A refusal is a 200** with `success: false` and `status` `unknown-grant`, `unavailable` (with
-  `reason` when the campaign's gate is closed) or `pending` (the delivery is unresolved or in progress —
+  `reason` when the journey's gate is closed) or `pending` (the delivery is unresolved or in progress —
   retry later).
 - **Self-only for a player**: another player's id is 403 unless the token is privileged. Per-player rate
   limits answer 429.
@@ -78,13 +78,13 @@ const res = await beam.offers.redeem(grantId, params);
 - Unity's `Common/Runtime/OpenApi/Models.gs.cs` and Unreal's
   `Plugins/BeamableCore/Source/BeamableCore/Public/AutoGen/SubSystems/*` are generated from the
   **`/basic/*` OpenAPI documents** (`cli/cli/openapi/*.oapi.json`, downloaded via `SwaggerService`).
-- `offers`, `message-rail` and `campaigns` are **C# gateway controllers**. They appear only in the web
+- `offers`, `message-rail` and `journeys` are **C# gateway controllers**. They appear only in the web
   SDK's generated API (`web/src/__generated__/apis/`).
 
 A plan must pick one of:
 
 1. **Feed the gateway's OpenAPI into Unity/Unreal codegen.** Reusable — it unblocks the message rail,
-   campaigns and every future gateway controller — but it is a codegen-pipeline change and the larger
+   journeys and every future gateway controller — but it is a codegen-pipeline change and the larger
    piece of work.
 2. **Hand-write the two calls** in each SDK against the raw requester. Fast, but sets a precedent of
    hand-rolled gateway calls that will need unpicking.
@@ -96,7 +96,7 @@ Option 1 fixes both; option 2 fixes offers only.
 
 ## 4. The player flow
 
-1. A campaign sends a message through a rail. The recipient's data carries the reserved key
+1. A journey sends a message through a rail. The recipient's data carries the reserved key
    **`beam_offer_grants`** (`OfferContract.GrantsKey`): every grant id of that send, comma-separated. A
    client reads it to deep-link straight to what the player was given. The push rail passes it through;
    the in-game rail (Beamable mail) cannot carry it.
@@ -112,7 +112,7 @@ Option 1 fixes both; option 2 fixes offers only.
 1. **Never branch on the federation id**, and never hardcode one. It is at most a filter.
 2. **The offer id is opaque.** Do not parse it, show it as a name, or key anything durable on it.
 3. **`beam_offer_grants` is reserved.** A client reads it; a rail never emits it.
-4. **Never cache the list across a session.** Expiry and the campaign's gate are evaluated on every
+4. **Never cache the list across a session.** Expiry and the journey's gate are evaluated on every
    read; a locked offer unlocks on a later read with no new message.
 5. **`available` is not `state`.** A `Granted` offer can be unavailable; `unavailableReasons` says why.
    Prefer a reason's `properties` (`attribute`, `target`, `current`) over its `message` for a gate.
@@ -132,7 +132,7 @@ Option 1 fixes both; option 2 fixes offers only.
   the real-money federation, not this one.
 - **The permission matrix is a hardcoded, fail-closed dictionary**
   (`BeamableGateway/Security/Authorization/PermissionAuthorizationHandler.cs`). The operator routes use
-  the `CampaignOffer` resource; a new gateway route needs its own entry.
+  the `JourneyOffer` resource; a new gateway route needs its own entry.
 
 ---
 

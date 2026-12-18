@@ -12,6 +12,7 @@ import { POST } from '@/constants';
 import { queryExecutionIdPlaceholder } from '@/__generated__/apis/constants';
 import type { AnalyticsDeletionStatus } from '@/__generated__/schemas/AnalyticsDeletionStatus';
 import type { AnalyticsFindingKind } from '@/__generated__/schemas/enums/AnalyticsFindingKind';
+import type { AnalyticsFindingOriginKind } from '@/__generated__/schemas/enums/AnalyticsFindingOriginKind';
 import type { AnalyticsPreviewResponse } from '@/__generated__/schemas/AnalyticsPreviewResponse';
 import type { ApiAnalyticsSchemaFindingsDeleteAnalyticsSchemaFindingsResponse } from '@/__generated__/schemas/ApiAnalyticsSchemaFindingsDeleteAnalyticsSchemaFindingsResponse';
 import type { DeleteAnalyticsRowsRequest } from '@/__generated__/schemas/DeleteAnalyticsRowsRequest';
@@ -26,11 +27,12 @@ import type { HttpResponse } from '@/network/http/types/HttpResponse';
  * This method requires a valid bearer token in the `Authorization` header.
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
- * @param importId - The `importId` parameter to include in the API request.
+ * @param id - The `id` parameter to include in the API request.
+ * @param kind - The `kind` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function analyticsGetSchemaFindings(requester: HttpRequester, importId?: string, gamertag?: string): Promise<HttpResponse<GetAnalyticsSchemaFindingsResponse>> {
+export async function analyticsGetSchemaFindings(requester: HttpRequester, id?: string, kind?: AnalyticsFindingOriginKind, gamertag?: string): Promise<HttpResponse<GetAnalyticsSchemaFindingsResponse>> {
   let endpoint = "/api/analytics/schema-findings";
   
   // Make the API request
@@ -39,7 +41,8 @@ export async function analyticsGetSchemaFindings(requester: HttpRequester, impor
     e: endpoint,
     m: GET,
     q: {
-      importId
+      id,
+      kind
     },
     g: gamertag,
     w: true

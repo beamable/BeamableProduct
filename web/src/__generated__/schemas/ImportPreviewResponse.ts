@@ -7,6 +7,6 @@ import type { DatasetFile } from './DatasetFile';
 
 export type ImportPreviewResponse = { 
   due?: DatasetFile[]; 
-  imported?: DatasetFile[]; 
-  remaining?: DatasetFile[]; 
+  imported?: bigint | string; 
+  remaining?: bigint | string; 
 };

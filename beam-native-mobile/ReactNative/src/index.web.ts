@@ -13,7 +13,7 @@
  * Support is DYNAMIC on web: false at startup, true once the transport's host handshake reports
  * native support.
  */
-import { campaignCoordsFromNotification, deepLinkFromNotification } from './parsing';
+import { journeyCoordsFromNotification, deepLinkFromNotification } from './parsing';
 import { BEAMABLE_EVENTS } from './types';
 import type {
   BeamableEvent,
@@ -158,7 +158,7 @@ export const BeamableNotifications = {
   },
 
   deepLinkFromNotification,
-  campaignCoordsFromNotification,
+  journeyCoordsFromNotification,
 
   initialize(): void {
     activeTransport.call('initialize');
@@ -321,7 +321,7 @@ export type {
   PushDeviceServiceClient,
 } from './pushDevice';
 
-export { deepLinkFromNotification, campaignCoordsFromNotification } from './parsing';
+export { deepLinkFromNotification, journeyCoordsFromNotification } from './parsing';
 
 export {
   BeamNotificationEvent,

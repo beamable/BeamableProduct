@@ -13,7 +13,7 @@ export default function RootLayout() {
   useEffect(() => {
     BeamNotifications.initialize();
 
-    // No `registerCategory` call is needed for campaign action buttons any more: the native SDK
+    // No `registerCategory` call is needed for journey action buttons any more: the native SDK
     // renders the buttons the push itself carries (`buttons: [{id,title,role}]`, authored in the
     // Portal's Action Buttons style) on both platforms, and falls back to a built-in Open / Dismiss
     // pair for `style: "actions"` with no buttons. Tapping one still fires `notificationOpened` with
@@ -30,7 +30,7 @@ export default function RootLayout() {
     //     ],
     //   });
     //
-    // Note it would then win over whatever the campaign author typed in the console, on both
+    // Note it would then win over whatever the journey author typed in the console, on both
     // platforms — which is why the sample leaves it off by default.
   }, []);
 

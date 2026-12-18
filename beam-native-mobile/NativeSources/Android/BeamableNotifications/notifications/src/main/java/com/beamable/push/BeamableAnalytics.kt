@@ -40,6 +40,9 @@ object BeamableAnalytics {
     /** CoreEvent constants. */
     private const val CORE_OP = "g.core"
 
+    /** The push rail's federation namespace; the fallback for pushes sent before the rail stamped it. */
+    private const val PUSH_FEDERATION_ID = "push"
+
     /** Short fire-and-forget timeouts (ms) — must stay well within the FCM ~10s budget. */
     private const val CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 4_000
@@ -60,11 +63,10 @@ object BeamableAnalytics {
     /**
      * A funnel stage. [wire] is the CoreEvent name (`e`) the platform watches — every platform-
      * emitted name lives in the reserved `beam_` namespace, and an event under any other spelling is
-     * simply never matched (the request still returns 202). [label] is the human-readable
-     * `funnelType` param the Portal renders as the "Step" column; it is a display dimension, not
-     * what the funnel counts, so it keeps the pre-`beam_` spellings (delivery is still "Received").
+     * simply never matched (the request still returns 202). [label] is the human-readable stage
+     * name reported to listeners; it keeps the pre-`beam_` spellings (delivery is still "Received").
      *
-     * No Converted: the platform concludes a conversion when the player meets a campaign
+     * No Converted: the platform concludes a conversion when the player meets a journey
      * objective, and ignores any a device reports.
      */
     enum class FunnelType(val wire: String, val label: String) {
@@ -89,7 +91,7 @@ object BeamableAnalytics {
 
     /**
      * Fires a funnel event for [intent] of [type], fire-and-forget. No-op unless the intent is a
-     * tracked campaign (campaignId + nodeId) AND carries a gamerTag. The realm scope comes
+     * tracked journey (journeyId + nodeId) AND carries a gamerTag. The realm scope comes
      * from the intent's cidPid or, failing that, the stored auth cid/pid (mirroring iOS, which
      * fills cidPid from persisted auth); if neither is known yet the event is persisted for replay
      * once the SDK calls configureAuth. [offer] is the single offer this event concerns
@@ -104,23 +106,25 @@ object BeamableAnalytics {
         // gamerTag is intent-only (no stored fallback); cidPid is resolved later from the intent
         // OR stored auth (see resolveScope), so don't hard-require it here — that would drop
         // events that iOS sends via its auth-config scope fallback.
-        if (!intent.isTrackedCampaign() || intent.gamerTag.isNullOrEmpty()) {
+        if (!intent.isTrackedJourney() || intent.gamerTag.isNullOrEmpty()) {
             Log.i(
                 TAG,
-                "funnel ${type.name} skipped: not a tracked campaign or missing gamerTag " +
-                    "(campaignId=${intent.campaignId}, nodeId=${intent.nodeId}, gamerTag=${intent.gamerTag})"
+                "funnel ${type.name} skipped: not a tracked journey or missing gamerTag " +
+                    "(journeyId=${intent.journeyId}, nodeId=${intent.nodeId}, gamerTag=${intent.gamerTag})"
             )
             PushManager.dispatchFunnelResult(
-                type.name, false, 0, "skipped: not a tracked campaign or missing gamerTag"
+                type.name, false, 0, "skipped: not a tracked journey or missing gamerTag"
             )
             return
         }
-        Log.i(TAG, "funnel ${type.name}: queuing POST (campaign=${intent.campaignId}/${intent.nodeId})")
+        Log.i(TAG, "funnel ${type.name}: queuing POST (journey=${intent.journeyId}/${intent.nodeId})")
         val appContext = context.applicationContext
         val event = PendingFunnel.from(intent, type, offer)
         executor.execute {
             try {
-                postFunnel(appContext, event, persistOnFailure = true)
+                if (postFunnel(appContext, event, persistOnFailure = true) == -1) {
+                    FunnelReplayJob.schedule(appContext)
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "funnel post failed: ${t.message}")
                 PushManager.dispatchError("analytics_funnel", t.message ?: t.toString())
@@ -130,31 +134,39 @@ object BeamableAnalytics {
     }
 
     /**
-     * Drains all persisted funnel events and re-POSTs each on the background executor (the
-     * "connected to Beamable" replay trigger). Replay failures are NOT re-persisted
-     * ([persistOnFailure]=false) to avoid an unbounded retry loop. Best-effort.
+     * Drains all persisted funnel events and re-POSTs each on the background executor. The
+     * "connected to Beamable" trigger (configureAuth) does NOT re-persist failures, to avoid an
+     * unbounded retry loop; the network-back job ([FunnelReplayJob]) does, and [onDone] tells it
+     * whether any POST failed on transport so JobScheduler retries with backoff. Best-effort.
      */
-    fun flushPendingFunnel(context: Context) {
+    fun flushPendingFunnel(
+        context: Context,
+        persistOnFailure: Boolean = false,
+        onDone: ((transportFailed: Boolean) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         executor.execute {
+            var transportFailed = false
             val pending = drainPendingFunnel(appContext)
             for (event in pending) {
                 try {
-                    postFunnel(appContext, event, persistOnFailure = false)
+                    if (postFunnel(appContext, event, persistOnFailure) == -1) transportFailed = true
                 } catch (t: Throwable) {
                     Log.w(TAG, "funnel replay failed: ${t.message}")
                 }
             }
+            onDone?.invoke(transportFailed)
         }
     }
 
     // ---- Core POST -----------------------------------------------------------
 
+    /** Returns the final HTTP status, -1 on transport failure, or 0 when no POST was attempted. */
     private fun postFunnel(
         context: Context,
         event: PendingFunnel,
         persistOnFailure: Boolean
-    ) {
+    ): Int {
         val intent = event.toIntentData()
         Log.i(TAG, "postFunnel ${event.funnelType.name}: start (gamerTag=${intent.gamerTag}, cidPid=${intent.cidPid})")
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -166,15 +178,15 @@ object BeamableAnalytics {
             Log.i(TAG, "no cid/pid scope yet; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no scope; queued for replay")
-            return
+            return 0
         }
-        val gamerTag = intent.gamerTag ?: return
+        val gamerTag = intent.gamerTag ?: return 0
         val host = prefs.getString(KEY_HOST, null)?.trimEnd('/') ?: run {
             // Unrecoverable for now (not connected to Beamable yet): persist for replay.
             Log.i(TAG, "no host in prefs; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no host; queued for replay")
-            return
+            return 0
         }
 
         // Mirrors iOS's single-retry semantics: AT MOST ONE refresh round-trip per send. If
@@ -186,17 +198,18 @@ object BeamableAnalytics {
             Log.i(TAG, "no access token; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no token; queued for replay")
-            return
+            return 0
         }
         var accessToken = auth.token
         val alreadyRefreshed = auth.refreshed
 
-        val body = buildBatch(intent, event.funnelType).toString()
         val scope = "$cid.$pid"
+        // The schema requires cidPid, so send the resolved scope even when the push carried none.
+        val body = buildBatch(intent.copy(cidPid = scope), event.funnelType).toString()
 
         // PRIMARY: the gateway's analytics endpoint, which publishes to the `analytics.events` bus
-        // the campaign event consumer subscribes to. This is the ONLY device path that can reach a
-        // campaign: `/report/custom_batch` publishes to `platform_metric_reports.general`, which
+        // the journey event consumer subscribes to. This is the ONLY device path that can reach a
+        // journey: `/report/custom_batch` publishes to `platform_metric_reports.general`, which
         // feeds the warehouse loader and is never republished onto `analytics.events`.
         //
         // The bodies are identical — the gateway's `ClientAnalyticsEvent` has the same
@@ -214,21 +227,22 @@ object BeamableAnalytics {
                 Log.w(TAG, "funnel POST rejected after proactive refresh; persisting for replay")
                 if (persistOnFailure) appendPendingFunnel(context, event)
                 PushManager.dispatchFunnelResult(event.funnelType.label, false, code, "auth rejected; queued for replay")
-                return
+                return code
             }
             // Token looked valid but the server rejected it; refresh ONCE and retry the POST ONCE.
             val refreshed = refreshAccessToken(prefs, host, cid, pid) ?: run {
                 if (persistOnFailure) appendPendingFunnel(context, event)
                 PushManager.dispatchFunnelResult(event.funnelType.label, false, code, "token refresh failed; queued for replay")
-                return
+                return code
             }
             accessToken = refreshed
             code = doPost(primaryUrl, body, accessToken, scope)
         }
 
         // The gateway route is missing/unroutable (e.g. an older backend): fall back rather than
-        // drop the event. Auth failures are NOT retried here — the token was already proven above.
-        if (code !in 200..299 && code != HttpURLConnection.HTTP_UNAUTHORIZED &&
+        // drop the event. Auth failures are NOT retried here — the token was already proven above —
+        // and neither are transport failures (-1): the fallback is on the same host.
+        if (code !in 200..299 && code != -1 && code != HttpURLConnection.HTTP_UNAUTHORIZED &&
             code != HttpURLConnection.HTTP_FORBIDDEN
         ) {
             Log.i(TAG, "analytics endpoint unavailable (HTTP $code); falling back to report route")
@@ -242,6 +256,7 @@ object BeamableAnalytics {
         } else {
             PushManager.dispatchFunnelResult(event.funnelType.label, true, code, "ok")
         }
+        return code
     }
 
     /** Result of [currentAccessToken]: the usable token plus whether a refresh was performed. */
@@ -374,16 +389,16 @@ object BeamableAnalytics {
     //
     // Pure and `internal` so the route order is unit-testable without a Context, prefs or a socket.
     // Which URL is PRIMARY is a correctness contract, not a preference: only `/api/analytics/events`
-    // publishes onto the `analytics.events` bus the campaign consumer reads, so a build that
+    // publishes onto the `analytics.events` bus the journey consumer reads, so a build that
     // silently posts to the report route instead records the event for the warehouse and drops it
-    // from every campaign funnel — with a 2xx and no error anywhere. That is exactly how a stale
+    // from every journey funnel — with a 2xx and no error anywhere. That is exactly how a stale
     // binary shipped undetected; these two functions exist so a test can pin it.
     //
     // The `/api` prefix is required: the C# gateway's routes are served under it, and the bare
     // `/analytics/events` 404s — which falls through to the report route below and loses the event
-    // for the campaign the same silent way.
+    // for the journey the same silent way.
 
-    /** PRIMARY: the gateway endpoint whose events can reach a campaign funnel. */
+    /** PRIMARY: the gateway endpoint whose events can reach a journey funnel. */
     internal fun analyticsUrl(host: String): String = "${host.trimEnd('/')}/api/analytics/events"
 
     /** FALLBACK: the canonical report route (shared with Unity/CLI/iOS). Warehouse only. */
@@ -418,30 +433,33 @@ object BeamableAnalytics {
         // Collect into a sorted map first; JSONObject preserves insertion order, so inserting in
         // sorted-key order yields alphabetically-ordered JSON.
         val sorted = sortedMapOf<String, Any>()
-        intent.campaignId?.let { sorted["campaignId"] = it }
+        intent.journeyId?.let { sorted["journeyId"] = it }
         intent.nodeId?.let { sorted["nodeId"] = it }
-        intent.gamerTag?.let { sorted["gamerTag"] = it }
+        // The schema types gamerTag as an integer; the push carries it as a string.
+        intent.gamerTag?.toLongOrNull()?.let { sorted["gamerTag"] = it }
         // accountId is auto-set to the user's gamerTag (the SDK-known player id); callers need
         // not send it. Falls back to an explicitly-provided accountId if one is present.
         (intent.accountId ?: intent.gamerTag)?.let { sorted["accountId"] = it }
         intent.cidPid?.let { sorted["cidPid"] = it }
+        sorted["federationId"] = intent.federationId ?: PUSH_FEDERATION_ID
         // The push's attribution stamp, echoed verbatim. outreachId is the one that decides: the
-        // platform matches it against the send it parked for this recipient, and the campaign and
+        // platform matches it against the send it parked for this recipient, and the journey and
         // node coordinates come off that row. trackId rides along for BI. Omitted when the funnel
-        // wasn't triggered by a campaign push; the event is still recorded, just unattributed.
+        // wasn't triggered by a journey push; the event is still recorded, just unattributed.
         intent.outreachId?.takeIf { it.isNotEmpty() }?.let { sorted["outreachId"] = it }
-        intent.trackId?.takeIf { it.isNotEmpty() }?.let { sorted["trackId"] = it }
+        // The schema's trackId is the outreach id when the send gave none.
+        (intent.trackId?.takeIf { it.isNotEmpty() } ?: intent.outreachId?.takeIf { it.isNotEmpty() })
+            ?.let { sorted["trackId"] = it }
         // Offers relevant to this event as a SINGLE flat column holding a stringified JSON
         // array of offer objects (`[{customData,itemId,value}, ...]`). Athena has no nested-object
         // column type, so the whole array is carried as one string the reader JSON-parses — this
         // lets any offer shape (incl. free-form customData) survive intact. Stage events carry every
         // offer the push held; Clicked carries a one-element array (set in PendingFunnel.from).
         intent.offersJson?.let { sorted["offerData"] = it }
-        // Free-form campaign metadata, carried verbatim as a stringified JSON object (same flat-
+        // Free-form journey metadata, carried verbatim as a stringified JSON object (same flat-
         // column rule as offerData). Present on every stage when the push carried it.
-        intent.campaignDataJson?.let { sorted["campaignData"] = it }
+        intent.journeyDataJson?.let { sorted["journeyData"] = it }
         intent.deeplink?.let { sorted["deeplink"] = it }
-        sorted["funnelType"] = type.label
 
         val params = JSONObject()
         for ((k, v) in sorted) params.put(k, v)
@@ -454,16 +472,16 @@ object BeamableAnalytics {
 
     /**
      * Serializable snapshot of a funnel event persisted for later replay (mirrors iOS's
-     * `FunnelEvent`). Captures the campaign coordinates, the offers it concerns (as the wire JSON
-     * array string), the free-form campaignData, and a timestamp. [dedupKey] keys on
-     * `funnelType|campaignId|nodeId|gamerTag|offersJson` (excludes the timestamp) so the same
+     * `FunnelEvent`). Captures the journey coordinates, the offers it concerns (as the wire JSON
+     * array string), the free-form journeyData, and a timestamp. [dedupKey] keys on
+     * `funnelType|journeyId|nodeId|gamerTag|offersJson` (excludes the timestamp) so the same
      * stage is never enqueued/replayed twice, while distinct Clicked events for
      * different offers stay separate. `gamerTag` is included so an offline account-switch on a
      * shared device doesn't collapse two players' events.
      */
     internal data class PendingFunnel(
         val funnelType: FunnelType,
-        val campaignId: String?,
+        val journeyId: String?,
         val nodeId: String?,
         val gamerTag: String?,
         val accountId: String?,
@@ -472,45 +490,47 @@ object BeamableAnalytics {
         /**
          * The push's attribution stamp. Persisted with the event so a funnel replayed on next open
          * (the killed-app path) still attributes to its send node — dropping it here would make
-         * every replayed Clicked invisible to the campaign funnel.
+         * every replayed Clicked invisible to the journey funnel.
          */
         val outreachId: String?,
         val trackId: String?,
+        val federationId: String?,
         /** Stringified JSON array of the offer(s) this event concerns (null when none). */
         val offersJson: String?,
-        /** Stringified JSON object of the free-form campaign metadata (null when absent). */
-        val campaignDataJson: String?,
+        /** Stringified JSON object of the free-form journey metadata (null when absent). */
+        val journeyDataJson: String?,
         val timestamp: Long
     ) {
         /**
-         * Stable identity for replay dedup — campaign coordinates + stage + gamerTag + offers (no
+         * Stable identity for replay dedup — journey coordinates + stage + gamerTag + offers (no
          * timestamp). `gamerTag` is included so an offline account-switch on a shared device
          * doesn't collapse two players' otherwise-identical events; `offersJson` keeps distinct
          * Clicked events for different offers from collapsing.
          */
         val dedupKey: String
             get() = listOf(
-                funnelType.name, campaignId ?: "", nodeId ?: "", gamerTag ?: "", offersJson ?: ""
+                funnelType.name, journeyId ?: "", nodeId ?: "", gamerTag ?: "", offersJson ?: ""
             ).joinToString("|")
 
         /** Rebuilds a [NotificationIntentData] from the persisted fields (for the POST body). */
         fun toIntentData(): NotificationIntentData = NotificationIntentData(
-            campaignId = campaignId,
+            journeyId = journeyId,
             nodeId = nodeId,
             gamerTag = gamerTag,
             accountId = accountId,
             cidPid = cidPid,
             outreachId = outreachId,
             trackId = trackId,
+            federationId = federationId,
             offersJson = offersJson,
-            campaignDataJson = campaignDataJson,
+            journeyDataJson = journeyDataJson,
             deeplink = deeplink
         )
 
         fun toJson(): JSONObject {
             val obj = JSONObject()
             obj.put("funnelType", funnelType.name)
-            campaignId?.let { obj.put("campaignId", it) }
+            journeyId?.let { obj.put("journeyId", it) }
             nodeId?.let { obj.put("nodeId", it) }
             gamerTag?.let { obj.put("gamerTag", it) }
             accountId?.let { obj.put("accountId", it) }
@@ -518,8 +538,9 @@ object BeamableAnalytics {
             deeplink?.let { obj.put("deeplink", it) }
             outreachId?.let { obj.put("outreachId", it) }
             trackId?.let { obj.put("trackId", it) }
+            federationId?.let { obj.put("federationId", it) }
             offersJson?.let { obj.put("offersJson", it) }
-            campaignDataJson?.let { obj.put("campaignDataJson", it) }
+            journeyDataJson?.let { obj.put("journeyDataJson", it) }
             obj.put("timestamp", timestamp)
             return obj
         }
@@ -531,7 +552,7 @@ object BeamableAnalytics {
                 offer: NotificationOffer?
             ): PendingFunnel = PendingFunnel(
                 funnelType = type,
-                campaignId = intent.campaignId,
+                journeyId = intent.journeyId,
                 nodeId = intent.nodeId,
                 gamerTag = intent.gamerTag,
                 accountId = intent.accountId,
@@ -539,13 +560,14 @@ object BeamableAnalytics {
                 deeplink = intent.deeplink,
                 outreachId = intent.outreachId,
                 trackId = intent.trackId,
+                federationId = intent.federationId,
                 // Stage events (offer == null) carry every offer the push held; Clicked
                 // carries just the single concerned offer. Either way the offers are re-serialized
                 // through [toAnalyticsArray] so customData is guaranteed to be a stringified JSON
                 // string (Athena-safe), regardless of how the sender shaped the wire payload.
                 offersJson = if (offer != null) toAnalyticsArray(listOf(offer))
                              else intent.offers().takeIf { it.isNotEmpty() }?.let { toAnalyticsArray(it) },
-                campaignDataJson = intent.campaignDataJson,
+                journeyDataJson = intent.journeyDataJson,
                 timestamp = System.currentTimeMillis()
             )
 
@@ -574,7 +596,7 @@ object BeamableAnalytics {
                 val type = FunnelType.fromName(typeName) ?: FunnelType.Delivered
                 return PendingFunnel(
                     funnelType = type,
-                    campaignId = obj.optStringOrNull("campaignId"),
+                    journeyId = obj.optStringOrNull("journeyId"),
                     nodeId = obj.optStringOrNull("nodeId"),
                     gamerTag = obj.optStringOrNull("gamerTag"),
                     accountId = obj.optStringOrNull("accountId"),
@@ -582,8 +604,9 @@ object BeamableAnalytics {
                     deeplink = obj.optStringOrNull("deeplink"),
                     outreachId = obj.optStringOrNull("outreachId"),
                     trackId = obj.optStringOrNull("trackId"),
+                    federationId = obj.optStringOrNull("federationId"),
                     offersJson = obj.optStringOrNull("offersJson"),
-                    campaignDataJson = obj.optStringOrNull("campaignDataJson"),
+                    journeyDataJson = obj.optStringOrNull("journeyDataJson"),
                     timestamp = obj.optLong("timestamp")
                 )
             }

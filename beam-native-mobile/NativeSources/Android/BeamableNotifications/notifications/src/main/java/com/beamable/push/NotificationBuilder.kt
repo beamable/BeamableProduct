@@ -130,7 +130,7 @@ object NotificationBuilder {
      *  1. a **registered category** named by [NotificationTemplate.category] — the app-authored set.
      *     It keeps precedence, so an app that registered its own buttons is unaffected by this change
      *     and can still override the built-in pair by re-registering `beam_actions`.
-     *  2. the payload's own **[NotificationTemplate.buttons]** — what lets a campaign author's labels
+     *  2. the payload's own **[NotificationTemplate.buttons]** — what lets a journey author's labels
      *     ("Claim" / "No thanks") reach the device with no app-side registration at all. Previously
      *     Android ignored these and a push with no registered category rendered no buttons.
      *  3. for `style: "actions"` only, the SDK's **built-in Open / Dismiss pair**, so the style always

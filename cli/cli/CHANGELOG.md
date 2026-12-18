@@ -9,38 +9,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `content save` leaves the file and its timestamp untouched when the saved properties are equivalent, validates the request before writing, and writes changed items one at a time. A file write failure retains exit code 5.
-- Publishing blocks incoming content and unverified history until explicitly reconciled with a local/realm choice in `content resolve`. Preserve `referenceManifestId` in content JSON: empty/null requires review; omission fails file loading.
-
-### Added
-
-- `content save` accepts `--original-files` and `--model-properties` to apply only the properties an engine edited while keeping JSON fields its model cannot represent, and `--expected-file-hashes` for reviewed per-item replacements. It refuses an edit it cannot apply safely with exit code 7, and an edit to content that changed on disk since it was loaded with exit code 8.
-- Added incoming-change classification, `--no-auto-sync` for `content ps` and `content history`, and reconciliation previews that reject stale local or realm revisions.
-- `beam local run` moves a step to the next free port when something outside the stack holds its own (the portal, the C# hosts and the Scala gateways), with a warning naming the holder, and repoints what reaches it: Caddy's routes, the C# hosts' `Legacy:Uri`, the Scala services' C# gateway URI and the portal URL. A detached re-run keeps carried-over services on the ports they moved to. Docker ports, Caddy's 8080 and a holder that is a leftover of a previous stack are still reported before launch. Needs BeamableAPI's matching `routes.caddy`/`docker-compose.yml` change.
-- Every `beam local run` stack now runs Grafana (`docker: observability`: the collector, Loki, Tempo, Prometheus and Grafana from BeamableAPI's compose) and forwards its logs there, including stacks without the backend's docker dependencies and stacks made with `beam local create`. `:no-logs` still leaves it out; machines without BeamableAPI skip it. Settings written before this get the step without `beam local setup`.
-- `beam local run` stacks that run the C# hosts now run BeamableAPI's ClickHouse migrations (`c# clickhouse migrations`, after the docker dependencies, built in the same lane as the gateway), so the local ClickHouse has the `otel_*` tables microservices' telemetry goes into. Before, nothing created them, every service's logs and metrics were refused, and the portal had none to show. Settings written before this get the step without `beam local setup`.
-- `beam local run <stack>:remote-ms` lets microservices deployed from a local stack run as real Fargate tasks that call back to it, through a shared tunnel host in Beamable's AWS account (macOS and Linux). It reads where that infrastructure's settings are from `remote-ms.json` in your BeamableAPI checkout, assumes the tunnel role and reads the rest from an SSM parameter, so nothing about the account is built into the CLI (the `remoteMsRoleArn` and `remoteMsSettingsParameter` settings variables override the file). It checks AWS access and local tools first, running `aws sso login` when the session has expired and adding your names to `/etc/hosts` (sudo asks once) when your DNS resolver won't send them to 127.0.0.1; `--dry-run` lists what's missing and changes nothing. It then adds a loopback-only registry to the stack, points the gateway at `<name>.<shared domain>`, sends deployed services' telemetry to the local ClickHouse through `<name>-clickhouse.<shared domain>` (so their logs show in the portal as usual), keeps an `ssh -R` tunnel open over SSM Session Manager, and trusts Caddy's local CA in the login keychain. Set the `remoteMsName` settings variable to override the name derived from your AWS identity.
-- `beam portal --console` opens the new Beamable portal (console) signed in with the CLI's session, the same way `beam portal` already does for the legacy portal. Combine it with `--portal-url` (now visible in help) to open another deployment.
-- `IMessageRailFederation<T>` — implement it in a microservice to handle Message Rail last-mile delivery (push, email, in-game) with per-player funnel results: `SendMessage`, `SendMessageBatch`, `RegisterUserWithMessageRail`, `UnregisterUserWithMessageRail`. Ships with `MessageRailRecipient`, `MessageRailPayload`, `MessageRailSendResponse` (whose `maxBatchSize` lets a federation declare its provider's batch limit so the backend right-sizes later pages), `MessageRailRegistrationResponse`, and the shared `MessageRailContract` wire vocabulary (`OverCapacityStatus` for retriable oversized-batch rejections, `OutreachKey` for the per-recipient join key that attributes Opened/Clicked funnel events back to the exact recipient).
-- `MailMessage.metadata` — the opaque per-message map a campaign message rail stamps its `beam_outreach` / `trackId` attribution onto, now carried on the generated `Message`, `SendMailRequest` and `SendMailObjectRequest` models and surfaced on `MailMessage`. Null for ordinary game mail, which is the normal case.
-- `AbsMailApi` now reports the campaign funnel's `beam_opened` stage automatically when campaign mail moves from `Unread` to `Read`, so a game writes no tracking code of its own. Push gets that stage from the handset echoing the notification payload back; in-game mail has no handset, so this client report *is* the open signal. Ships `MailOpenedFunnelEvent`, shaped like what the iOS and Android push SDKs emit (the reserved `beam_opened` name, keyed on `outreachId`; `trackId` is included when the mail carries one) so the platform attributes it with no ingest change. Best-effort and fire-and-forget: a failed analytics call never makes a mail look unread.
-- `MessageRailContract.DeliveryModeKey` / `DeliveryDurable` — a federation can declare on `MessageRailSendResponse.params` that it delivers *durably* (an accepted message is already in the recipient's possession, e.g. in-game mail waiting in a mailbox), so no separate receipt will ever arrive and the platform emits `Delivered` alongside `Sent` instead of leaving that stage structurally zero. For a durable rail, Sent and Delivered track ~1:1 by design.
-- `IFederatedMessageRail<T>.CheckMessageRailConfig()` — a federation reports whether it is configured well enough to deliver, and the platform consults it *before* a campaign targeting that rail is published, so a realm missing its provider credentials fails at authoring time instead of silently erroring on every send. Ships `MessageRailConfigStatus`, which distinguishes MISSING (`missingKeys`, fully qualified so an operator provisions them in one pass) from INVALID (`invalidReason`) from UNKNOWN (`readable == false`). Unknown never blocks a publish: a credential store that cannot be read is an outage, not a misconfiguration.
+- **Breaking: the Message Rail federation contract (`IFederatedMessageRail<T>`).** `SendMessage` is gone: the platform only calls `SendMessageBatch`. An answer is one `MessageRailResult` per outreach id in `MessageRailSendResponse.results`, with a status from the closed set in `MessageRailContract` (`sent`, `optedOut`, `invalid`, `notConfigured`, `network`, `overCapacity`); the platform decides retries, so `retriable`, `sentPlayers`, `errorPlayersWithStatus`, `sentPayloadFed` and `params` are gone, and `durable` replaces `params["delivery"]`. `MessageRailPayload.content` (a JSON object) replaces `extraDataFed`, `trackId` is the page's group id and `externalSystemTrackId` is gone. `UnregisterUserWithMessageRail` takes `registrationData` (empty removes everything). A player never registered with a channel is `optedOut`; `unknown` is gone. `MessageRailResults` and `MessageRailPayload.ContentFor` are optional helpers. The `beam-message-rail-federation` skill describes the new contract.
+- `beam local setup` sizes the local stack like dev: the Scala gateway's pool of connections to microservices is 16 (passed as `-DserviceClient.http.maxConnections=16`; the code default of 4 made local federation load tests fail), and the Scala mail and notification services get a 2 GB heap unless a larger `-Xmx` is already set. Existing stacks pick it up with `beam local setup --only settings --force`.
+- The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
+- Stopping a `beam local run <stack>:remote-ms` stack, with `beam local stop` or Ctrl+C, deletes the microservices it deployed to Fargate. The next `beam deploy release` recreates them.
+- SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which is released together with `Beamable.Common` and has the same version. `Beamable.Common` depends on it and forwards the types, so existing code and compiled assemblies keep working.
+- `JsonSerializable`, `JsonString`, `ClassPool<T>` and `StringBuilderPool` moved to the `Beamable.SmallerJSON` package as well. Their namespaces are unchanged and `Beamable.Common` forwards the types. `OptionalJsonString` stays in `Beamable.Common`.
+- `beam unity release-shared-code` accepts `--extra-source srcDir=relativeDst` to copy a source folder that lives outside the project folder.
+- The rules that decide which fields of a content type are serialized moved out of `TypeFieldInfoReflectionCache` and into the new `ContentFieldConvention`, on top of the type model of `Beamable.SmallerJSON`. `TypeFieldInfoReflectionCache.GetFieldInfos` gives the same fields, names and order as before.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` now keeps the field list of every type it is asked for. Before, the list was built again with reflection on every call, for every content object that was read or written. The class is now safe to use from several threads.
+- `ContentSerializer` writes a content object into one buffer, instead of a separate text for every nested value that is then copied into its parent. In a local measurement, writing a content object with many fields took about a third less time and a third of the memory. The JSON, and so every content checksum, is the same as before.
+- `ContentSerializer` converts a number or a boolean it has read straight to the type of the field. Before, it wrote the value to text and parsed it again.
 
 ### Fixed
 
-- `content ps` refreshes the latest realm manifest when it starts, so a long-running CLI server does not reuse a stale publication during Local Mode exit checks. The guarded watcher checks for incoming changes after subscribing to publications and leaves working files untouched until activation.
-- `beam project open` works with the .NET 11 SDK. It re-added every service to the solution on each run, and from SDK 11 on `dotnet sln add` fails for a project the solution already has. It now adds only the projects that are missing.
-- `beam server serve` (the CLI server the Unity editor uses) no longer leaks about 2 MB and gets slower with every command it runs. Finished commands stayed reachable through the shared global options, a per-command tracer provider, a per-command telemetry source and meter, and a connection heartbeat that never stopped. Commands also no longer replace the server's own logger. Memory now stays flat, and latency no longer climbs (it used to pass 120 ms after a few hundred commands).
-- Every `beam` command starts about 18 ms faster: the Java 8 search for the Scala backend (`/usr/libexec/java_home` and JDK checks) runs only when a command needs Java, not for every command. The `--java-path` help no longer says whether a Java 8 home was found, since working that out was the search. A warm command on `beam server serve` (Unity's `/execute`) now takes about 10 ms instead of 46 ms.
-- `beam server serve` streams command results to Unity about 3x faster with a third of the allocations. Events are serialized once into a buffer and sent at most 2 ms later, rather than flushed one by one. The bytes Unity receives are unchanged. A client that disconnects now cancels its command even when the server has no logger configured.
-- CLI discovery reports the executing package version, including development revisions. Fixed telemetry collector discovery and shutdown ownership to preserve unrelated commands.
-- Fixed content history pagination, watcher cleanup/cancellation, shutdown acknowledgement retries, and reconciliation recovery after partial failures.
-- Lines `beam local logs --forward` sends to Grafana carry their OTel severity number, so Loki no longer shows lines without a level keyword (Scala/Maven build output, stack traces) as unknown ("UKN").
-- Generate valid OpenAPI component IDs for tuple callables and preserve their C# types in generated clients, including nested tuples and tuple collections.
-- Report failed MSBuild targets as failed builds, including when compiler diagnostics are empty or missing. Project builds now return a nonzero exit and surface the underlying build output in Unity.
-- `beam project run` no longer rewrites a zone portal extension's generated microservice clients to bind to `BeamBase`. They now bind to `BeamZoneSdk` (the object a zone extension receives), matching `generate-portal-extension-clients`, so generated client files stop flipping between the two on every run.
-- `MustBeComparatorString` now validates against what the backend accepts for each field, selected with the new `ComparatorStringKind` argument. Stat requirements (the default) also accept `neq`, `gte`, `lte` and the long names (`equal`, `notequal`, `greaterthan`, `greaterthanequal`, `lessthan`, `lessthanequal`). Offer purchase requirements accept `eq`, `ne`, `gt`, `ge`, `lt`, `le`. Cohort requirements accept only `eq` (member) and `ne` (not a member); any other value used to be evaluated as "not a member", so replace it with `ne`.
+- `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
+- `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
+- Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
+- `beam unity release-shared-code` no longer fails on macOS and Linux when the copy has to create a folder that does not exist yet.
+- `TypeFieldInfoReflectionCache.GetFieldInfos` no longer throws a `NullReferenceException` for an interface type. An interface has no serialized fields.
+- `PresenceService.SetPlayerStatus` escapes the description. Before, a description with a quote or a backslash gave a request body that is not JSON.
+- `BeamContentId.ToJson`, `BeamContentManifestId.ToJson`, `BeamPid.ToJson` and `BeamStats.ToJson` escape the value.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
+- `beam unity release-shared-code` refuses an `--extra-source` destination, or a package relative path, that leads outside its target folder.
+
+### Added
+
+- `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
+
+## [7.4.1]
+
+### Fixed
+
+- `ContentManifestEvent` now exists only in `Beamable.Tooling.Common`, so code that names it (e.g. `Subscribe<ContentManifestEvent>(...)`) builds again instead of failing with CS0433.
+
+## [7.4.0]
+
+### Added
+
+- `content save` accepts `--original-files` and `--model-properties` to preserve JSON fields outside the engine's model. Use `--expected-file-hashes` for reviewed replacements. Unsafe edits exit with code 7. Files changed since load return code 8.
+- Added incoming-change classification and `--no-auto-sync` for `content ps` and `content history`. Reconciliation previews reject stale local or realm revisions.
+
+### Fixed
+
+- `content save` returns exit code 8 when a reviewed file's hash no longer matches or the file was deleted after loading or review.
+- `content history` returns all entries when `--manifest-uids` is omitted.
+- `content ps` fetches the latest realm manifest on startup. During Local Mode exit, the watcher subscribes before checking for incoming changes and leaves files untouched until activation.
+- `beam project open` supports .NET 11 by adding only missing projects to the solution.
+- `beam server serve` no longer leaks about 2 MB per command or slows down over time. Commands keep the server's logger intact.
+- CLI commands that don't need Java skip Java 8 discovery, saving about 18 ms at startup. In benchmarks, warm server commands fell from about 46 ms to 10 ms. `--java-path` help no longer probes for Java.
+- `beam server serve` streams results to Unity about 3× faster with a third of the allocations in benchmarks. The response format stays the same, and disconnecting cancels the command even without a logger.
+- Discovery reports the running CLI version, including development revisions. Telemetry collector startup and shutdown leave unrelated commands running.
+- Fixed content history pagination, watcher cancellation and cleanup, shutdown acknowledgement retries, and recovery after partial reconciliation failures.
+- `MustBeComparatorString` validates per field through `ComparatorStringKind`. Stat rules also accept `neq`, `gte`, `lte`, and long-form names (`equal`, `notequal`, `greaterthan`, `greaterthanequal`, `lessthan`, `lessthanequal`). Offer purchase rules accept `eq`, `ne`, `gt`, `ge`, `lt`, and `le`. Cohort rules accept only `eq` and `ne`. Use `ne` for nonmembers.
+
+### Changed
+
+- `content save` validates before writing and keeps files and timestamps intact when properties are equivalent. It writes changes one item at a time. Write failures exit with code 5.
+- Publishing requires a local or realm choice in `content resolve` for incoming changes and unverified history. Keep `referenceManifestId` in JSON. Empty or null values need review. Files without it fail to load.
+
+#### Other changes
+
+- `beam local run` moves services to a free port when an external process holds their port and updates routes. Detached reruns reuse reassigned ports. Docker ports, Caddy's port 8080, and stale stack processes still report conflicts. Requires matching BeamableAPI routing and Compose changes.
+- `beam local run` adds Grafana and forwards logs for all stacks, including existing ones. Use `:no-logs` to opt out. Requires a BeamableAPI checkout.
+- Local stacks with C# hosts now apply BeamableAPI's ClickHouse migrations so microservice telemetry reaches the portal. Existing stacks pick up the step automatically.
+- `beam local run <stack>:remote-ms` sets up a shared AWS tunnel on macOS and Linux. Microservices deployed to Fargate with `beam deploy release` can call back to the stack. Their logs reach the local portal. Requires AWS access and BeamableAPI's `remote-ms.json`. Use `--dry-run` to check prerequisites. Override defaults with `remoteMsRoleArn`, `remoteMsSettingsParameter`, and `remoteMsName`.
+- `beam portal --console` opens the new Portal signed in as the CLI user. Use `--portal-url` to target another deployment.
+- Implement `IMessageRailFederation<T>` for push, email, or in-game campaign delivery and user registration. The contract supports per-player results, provider batch limits via `maxBatchSize`, and retriable rejections via `OverCapacityStatus`.
+- `MailMessage.metadata` and the generated mail models carry journey attribution (`beam_outreach` and `trackId`). Ordinary mail leaves it null.
+- `AbsMailApi` reports `beam_opened` when journey mail is marked read, using `outreachId` and including `trackId` when present. Tracking failures leave the read state intact.
+- In `MessageRailSendResponse.params`, use `MessageRailContract.DeliveryModeKey` with `DeliveryDurable` to record `Delivered` alongside `Sent` for messages that need no separate receipt.
+- Journey publishing uses `IFederatedMessageRail<T>.CheckMessageRailConfig()` to catch missing or invalid provider configuration. An unreadable configuration returns `UNKNOWN` and allows publishing.
+- `beam local logs --forward` sends OpenTelemetry severity so Loki can classify lines without a level keyword.
+- `beam project run` binds generated zone Portal extension clients to `BeamZoneSdk`, matching `generate-portal-extension-clients`.
+
+##### Security
+
+- Updated `Microsoft.OpenApi` and `Microsoft.OpenApi.Readers` to 1.6.31 to fix the YAML alias denial-of-service issue (GHSA-7pxr-59rr-hqj2).
+- The CLI no longer ships vulnerable versions of `System.Security.Cryptography.Xml` and `System.Security.Cryptography.Pkcs`, which `System.ServiceModel.Primitives` brought in.
 
 ## [7.3.0] - 2026-10-08
 
@@ -68,6 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allow tuples in C# Microservice callable parameters.
 - Improved output sequencing for concurrent CLI commands so that errors and command output reach Unity intact.
 - Preserve log context across Promise `await` boundaries.
+- Generate valid OpenAPI component IDs for tuple callables and preserve their C# types in generated clients, including nested tuples and tuple collections.
+- Report failed MSBuild targets as failed builds, including when compiler diagnostics are empty or missing. Project builds now return a nonzero exit and surface the underlying build output in Unity.
 
 ## [7.2.3] - 2026-08-26
 

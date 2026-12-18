@@ -61,9 +61,9 @@ export default function InboxTab() {
   );
 
   /**
-   * Opens a message. Nothing analytics-related happens here on purpose: the SDK reports the campaign
+   * Opens a message. Nothing analytics-related happens here on purpose: the SDK reports the journey
    * funnel's `Opened` on the Unread -> Read transition, the same way the native SDKs report a push
-   * tap. That is what makes an in-game campaign measurable without the game writing any tracking code.
+   * tap. That is what makes an in-game journey measurable without the game writing any tracking code.
    */
   const open = useCallback(
     async (id: bigint | string) => {
@@ -90,7 +90,7 @@ export default function InboxTab() {
     <Screen>
       <Section title="In-game rail">
         <Hint>
-          In-game delivery is opt-in — opt in so campaigns targeting the `ingame` rail reach your
+          In-game delivery is opt-in — opt in so journeys targeting the `ingame` rail reach your
           mailbox (POST /api/message-rail/register). The InGameRailService writes one Beamable
           mail per recipient (POST /basic/mail/bulk).
         </Hint>
@@ -123,8 +123,8 @@ export default function InboxTab() {
       >
         <Hint>
           Reads this player's Beamable mailbox, newest first. Refreshes automatically when this
-          tab opens — send a message from the Portal Campaign Builder to see it appear. Tap an
-          unread message to open it; campaign mail reports its funnel `Opened` automatically.
+          tab opens — send a message from the Portal Journeys builder to see it appear. Tap an
+          unread message to open it; journey mail reports its funnel `Opened` automatically.
         </Hint>
         {error && <Text style={styles.error} selectable>✕ {error}</Text>}
         {messages.length === 0 ? (

@@ -15,6 +15,7 @@ import type { ApiDatasetsFilesDeleteDatasetFileResponse } from '@/__generated__/
 import type { CompleteDatasetFileUploadRequest } from '@/__generated__/schemas/CompleteDatasetFileUploadRequest';
 import type { DatasetFile } from '@/__generated__/schemas/DatasetFile';
 import type { DatasetFilePartUploadUrlResponse } from '@/__generated__/schemas/DatasetFilePartUploadUrlResponse';
+import type { DatasetFileState } from '@/__generated__/schemas/enums/DatasetFileState';
 import type { DatasetFileUploadResponse } from '@/__generated__/schemas/DatasetFileUploadResponse';
 import type { HttpRequester } from '@/network/http/types/HttpRequester';
 import type { HttpResponse } from '@/network/http/types/HttpResponse';
@@ -28,10 +29,13 @@ import type { RegisterDatasetFileRequest } from '@/__generated__/schemas/Registe
  * 
  * @param requester - The `HttpRequester` type to use for the API request.
  * @param datasetId - The `datasetId` parameter to include in the API request.
+ * @param after - The `after` parameter to include in the API request.
+ * @param limit - The `limit` parameter to include in the API request.
+ * @param state - The `state` parameter to include in the API request.
  * @param gamertag - Override the playerId of the requester. This is only necessary when not using a JWT bearer token.
  * 
  */
-export async function datasetsGetFilesByDatasetId(requester: HttpRequester, datasetId: string, gamertag?: string): Promise<HttpResponse<ListDatasetFilesResponse>> {
+export async function datasetsGetFilesByDatasetId(requester: HttpRequester, datasetId: string, after?: string, limit?: number, state?: DatasetFileState, gamertag?: string): Promise<HttpResponse<ListDatasetFilesResponse>> {
   let endpoint = "/api/datasets/{datasetId}/files".replace(datasetIdPlaceholder, endpointEncoder(datasetId));
   
   // Make the API request
@@ -39,6 +43,11 @@ export async function datasetsGetFilesByDatasetId(requester: HttpRequester, data
     r: requester,
     e: endpoint,
     m: GET,
+    q: {
+      after,
+      limit,
+      state
+    },
     g: gamertag,
     w: true
   });
