@@ -885,8 +885,14 @@ public class LocalStackRunCommand
 
 		if (target.local != true)
 		{
+			var app = args.AppContext;
+			var workspaceLogin = app == null ? null : new LocalStackTargetLogin
+			{
+				host = app.Host, cid = app.Cid, pid = app.Pid, refreshToken = app.RefreshToken
+			};
 			_targetLogin = await LocalStackTargets.EnsureRemote(_workspaceRoot, resolved.target, target,
-				canAsk: !args.Quiet && AnsiConsole.Profile.Capabilities.Interactive, args.Lifecycle.CancellationToken);
+				canAsk: !args.Quiet && AnsiConsole.Profile.Capabilities.Interactive, args.Lifecycle.CancellationToken,
+				workspaceLogin);
 			Log.Information($"Running against {resolved.target}: {_targetLogin.host}, cid {_targetLogin.cid}, pid {_targetLogin.pid}.");
 		}
 

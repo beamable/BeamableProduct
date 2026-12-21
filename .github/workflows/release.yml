@@ -47,6 +47,19 @@ jobs:
           sudo apt-get install jq
           jq --version
 
+      # Beamable.SmallerJSON is released with the other packages. Its package holds two builds of
+      # the library, and both are tested before anything is uploaded.
+      - name: Test SmallerJSON (net8.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests
+
+      - name: Test SmallerJSON (netstandard2.0 build of the library)
+        run: dotnet test --configuration Release ./smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+
+      # In Unity the files under Streams are compiled into the Common assembly. This fails when
+      # they use something that is not public in the rest of the library.
+      - name: Check the SmallerJSON Unity layout
+        run: dotnet build --configuration Release ./smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+
       - name: Add collector version
         run: |
             sh ./build/bin/set-collector-version-property.sh

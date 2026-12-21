@@ -3,8 +3,10 @@
 
 using Beamable.Common.Reflection;
 using Beamable.Content;
+using Beamable.Serialization.SmallerJSON.TypeModel;
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -315,6 +317,13 @@ namespace Beamable.Common.Content
 		}
 	}
 
+	/// <summary>
+	/// The serialized fields of content types, and of the types their fields use.
+	///
+	/// Which fields a type has is decided by <see cref="ContentFieldConvention"/>, and the answer
+	/// for each type is kept in a <see cref="TypeModelCache"/>. This class gives that answer in
+	/// the shape the content serializer uses. It is safe to use from several threads.
+	/// </summary>
 	public class TypeFieldInfoReflectionCache
 	{
 		public readonly struct FieldInfoWrapper
@@ -325,6 +334,9 @@ namespace Beamable.Common.Content
 			public readonly ReadOnlyCollection<string> FormerlySerializedAs;
 			public readonly int FormerlySerializedAsLength;
 			public readonly Type FieldType;
+
+			// set when the wrapper comes from the type model. The model then reads and writes the field.
+			private readonly SerializedFieldModel _model;
 
 			public FieldInfoWrapper(string serializedName,FieldInfo rawField, string backingFieldName,
 			                        ReadOnlyCollection<string> formerlySerializedAs)
@@ -345,6 +357,21 @@ namespace Beamable.Common.Content
 				}
 				FormerlySerializedAsLength = FormerlySerializedAs.Count;
 				RawField = rawField;
+				_model = null;
+			}
+
+			/// <summary>
+			/// Wrap a field of a <see cref="SerializedTypeModel"/>.
+			/// </summary>
+			public FieldInfoWrapper(SerializedFieldModel model)
+			{
+				_model = model ?? throw new ArgumentNullException(nameof(model));
+				RawField = model.RawField;
+				FieldType = model.FieldType;
+				SerializedName = model.SerializedName;
+				FieldName = model.ReadName;
+				FormerlySerializedAs = model.FormerlySerializedAs;
+				FormerlySerializedAsLength = FormerlySerializedAs.Count;
 			}
 
 			public bool TryGetPropertyForField(ICollection<string> keys, out string field)
@@ -371,20 +398,40 @@ namespace Beamable.Common.Content
 
 			public bool TrySetValue(object obj, object value)
 			{
+				if (_model != null)
+				{
+					return _model.TrySetValue(obj, value);
+				}
+
 				if (!FieldType.IsInstanceOfType(value)) return false;
 
 				RawField.SetValue(obj, value);
 				return true;
 			}
-			public object GetValue(object obj) => RawField.GetValue(obj);
+
+			public object GetValue(object obj) => _model != null ? _model.GetValue(obj) : RawField.GetValue(obj);
 		}
-		private readonly Dictionary<Type, ReadOnlyCollection<FieldInfoWrapper>> _typeInfoCache = new  Dictionary<Type, ReadOnlyCollection<FieldInfoWrapper>>();
-		private readonly Dictionary<Type, ReadOnlyCollection<FieldInfoWrapper>> _typeInfoCacheWithIgnoredFields = new  Dictionary<Type, ReadOnlyCollection<FieldInfoWrapper>>();
+
+		private sealed class FieldInfoSet
+		{
+			public ReadOnlyCollection<FieldInfoWrapper> NotIgnored;
+			public ReadOnlyCollection<FieldInfoWrapper> WithIgnored;
+		}
+
+		private readonly ConcurrentDictionary<Type, FieldInfoSet> _fieldInfos = new ConcurrentDictionary<Type, FieldInfoSet>();
+		private readonly ConcurrentDictionary<Type, bool> _prewarmed = new ConcurrentDictionary<Type, bool>();
+		private readonly Func<Type, FieldInfoSet> _buildFieldInfos;
 		private readonly ContentTypeReflectionCache _reflectionCache;
+
+		/// <summary>
+		/// The type models behind <see cref="GetFieldInfos"/>, built with <see cref="ContentFieldConvention"/>.
+		/// </summary>
+		public TypeModelCache Models { get; } = new TypeModelCache(ContentFieldConvention.Instance);
 
 		public TypeFieldInfoReflectionCache(ContentTypeReflectionCache cache)
 		{
 			_reflectionCache = cache;
+			_buildFieldInfos = BuildFieldInfos;
 			foreach (var contentType in _reflectionCache.GetContentTypes())
 			{
 				_ = GetFieldInfos(contentType, false, true);
@@ -409,161 +456,53 @@ namespace Beamable.Common.Content
 			return false;
 		}
 
-		
+		/// <summary>
+		/// Get the serialized fields of <paramref name="type"/>, ordered by serialized name.
+		/// The result is built once for each type and then kept, so every call for the same type
+		/// returns the same collection.
+		/// </summary>
+		/// <param name="type">Any type. A type the content rules do not apply to has no fields.</param>
+		/// <param name="withIgnoredFields">Include the fields marked with <see cref="IgnoreContentFieldAttribute"/>.</param>
+		/// <param name="addToCache">
+		/// The fields of <paramref name="type"/> are kept in every case. Pass true to also build the
+		/// fields of every type that can be reached from it, so that later calls find them ready.
+		/// </param>
 		public ReadOnlyCollection<FieldInfoWrapper> GetFieldInfos(Type type, bool withIgnoredFields = false, bool addToCache = false)
 		{
-			if(withIgnoredFields && _typeInfoCacheWithIgnoredFields.TryGetValue(type, out var info))
+			if (type == null)
 			{
-				return info;
-			}
-			if(!withIgnoredFields && _typeInfoCache.TryGetValue(type, out info))
-			{
-				return info;
-			}
-			FieldInfoWrapper CreateFieldWrapper(FieldInfo field)
-			{
-				var attr = field.GetCustomAttribute<ContentFieldAttribute>();
-				string serializedName;
-				string backingField = null;
-				var formerlySerializedAs = new List<string>();
-				if (attr != null && !string.IsNullOrEmpty(attr.SerializedName))
-				{
-					serializedName = attr.SerializedName;
-				}
-				else if (field.Name.StartsWith("<") && field.Name.Contains('>'))
-				{
-					int endIndex = 1;
-					for (; endIndex < field.Name.Length; endIndex++)
-					{
-						if (field.Name[endIndex] == '>')
-						{
-							break;
-						}
-					}
-
-					serializedName = field.Name.Substring(1, endIndex-1);
-					backingField = $"<{serializedName}>k__BackingField";
-				}
-				else
-				{
-					serializedName = field.Name;
-				}
-
-				if (attr != null && attr.FormerlySerializedAs != null)
-				{
-					for (var index = 0; index < attr.FormerlySerializedAs.Length; index++)
-					{
-						formerlySerializedAs.Add(attr.FormerlySerializedAs[index]);
-					}
-				}
-				else
-				{
-					var formerlySerializedAttrs = field.GetCustomAttributes<UnityEngine.Serialization.FormerlySerializedAsAttribute>();
-					foreach (var formerlyAttr in formerlySerializedAttrs)
-					{
-						if (!string.IsNullOrEmpty(formerlyAttr.oldName))
-						{
-							formerlySerializedAs.Add(formerlyAttr.oldName);
-						}
-					}
-				}
-
-				return new FieldInfoWrapper(serializedName, field, backingField, formerlySerializedAs.AsReadOnly());
-			}
-			bool TryGetAllPrivateFields(Type currentType, out FieldInfo[] infos)
-			{
-				infos = null;
-				var shouldSkip = currentType == null;
-				shouldSkip |= currentType == typeof(System.Object);
-				shouldSkip |= currentType == typeof(ScriptableObject);
-				shouldSkip |= currentType == typeof(ContentObject);
-
-				// XXX: Revisit this check when we allow customers to only implement IContentObject instead of subclass ContentObject
-				shouldSkip |= currentType.BaseType == typeof(System.Object) &&
-				                            currentType.GetInterfaces().Contains(typeof(IContentObject));
-				if (shouldSkip)
-				{
-					return false;
-				}
-
-				// private fields are only available via reflection on the target type, and any base type fields will need to be gathered by manually walking the type tree.
-				var privateFields = currentType
-					.GetFields(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly).ToList();
-				for (int i = privateFields.Count - 1; i >= 0; i--)
-				{
-					if (privateFields[i].GetCustomAttribute(typeof(SerializeField)) == null &&
-					    privateFields[i].GetCustomAttribute(typeof(ContentFieldAttribute)) == null)
-					{
-						privateFields.RemoveAt(i);
-					}
-				}
-				if(TryGetAllPrivateFields(currentType.BaseType, out var extraInfos))
-				{
-					privateFields.AddRange(extraInfos);
-				}
-
-				infos = privateFields.ToArray();
-				return true;
+				throw new ArgumentNullException(nameof(type));
 			}
 
-			var listOfPublicFields = type.GetFields(BindingFlags.Public | BindingFlags.Instance).Where(field =>
-				field.GetCustomAttribute<NonSerializedAttribute>() == null &&
-				!typeof(Delegate).IsAssignableFrom(field.FieldType)).ToList();
-
-			if (!TryGetAllPrivateFields(type, out var privateFieldInfos))
+			var infos = _fieldInfos.GetOrAdd(type, _buildFieldInfos);
+			if (addToCache && _prewarmed.TryAdd(type, true))
 			{
-				return new ReadOnlyCollection<FieldInfoWrapper>(new FieldInfoWrapper[]{});
+				Models.Prewarm(type);
 			}
 
-			var serializableFields = listOfPublicFields.Union(privateFieldInfos).ToList();
-			var notIgnoredFields = serializableFields.Where(field => field.GetCustomAttribute<IgnoreContentFieldAttribute>() == null);
+			return withIgnoredFields ? infos.WithIgnored : infos.NotIgnored;
+		}
 
-			var serializableFieldsWrapper = serializableFields.Select(CreateFieldWrapper);
-			var notIgnoredFieldsWrapper = notIgnoredFields.Select(CreateFieldWrapper);
-			serializableFieldsWrapper = serializableFieldsWrapper.OrderBy(n => n.SerializedName.ToString());
-			notIgnoredFieldsWrapper = notIgnoredFieldsWrapper.OrderBy(n => n.SerializedName.ToString());
+		private FieldInfoSet BuildFieldInfos(Type type)
+		{
+			var model = Models.Get(type);
+			var withIgnored = Wrap(model.AllFields);
+			return new FieldInfoSet
+			{
+				WithIgnored = withIgnored,
+				NotIgnored = ReferenceEquals(model.Fields, model.AllFields) ? withIgnored : Wrap(model.Fields)
+			};
+		}
 
-			var notIgnoredFieldsResult = new ReadOnlyCollection<FieldInfoWrapper>(notIgnoredFieldsWrapper.ToArray());
-			var allFieldsResult = new ReadOnlyCollection<FieldInfoWrapper>(serializableFieldsWrapper.ToArray());
-			if (addToCache)
+		private static ReadOnlyCollection<FieldInfoWrapper> Wrap(ReadOnlyCollection<SerializedFieldModel> fields)
+		{
+			var wrappers = new FieldInfoWrapper[fields.Count];
+			for (var i = 0; i < wrappers.Length; i++)
 			{
-				_typeInfoCache[type] = notIgnoredFieldsResult;
-				_typeInfoCacheWithIgnoredFields[type] = allFieldsResult;
-				foreach (var field in allFieldsResult)
-				{
-					var t = field.FieldType;
-					if (typeof(Optional).IsAssignableFrom(t))
-					{
-						var optional = (Optional)Activator.CreateInstance(t);
-						t = optional.GetOptionalType();
-					}
-					if (typeof(IDictionaryWithValue).IsAssignableFrom(t))
-					{
-						var dict = (IDictionaryWithValue)Activator.CreateInstance(t);
-						t = dict.ValueType;
-					} else if (typeof(IList).IsAssignableFrom(t))
-					{
+				wrappers[i] = new FieldInfoWrapper(fields[i]);
+			}
 
-						if (TryGetArrayValueType(t, out var elementType))
-						{
-							t = elementType;
-						}
-					}
-					t = Nullable.GetUnderlyingType(t) ?? t;
-					if (!_typeInfoCacheWithIgnoredFields.ContainsKey(t))
-					{
-						_ = GetFieldInfos(t, withIgnoredFields, true);
-					}
-				}
-			}
-			if (withIgnoredFields)
-			{
-				return allFieldsResult;
-			}
-			else
-			{
-				return notIgnoredFieldsResult;
-			}
+			return new ReadOnlyCollection<FieldInfoWrapper>(wrappers);
 		}
 
 

@@ -69,6 +69,12 @@
   `message`, which was authored for an operator.
 - Responses carry `contractVersion`, so skew is detectable rather than discovered as a parse bug.
 
+### Fixed
+
+- A zone-scoped requester (`pid` `ZONE_…`) refreshes an expired token in its customer's scope. It
+  sent the refresh with the zone scope, which the gateway refuses without a zone role, so every
+  refresh answered 403 "Requires Set() but got Set()". Realm-scoped refreshes are unchanged.
+
 # Changelog
 
 All notable changes to this project will be documented in this file.

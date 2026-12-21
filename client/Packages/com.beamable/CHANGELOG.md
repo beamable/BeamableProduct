@@ -7,16 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PlatformRequester.UseSmallerJsonParser` reads response bodies with SmallerJSON instead of `JsonUtility`. It is off by default. With it on, text and list fields missing from a response are empty instead of `null`.
+- SmallerJSON additions: `Json.ConvertToType`, `Json.Populate`, `Json.EscapeString`, `Json.Walk`, `JsonStringWriter`, `IJsonTypeConverter`, `JsonSerializable.FromJsonArray`, and `TryGetString`, `TryGetLong`, `TryGetObject` and `TryGetList` on `ArrayDict`.
+
 ### Changed
 
+- The SmallerJSON and `JsonSerializable` source now comes from the `Beamable.SmallerJSON` package. Namespaces, folders and assembly definitions are unchanged.
+- Content objects are written to JSON faster and with less memory. The JSON and its checksums are unchanged.
 - **Breaking:** `IFederatedMessageRail<T>` follows the new Message Rail federation contract: no `SendMessage`, one `MessageRailResult` per outreach id with a status from `MessageRailContract`, `MessageRailPayload.content` instead of `extraDataFed`, and `registrationData` on `UnregisterUserWithMessageRail`. See the CLI changelog.
 - The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
 
 ### Fixed
 
+- Microservice client calls that return a dictionary of `float`, `double` or `decimal` no longer fail when a value is a whole number.
+- `JsonSerializable.ToJson` escapes object keys and control characters.
+- `PresenceService.SetPlayerStatus` and the `ToJson` of `BeamContentId`, `BeamContentManifestId`, `BeamPid` and `BeamStats` escape quotes and backslashes in their text.
+- Reading a `Color` that is missing from the JSON no longer throws, and a `Gradient` written by `JsonSerializable` can be read back.
+- JSON that is nested deeper than 256 levels is refused with an exception. Before, reading or writing it ended the process with a stack overflow.
+- `Json.Deserialize(byte[])` reads an escaped emoji such as `"\ud83d\ude00"` as one character, and a document that starts with a byte order mark is read. Before, the emoji became six replacement characters and the document with the mark came back as `null`.
+- `Json.Deserialize<T>` reads `short`, `ushort`, `byte`, `sbyte`, `uint`, `ulong` and `char` fields. Before, it threw.
+- A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast. In content, a `ulong` field reads `ulong.MaxValue`, which threw before, and a `decimal` or `string` field that is given such a number gets its digits.
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
 - The Content window no longer reports "Publishing paused" after a publish succeeds.
+- `PlayerStats.Set` (and `PlayerStat.Set`) now fail with the underlying exception, for example `NoConnectivityException`, when the stat update request fails, instead of never completing.
 - With Unity IAP 5 on iOS and macOS, buying a product whose earlier order was left unfulfilled no longer fails with `InvalidTransactionError` ("No transaction completable for: 0"). An order that reaches the SDK without its Beamable transaction, for example after the app restarted, now gets one when the player buys the product again, and is fulfilled without another charge.
+
 
 ## [6.3.1]
 
