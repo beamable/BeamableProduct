@@ -137,7 +137,7 @@ public class CLITest
 					return;
 				}
 
-				// Give whoever still holds a handle a moment to let go: 5.5 seconds in all.
+				// Give whoever still holds a handle a moment to let go: 4.5 seconds in all, over the nine waits.
 				System.Threading.Thread.Sleep(100 * attempt);
 			}
 		}

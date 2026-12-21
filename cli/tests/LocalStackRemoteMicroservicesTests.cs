@@ -843,6 +843,15 @@ public class LocalStackRemoteMicroservicesTests
 			return arguments.StartsWith("application-autoscaling") ? Deregister(service) : Delete(service);
 		}
 
+		/// <summary>The calls so far, read under the lock <see cref="Run"/> records them under.</summary>
+		public List<string> CallsSnapshot()
+		{
+			lock (Calls)
+			{
+				return Calls.ToList();
+			}
+		}
+
 		public TimeSpan Budget = TimeSpan.FromSeconds(10);
 
 		public List<string> DeleteServices(string roleArn = RoleArn, string region = "us-west-2", string cid = "42") =>
@@ -917,26 +926,24 @@ public class LocalStackRemoteMicroservicesTests
 	{
 		// Past the deadline a later deploy may have recreated the services, so the worker must not go on to delete them.
 		var aws = new FakeAws();
+		// The first call returns only when the test lets it, which is after the budget ran out.
+		var firstCallMayReturn = new ManualResetEventSlim();
 		RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
 			(a, arguments, c) =>
 			{
 				if (arguments.StartsWith("sts assume-role"))
 				{
-					Thread.Sleep(500);
+					firstCallMayReturn.Wait(TimeSpan.FromSeconds(30));
 				}
 
 				return aws.Run(a, arguments, c);
-			}, TimeSpan.FromMilliseconds(100));
-		// Wait for the first call to be over, however long the worker took to get to it, then give a second call the
-		// time to show up.
-		var deadline = DateTime.UtcNow.AddSeconds(10);
-		while (aws.Calls.Count == 0 && DateTime.UtcNow < deadline)
-		{
-			Thread.Sleep(20);
-		}
+			}, TimeSpan.FromMilliseconds(100), out var worker);
+		firstCallMayReturn.Set();
 
-		Thread.Sleep(300);
-		Assert.That(aws.Calls, Has.Count.EqualTo(1), string.Join("\n", aws.Calls));
+		// No sleep decides this: the worker is over, so every call it was going to make has been made.
+		Assert.That(worker.Wait(TimeSpan.FromSeconds(30)), Is.True, "the worker ends once the call it was in returns");
+		var calls = aws.CallsSnapshot();
+		Assert.That(calls, Has.Count.EqualTo(1), string.Join("\n", calls));
 	}
 
 	[Test]
