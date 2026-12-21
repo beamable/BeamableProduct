@@ -599,6 +599,7 @@ public class App
 		Commands.AddRootCommand<McpGroupCommand>();
 		Commands.AddSubCommand<McpServeCommand, McpServeCommandArgs, McpGroupCommand>();
 		Commands.AddSubCommand<McpSetupCommand, McpSetupCommandArgs, McpGroupCommand>();
+		Commands.AddSubCommand<McpPlatformTokenCommand, McpPlatformTokenCommandArgs, McpGroupCommand>();
 		Commands.AddRootCommand<InstallAISkillsCommand, InstallAISkillsCommandArgs>();
 		Commands.AddRootCommand<ServerGroupCommand>();
 		Commands.AddSubCommand<ServeCliCommand, ServeCliCommandArgs, ServerGroupCommand>();

@@ -42,7 +42,8 @@ public class McpServerBuilder
 	{
 		App.IsRunningInMcpServer = true;
 		var executor = new McpToolExecutor();
-		var tools = new BeamMcpTools(executor);
+		var hosted = new HostedMcpTools(executor);
+		var tools = new BeamMcpTools(executor, hosted);
 
 		// The MCP stdio transport owns stdout for JSON-RPC framing.
 		// Redirect Console.Out to Null so no stray writes corrupt the protocol.
@@ -53,9 +54,18 @@ public class McpServerBuilder
 		{
 			var hostBuilder = Host.CreateApplicationBuilder();
 			hostBuilder.Services
-				.AddMcpServer()
+				.AddMcpServer(options =>
+				{
+					// The hosted tools can appear later in the session (HostedMcpTools.RetryIfMissing).
+					options.Capabilities ??= new ServerCapabilities();
+					options.Capabilities.Tools ??= new ToolsCapability();
+					options.Capabilities.Tools.ListChanged = true;
+				})
 				.WithStdioServerTransport()
-				.WithTools<BeamMcpTools>(tools, null);
+				.WithTools<BeamMcpTools>(tools, null)
+				// The hosted server's tools, after the local ones; calls to them fall through to the hosted server.
+				.WithListToolsHandler(hosted.ListAsync)
+				.WithCallToolHandler(hosted.CallAsync);
 
 			var host = hostBuilder.Build();
 			await host.RunAsync(cancellationToken);
@@ -71,10 +81,12 @@ public class McpServerBuilder
 public class BeamMcpTools
 {
 	private readonly McpToolExecutor _executor;
+	private readonly HostedMcpTools _hosted;
 
-	public BeamMcpTools(McpToolExecutor executor)
+	public BeamMcpTools(McpToolExecutor executor, HostedMcpTools hosted = null)
 	{
 		_executor = executor;
+		_hosted = hosted;
 	}
 
 	[McpServerTool(ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -89,6 +101,7 @@ public class BeamMcpTools
 		[Description("Command prefix to filter by, e.g. 'project', 'content', 'services'. Leave empty to list all root commands.")] string prefix = "")
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
+		_hosted?.RetryIfMissing(server);
 		return await _executor.ExecuteHelpAsync(prefix);
 	}
 
@@ -105,6 +118,7 @@ public class BeamMcpTools
 		[Description("The beam command path to get help for, e.g. 'project new microservice' or 'content publish'")] string command)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
+		_hosted?.RetryIfMissing(server);
 		return await _executor.ExecuteHelpAsync(command);
 	}
 
@@ -122,7 +136,10 @@ public class BeamMcpTools
 		[Description("The beam command string, everything after 'beam'")] string command)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
-		return await _executor.ExecuteAsync(command);
+		var result = await _executor.ExecuteAsync(command);
+		// A sign-in or a new workspace may have made the hosted tools reachable.
+		_hosted?.RetryIfMissing(server);
+		return result;
 	}
 
 	[McpServerTool(ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -133,8 +150,12 @@ public class BeamMcpTools
 		" Call with a skill name to load the full guide." +
 		" Always load the relevant skill BEFORE attempting multi-step workflows like creating extensions, microservices, deploying, or managing content.")]
 	public Task<string> beam_get_skill(
+		McpServer server,
 		[Description("Skill name to load, e.g. 'beam-create-portal-extension'. Leave empty to list all available skills.")] string skill = "")
-		=> McpToolExecutor.GetSkillAsync(skill);
+	{
+		_hosted?.RetryIfMissing(server);
+		return McpToolExecutor.GetSkillAsync(skill);
+	}
 
 	[McpServerTool(ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
 		Title = "Get Beamable SDK source code")]
@@ -159,6 +180,7 @@ public class BeamMcpTools
 		[Description("Maximum characters to return per chunk. Capped at 65536. Defaults to 65536 if omitted or 0. Use with offset to paginate large files")] int limit = 0)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
+		_hosted?.RetryIfMissing(server);
 		return await _executor.GetSourceCode(platform, version, filePath, offset, limit);
 	}
 }
