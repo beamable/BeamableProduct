@@ -15,14 +15,33 @@ namespace Beamable.Server.PullSources
 	/// <summary>One period's records. A period is sent as one batch, under a key of its own.</summary>
 	public class Batch
 	{
-		public Batch(string period, List<Dictionary<string, object>> records)
+		public Batch(string period, List<Dictionary<string, object>> records, bool keyed = true)
 		{
 			Period = period;
 			Records = records;
+			Keyed = keyed;
 		}
 
 		public string Period { get; }
 		public List<Dictionary<string, object>> Records { get; }
+
+		/// <summary>
+		/// Whether the batch is sent under its <see cref="PullSource.BatchKey"/>, so the same content
+		/// lands once: what events need, or a run that is repeated would count them twice. Without,
+		/// it lands on every run: what a value that is reported again needs, since the one that
+		/// arrived last is the one read, and a value that returns to an earlier one must land again.
+		/// </summary>
+		public bool Keyed { get; }
+	}
+
+	/// <summary>
+	/// A failure whose message is safe to show on the source, such as "The provider refused the
+	/// key." A source is read by people who may not read its secrets, so the message of any other
+	/// exception, which may hold a URL with a key in it, is kept to the service's log.
+	/// </summary>
+	public class PullSourceException : Exception
+	{
+		public PullSourceException(string message, Exception inner = null) : base(message, inner) { }
 	}
 
 	/// <summary>
@@ -30,9 +49,11 @@ namespace Beamable.Server.PullSources
 	/// (<see cref="SyncState"/>), posts what its provider brought to the source's events inlet, and
 	/// records itself on the source. The provider is the half each service has of its own. Where a
 	/// run is done is the service's choice: inside the Scheduler's call when it is short, or in a task
-	/// the call starts when its provider needs longer than a call gets. A run is safe to repeat: each
+	/// the call starts when its provider needs longer than a call gets. A service that runs in a task
+	/// keeps a source to one run at a time itself: of two runs at once, the one that ends last leaves
+	/// its cursor and its result, whichever started first. A run is safe to repeat: each
 	/// period is one batch under a key made from its data, so two runs that pull the same period land
-	/// it once.
+	/// it once. A batch that is not <see cref="Batch.Keyed"/> lands on every run.
 	/// </summary>
 	public static class PullSource
 	{
@@ -40,8 +61,9 @@ namespace Beamable.Server.PullSources
 		/// One run of one source of <paramref name="kind"/>; <paramref name="pull"/> is the provider,
 		/// handed the source and its cursor. A source of another kind, one that ended, or one with no
 		/// kit is left alone. The cursor moves only once every batch landed, so a failed run is done
-		/// again from the same place on the next tick. A failed run is recorded with its error and
-		/// thrown, so the Scheduler counts it. A run that found nothing and moved no cursor writes nothing,
+		/// again from the same place on the next tick. A failed run is recorded and thrown, so the
+		/// Scheduler counts it: with its message when it is a <see cref="PullSourceException"/>, with
+		/// its type alone otherwise. A run that found nothing and moved no cursor writes nothing,
 		/// unless the run before it left an error to clear.
 		/// </summary>
 		public static async Task Run(
@@ -58,15 +80,16 @@ namespace Beamable.Server.PullSources
 				var (batches, cursor) = await pull(source, state.Cursor);
 				if (batches.Count == 0 && cursor == state.Cursor && state.LastRunError == null) return;
 
+				// Before anything is sent: a cursor that cannot be kept would bring the same records every run.
+				var next = new SyncState { Cursor = cursor, LastRunAt = now, LastRunRecords = batches.Sum(b => b.Records.Count) };
+				next.CheckFits();
 				foreach (var batch in batches) await Send(requester, kind, source.id, batch);
-				state.Cursor = cursor;
-				state.LastRunRecords = batches.Sum(b => b.Records.Count);
-				state.LastRunError = null;
+				state = next;
 			}
 			catch (Exception e)
 			{
 				state.LastRunRecords = 0;
-				state.LastRunError = e.Message;
+				state.LastRunError = e is PullSourceException ? e.Message : $"{e.GetType().Name}. See the service's log.";
 				state.LastRunAt = now;
 				try
 				{
@@ -79,7 +102,6 @@ namespace Beamable.Server.PullSources
 				}
 				throw;
 			}
-			state.LastRunAt = now;
 			await state.Save(requester, source.id);
 		}
 
@@ -96,12 +118,13 @@ namespace Beamable.Server.PullSources
 
 		/// <summary>
 		/// Posts one batch to the source's events inlet. The generated client has no method for the
-		/// inlet: it answers 202 with no body, and the batch's key goes in a header.
+		/// inlet: it answers 202 with no body, and the batch's key goes in a header. With no key the
+		/// inlet lands whatever it is sent.
 		/// </summary>
 		private static async Task Send(IRequester requester, string kind, string id, Batch batch)
 		{
 			var body = JsonSerializer.Serialize(batch.Records);
-			var key = BatchKey(kind, id, batch.Period, body);
+			var key = batch.Keyed ? BatchKey(kind, id, batch.Period, body) : null;
 			await requester.BeamableRequest(new SDKRequesterOptions<string>
 			{
 				method = Method.POST,
@@ -111,7 +134,7 @@ namespace Beamable.Server.PullSources
 				parser = s => s,
 				headerInterceptor = headers =>
 				{
-					headers["Idempotency-Key"] = key;
+					if (key != null) headers["Idempotency-Key"] = key;
 					return headers;
 				},
 			});

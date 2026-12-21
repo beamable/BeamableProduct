@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A microservice can pull records from an outside provider into an analytics source with `PullSource.Run` (`Beamable.Server.PullSources`), which resumes from the source's saved cursor, sends each period once under an idempotency key, and records the run on the source.
+- A microservice can pull records from an outside provider into an analytics source with `PullSource.Run` (`Beamable.Server.PullSources`), which resumes from the source's saved cursor, sends each period once under an idempotency key, and records the run on the source. A batch of values that are reported again, such as a day's totals, is sent with no key (`keyed: false`) and lands on every run. A failed run's message is kept on the source only when it is a `PullSourceException`.
 
 ### Changed
 

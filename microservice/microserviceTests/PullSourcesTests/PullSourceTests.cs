@@ -92,6 +92,18 @@ public class PullSourceTests
 	}
 
 	[Test]
+	public async Task A_batch_that_is_not_keyed_is_sent_with_no_key()
+	{
+		var requester = new FakeRequester(SourceJson(cursor: "c1"));
+		var records = new List<Dictionary<string, object>> { new() { ["spend"] = 100 } };
+
+		await PullSource.Run(requester, "s1", Now, "sample", (_, _) => Task.FromResult(
+			(new List<Batch> { new Batch("2026-01-01", records, keyed: false) }, "c2")));
+
+		Assert.That(requester.Sent, Is.EqualTo(new[] { ((string)null, JsonSerializer.Serialize(records)) }));
+	}
+
+	[Test]
 	public async Task A_run_with_nothing_new_writes_nothing()
 	{
 		var requester = new FakeRequester(SourceJson(cursor: "c2"));
@@ -125,9 +137,28 @@ public class PullSourceTests
 		Assert.That(requester.Calls.Last(), Is.EqualTo("PUT /api/datasets/s1/kit/state/sync"));
 		var state = requester.SavedState();
 		Assert.That(state.Cursor, Is.EqualTo("c1"));
-		Assert.That(state.LastRunError, Is.EqualTo("inlet down"));
+		Assert.That(state.LastRunError, Is.EqualTo("Exception. See the service's log."));
 		Assert.That(state.LastRunRecords, Is.EqualTo(0));
 		Assert.That(state.LastRunAt, Is.EqualTo(Now));
+	}
+
+	[Test]
+	public void A_failure_is_recorded_with_its_message_only_when_the_provider_says_it_is_safe()
+	{
+		string Recorded(Exception failure)
+		{
+			var requester = new FakeRequester(SourceJson(cursor: "c1"));
+			var thrown = Assert.CatchAsync(() => PullSource.Run(requester, "s1", Now, "sample", (_, _) => throw failure));
+			Assert.That(thrown, Is.SameAs(failure));
+			return requester.SavedState().LastRunError;
+		}
+
+		Assert.That(
+			Recorded(new InvalidOperationException("GET https://provider/spend?api_key=sk_live_1 failed: 401")),
+			Is.EqualTo("InvalidOperationException. See the service's log."));
+		Assert.That(
+			Recorded(new PullSourceException("The provider refused the key.")),
+			Is.EqualTo("The provider refused the key."));
 	}
 
 	[Test]
@@ -148,12 +179,26 @@ public class PullSourceTests
 
 		// Each quote is six characters once the state is written as JSON.
 		Assert.CatchAsync(() => PullSource.Run(
-			requester, "s1", Now, "sample", (_, _) => throw new Exception("refused: " + new string('"', 400))));
+			requester, "s1", Now, "sample", (_, _) => throw new PullSourceException("refused: " + new string('"', 400))));
 
 		Assert.That(requester.SavedValue().Length, Is.LessThanOrEqualTo(1000));
 		var state = requester.SavedState();
 		Assert.That(state.Cursor, Is.EqualTo(cursor));
 		Assert.That(state.LastRunError, Does.StartWith("refused: "));
+	}
+
+	[Test]
+	public void A_cursor_too_long_to_keep_sends_nothing_and_says_so()
+	{
+		var requester = new FakeRequester(SourceJson(cursor: "c1"));
+
+		Assert.CatchAsync<PullSourceException>(() => PullSource.Run(
+			requester, "s1", Now, "sample", (_, _) => Task.FromResult((Batches, new string('c', 1400)))));
+
+		Assert.That(requester.Sent, Is.Empty);
+		var state = requester.SavedState();
+		Assert.That(state.Cursor, Is.EqualTo("c1"));
+		Assert.That(state.LastRunError, Does.Contain("1400 characters"));
 	}
 
 	[Test]
@@ -198,7 +243,7 @@ public class PullSourceTests
 		{
 			Calls.Add($"{req.method} {req.uri}");
 			if (SendFails) return Promise<T>.Failed(new Exception("inlet down"));
-			Sent.Add((req.headerInterceptor(new Dictionary<string, string>())["Idempotency-Key"], (string)req.body));
+			Sent.Add((req.headerInterceptor(new Dictionary<string, string>()).GetValueOrDefault("Idempotency-Key"), (string)req.body));
 			return Promise<T>.Successful(req.parser("{}"));
 		}
 

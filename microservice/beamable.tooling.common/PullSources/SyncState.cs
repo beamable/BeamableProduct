@@ -23,14 +23,18 @@ namespace Beamable.Server.PullSources
 
 		/// <summary>
 		/// Where the next run starts; null before the first run. The provider's code decides what it
-		/// holds. The whole state is one value of 1000 characters at most.
+		/// holds, and never a credential: the state is read with the source. The whole state is one
+		/// value of 1000 characters at most.
 		/// </summary>
 		public string Cursor { get; set; }
 
 		public DateTime LastRunAt { get; set; }
 		public int LastRunRecords { get; set; }
 
-		/// <summary>Why the last run failed; null when it did not.</summary>
+		/// <summary>
+		/// Why the last run failed; null when it did not. A <see cref="PullSourceException"/>'s
+		/// message, or the type of any other exception.
+		/// </summary>
 		public string LastRunError { get; set; }
 
 		/// <summary>The state of a source, from its <c>kit</c>.</summary>
@@ -38,6 +42,13 @@ namespace Beamable.Server.PullSources
 			kit.state.HasValue && kit.state.Value.TryGetValue(Key, out var sync)
 				? JsonSerializer.Deserialize<SyncState>(sync, Json)
 				: new SyncState();
+
+		/// <summary>Throws when the state, with no error, is too long to save: its cursor is.</summary>
+		public void CheckFits()
+		{
+			if (JsonSerializer.Serialize(this, Json).Length > MaxValue)
+				throw new PullSourceException($"The provider's cursor is {Cursor?.Length ?? 0} characters, and a source keeps {MaxValue} with its last run.");
+		}
 
 		public async Task Save(IBeamableRequester requester, string sourceId)
 		{
