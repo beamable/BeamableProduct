@@ -114,20 +114,31 @@ public class CLITest
 	///
 	/// A short retry covers the transient Windows case where a just-exited child process or a virus scanner
 	/// still holds a handle.
+	///
+	/// A directory that still cannot be deleted after that is left behind with a warning. It is a leftover under the
+	/// build output, not a defect of the code under test, and failing the test for it reported passing tests as failed
+	/// whenever a child process (a detached stack step, a build server) was slow to exit.
 	/// </summary>
 	private static void DeleteDirectoryRobust(string path)
 	{
-		for (var attempt = 0; ; attempt++)
+		const int attempts = 10;
+		for (var attempt = 1; ; attempt++)
 		{
 			try
 			{
 				DeleteDirectoryCore(path);
 				return;
 			}
-			catch (Exception) when (attempt < 4)
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 			{
-				// Give whoever still holds a handle a moment to let go.
-				System.Threading.Thread.Sleep(100 * (attempt + 1));
+				if (attempt == attempts)
+				{
+					TestContext.Progress.WriteLine($"Warning: could not delete the test directory {path}: {e.Message}");
+					return;
+				}
+
+				// Give whoever still holds a handle a moment to let go: 4.5 seconds in all, over the nine waits.
+				System.Threading.Thread.Sleep(100 * attempt);
 			}
 		}
 	}

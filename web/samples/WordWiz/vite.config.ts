@@ -47,8 +47,6 @@ export default defineConfig(({ mode }) => ({
     },
   },
   server: {
-    // Exposes your dev server and makes it accessible for the devices in the same network.
-    host: true,
     fs: {
       allow: [projectRoot],
     },
