@@ -16,6 +16,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// <item>the builder that strings with escapes are put together in.</item>
 	/// </list>
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	internal sealed class JsonParseScratch
 	{
 		[ThreadStatic]

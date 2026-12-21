@@ -20,6 +20,9 @@ using Object = System.Object;
 namespace Beamable.Common.Content
 {
 	
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public abstract class ContentSerializer<TContentBase>
 	{
 

@@ -36,6 +36,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// was given back can never be mistaken for a later one.
 	/// It is not safe to use from more than one thread at a time.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class JsonTape : IDisposable
 	{
 		/// <summary>
@@ -440,6 +443,9 @@ namespace Beamable.Serialization.SmallerJSON
 			return null;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private sealed class HandedOutOrder : System.Collections.Generic.IComparer<ArrayDict>
 		{
 			public static readonly HandedOutOrder Instance = new HandedOutOrder();

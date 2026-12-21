@@ -18,6 +18,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// For everything else these methods return false, and the parser reads the number the way it
 	/// always has.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	internal static partial class JsonNumber
 	{
 		/// <summary>

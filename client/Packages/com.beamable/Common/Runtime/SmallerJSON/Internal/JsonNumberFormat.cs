@@ -16,6 +16,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// its text is then the text of the whole number. Every other value goes through
 	/// <c>ToString("R")</c>, as it always has.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	internal static partial class JsonNumberFormat
 	{
 		// the longest text is that of long.MinValue: a sign and 19 digits.

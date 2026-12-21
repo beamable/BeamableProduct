@@ -30,6 +30,9 @@ namespace Beamable.Common.Content
 	/// its own name. Fields are ordered by that name. A field marked [IgnoreContentField] is
 	/// described as ignored.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class ContentFieldConvention : ITypeModelConvention
 	{
 		public static readonly ContentFieldConvention Instance = new ContentFieldConvention();

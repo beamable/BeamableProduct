@@ -17,6 +17,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// <c>Beamable.Common</c> sets the handlers to its own <c>BeamableLogProvider</c>, unless they were
 	/// set before.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class JsonLog
 	{
 		/// <summary>

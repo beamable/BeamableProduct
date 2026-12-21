@@ -27,6 +27,9 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 	///
 	/// These rules are close to the ones of Unity's JsonUtility, but not the same.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class UnityFieldConvention : ITypeModelConvention
 	{
 		public static readonly UnityFieldConvention Instance = new UnityFieldConvention();
