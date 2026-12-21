@@ -35,7 +35,7 @@ if [ -z "$SUFFIX" ]
 then
     PACKED_VERSION="$VERSION_PREFIX"
 else
-    PACKED_VERSION="$VERSION_PREFIX-$SUFFIX"
+    PACKED_VERSION="$VERSION"
 fi
 bash ./build/bin/check-consumer-restore.sh "$BUILD_OUTPUT" "$PACKED_VERSION"
 if [ $? -ne 0 ]
