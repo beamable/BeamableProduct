@@ -64,8 +64,9 @@ namespace Beamable.Server.PullSources
 		/// kit is left alone. The cursor moves only once every batch landed, so a failed run is done
 		/// again from the same place on the next tick. A failed run is recorded and thrown, so the
 		/// Scheduler counts it: with its message when it is a <see cref="PullSourceException"/>, with
-		/// its type alone otherwise. A run that found nothing and moved no cursor writes nothing,
-		/// unless the run before it left an error to clear.
+		/// its type alone otherwise. A cursor too long to keep, or a batch above
+		/// <see cref="MaxBatchBytes"/>, fails the run before anything is sent. A run that found
+		/// nothing and moved no cursor writes nothing, unless the run before it left an error to clear.
 		/// </summary>
 		public static async Task Run(
 			IRequester requester, string datasetId, DateTime now, string kind,
