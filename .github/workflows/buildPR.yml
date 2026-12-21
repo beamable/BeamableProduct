@@ -97,9 +97,62 @@ jobs:
         run: dotnet build --configuration Release --no-restore microservice/microserviceTests
       - name: Test
         run: dotnet test --configuration Release --no-restore microservice/microserviceTests
+  testSmallerJson:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    concurrency:
+      group: smallerjson-tests-${{ github.head_ref }}-${{ matrix.dotnet-version }}
+      cancel-in-progress: true
+    strategy:
+      max-parallel: 1
+      matrix:
+        dotnet-version: ['10.0.x' ]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup .NET Core SDK ${{ matrix.dotnet-version }}
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ matrix.dotnet-version }}
+      - uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          # Look to see if there is a cache hit for the corresponding requirements file
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget
+      - name: Install dependencies
+        run: dotnet restore smallerjson/Beamable.SmallerJSON.Tests
+      - name: Build
+        run: dotnet build --configuration Release --no-restore smallerjson/Beamable.SmallerJSON.Tests
+      - name: Test (net8.0 build of the library)
+        run: dotnet test --configuration Release --no-build smallerjson/Beamable.SmallerJSON.Tests
+      - name: Test (netstandard2.0 build of the library)
+        # this is the build Unity and Beamable.Common use. The test project is built again against it.
+        run: dotnet test --configuration Release smallerjson/Beamable.SmallerJSON.Tests -p:SmallerJsonForceNetStandard=true
+      - name: Check the Unity layout
+        # in Unity the files under Streams are compiled into the Common assembly, so they may only
+        # use the public API of the rest of the library. This project compiles them that way.
+        run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.UnityLayoutCheck
+      - name: Check the Unity copy
+        # Unity compiles a copy of the source, under client/Packages/com.beamable/Common/Runtime.
+        # This fails when the copy is not the source of the package.
+        run: bash ./build/bin/check-unity-smallerjson-copy.sh
+      - name: Build benchmarks
+        # the benchmarks are not run here; this only keeps them compiling.
+        run: dotnet build --configuration Release smallerjson/Beamable.SmallerJSON.Benchmarks
+      - name: Pack
+        # the package must pack on its own, without the rest of the solution.
+        # Package validation fails this step when the two target frameworks differ in public API.
+        run: dotnet pack smallerjson/Beamable.SmallerJSON --configuration Release -o ./smallerjson-build
+      - name: Restore a consumer of Beamable.Common
+        # packs Beamable.Common and what it depends on with the version settings of a nightly
+        # release, and restores a project that references only Beamable.Common. It fails when
+        # those packages do not agree on a version (NU1605), which project references and the
+        # single PackageVersion of dev.sh never show.
+        run: bash ./build/bin/check-consumer-restore.sh
   testCli:
     needs: buildCollector
-    timeout-minutes: 30
+    timeout-minutes: 45
     runs-on: ${{ matrix.runners }}
     concurrency:
       group: cli-pr-${{ github.sha }}-${{ matrix.dotnet-version }}-${{ matrix.runners }}-${{ matrix.test-culture }}
@@ -135,14 +188,23 @@ jobs:
         run: |
           # The Windows daemon is sometimes still starting when the job begins,
           # which reads as a hard npipe connection failure. Back off and retry.
+          # When the pipe never appears the service is not running at all, and
+          # waiting alone does not help: start it.
           $delay = 2
-          $deadline = (Get-Date).AddSeconds(90)
+          $deadline = (Get-Date).AddSeconds(180)
           while ($true) {
             docker version
             if ($LASTEXITCODE -eq 0) { break }
             if ((Get-Date) -ge $deadline) {
-              Write-Host "::error::Docker daemon was unreachable for 90 seconds."
+              Write-Host "::error::Docker daemon was unreachable for 180 seconds."
               exit 1
+            }
+            if ($IsWindows) {
+              $service = Get-Service -Name docker -ErrorAction SilentlyContinue
+              if ($service -and $service.Status -ne 'Running') {
+                Write-Host "The docker service is $($service.Status); starting it."
+                Start-Service -Name docker -ErrorAction Continue
+              }
             }
             Write-Host "Docker daemon unreachable; retrying in $delay seconds."
             Start-Sleep -Seconds $delay
@@ -193,7 +255,39 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore cli/tests -p:BeamOverrideVersionWithLocalDev=true
       - name: Test
-        run: dotnet test --configuration Release --no-build cli/tests -p:BeamOverrideVersionWithLocalDev=true -- NUnit.DefaultCulture=${{ matrix.test-culture }}
+        # trx: the per-test results the next step reads. blame-hang: a test that hangs is named and
+        # ended after 10 minutes, instead of the job running into its own timeout with no test named.
+        run: dotnet test --configuration Release --no-build cli/tests -p:BeamOverrideVersionWithLocalDev=true --logger "trx;LogFileName=cli-tests.trx" --results-directory cli-test-results --blame-hang-timeout 10m -- NUnit.DefaultCulture=${{ matrix.test-culture }}
+      - name: Slowest and failed tests
+        if: always()
+        shell: pwsh
+        run: |
+          # In the job summary, so a failure that has nothing to do with the PR is quick to recognise, and the
+          # tests that make this job slow stay visible.
+          $trx = Get-ChildItem -Path cli-test-results -Filter cli-tests.trx -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $trx) {
+            Write-Host "No test results were written."
+            exit 0
+          }
+          $results = ([xml](Get-Content -Raw $trx.FullName)).TestRun.Results.UnitTestResult
+          $lines = @()
+          $failed = @($results | Where-Object { $_.outcome -eq 'Failed' })
+          if ($failed.Count -gt 0) {
+            $lines += "### Failed tests"
+            $lines += ""
+            $failed | ForEach-Object { $lines += "- ``$($_.testName)`` ($($_.duration))" }
+            $lines += ""
+          }
+          $lines += "### Slowest tests"
+          $lines += ""
+          $lines += "| Seconds | Test |"
+          $lines += "| ---: | :--- |"
+          $results | Where-Object { $_.duration } |
+            Sort-Object { [TimeSpan]::Parse($_.duration) } -Descending |
+            Select-Object -First 25 |
+            ForEach-Object { $lines += "| $([Math]::Round([TimeSpan]::Parse($_.duration).TotalSeconds, 1)) | ``$($_.testName)`` |" }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $lines | ForEach-Object { Write-Host $_ }
   testSourceGen:
     timeout-minutes: 10
     runs-on: ubuntu-latest

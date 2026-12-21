@@ -142,6 +142,11 @@ build_property.EnableUnrealBlueprintCompatibility = {(enableUnrealBlueprintCompa
 		state.AdditionalReferences.Add(serverAssembly!);
 		state.AdditionalReferences.Add(runtimeAssembly!);
 		state.AdditionalReferences.Add(unityAssembly!);
+		// SmallerJSON is its own assembly (Beamable.SmallerJSON); Beamable.Common only forwards its types.
+		// Code that touches one of them, such as a requester method with an IRawJsonProvider overload,
+		// does not compile without it.
+		var smallerJsonAssembly = Assembly.GetAssembly(typeof(Beamable.Serialization.SmallerJSON.IRawJsonProvider));
+		state.AdditionalReferences.Add(smallerJsonAssembly!);
 	}
 
 	public void Dispose()

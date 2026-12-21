@@ -28,6 +28,17 @@ public class LocalStackRunState
 	/// it. Kept while any of the steps it changes runs, so a later run can't mix modes or names with them.</summary>
 	public string remoteMsHost;
 
+	/// <summary>With <c>:remote-ms</c>, what <c>stop</c> needs to delete the services this stack deployed
+	/// (<see cref="RemoteMicroservices.DeleteServices"/>): the tunnel role, the region, and the target whose saved login
+	/// names the CID.</summary>
+	public string remoteMsRoleArn;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsRegion;
+
+	/// <inheritdoc cref="remoteMsRoleArn"/>
+	public string remoteMsTarget;
+
 	/// <summary>The steps that run on another port than their settings say (theirs was taken), by name: a later run
 	/// that carries them over points what it launches at them again (see <c>LocalStackPorts</c>).</summary>
 	public Dictionary<string, int> ports;
@@ -118,7 +129,7 @@ public static class LocalStackLiveness
 	{
 		"java", "javaw", "node", "dotnet", "beam", "Beamable.Tools",
 		"BeamableGateway", "BeamableMessageRailRuntime", "BeamableJourneyRuntime",
-		"BeamableSegmentationRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime",
+		"BeamableSegmentationRuntime", "BeamableWorkerRuntime", "BeamableAnalyticsLoader", "BeamableBundleRuntime",
 		"BeamableDatasetRuntime"
 	};
 
@@ -675,9 +686,11 @@ public static class LocalStackControl
 	public static string DirFor(string runStatePath) =>
 		Path.Combine(Path.GetDirectoryName(runStatePath) ?? ".", DirName);
 
-	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time.</summary>
+	/// <summary>Sends <paramref name="request"/> and waits for the answer; null when none came in time, or when
+	/// <paramref name="answererAlive"/> says the run that would answer has exited (it can be tearing down after
+	/// acknowledging a stop, and then never answers).</summary>
 	public static async Task<LocalStackControlResponse> Ask(string runStatePath, LocalStackControlRequest request, TimeSpan timeout,
-		CancellationToken token)
+		CancellationToken token, Func<bool> answererAlive = null)
 	{
 		var dir = DirFor(runStatePath);
 		Directory.CreateDirectory(dir);
@@ -693,6 +706,8 @@ public static class LocalStackControl
 			while (DateTime.UtcNow < deadline)
 			{
 				token.ThrowIfCancellationRequested();
+				// Checked first, so an answer written just before the run exited still counts.
+				var gone = answererAlive != null && !answererAlive();
 				if (File.Exists(responseFile))
 				{
 					try
@@ -703,6 +718,11 @@ public static class LocalStackControl
 					{
 						// Still being written.
 					}
+				}
+
+				if (gone)
+				{
+					return null;
 				}
 
 				await Task.Delay(250, token);
@@ -777,8 +797,9 @@ public static class LocalStackControl
 
 	/// <summary>
 	/// The build steps that build what <paramref name="step"/> runs: the one named after it (<c>build: c# gateway</c>
-	/// for <c>c# gateway</c>), otherwise the ones of its kind before it (<c>build: scala</c> for a Scala service,
-	/// <c>build: portal deps</c> for the portal, <c>build: microservices</c> for a microservice).
+	/// for <c>c# gateway</c>), otherwise the one whose required output is the binary it runs (the worker's role
+	/// steps share <c>build: c# worker runtime</c>), otherwise the ones of its kind before it (<c>build: scala</c>
+	/// for a Scala service, <c>build: portal deps</c> for the portal, <c>build: microservices</c> for a microservice).
 	/// </summary>
 	public static List<LocalStackStep> BuildsFor(LocalStackStep step, IReadOnlyList<LocalStackStep> steps, Func<LocalStackStep, IEnumerable<string>> tagsOf)
 	{
@@ -786,12 +807,33 @@ public static class LocalStackControl
 		var named = steps.Where(s => s.build && string.Equals(s.name, "build: " + step.name, StringComparison.OrdinalIgnoreCase)).ToList();
 		if (named.Count > 0) return named;
 
+		var binary = BinaryRunBy(step);
+		var producing = binary == null
+			? new List<LocalStackStep>()
+			: steps.Where(s => s.build && string.Equals(s.requiredOutput, binary, StringComparison.Ordinal)).ToList();
+		if (producing.Count > 0) return producing;
+
 		var kinds = tagsOf(step).Where(t => t is "scala" or "portal" or LocalStackStacks.MicroservicesTag).ToList();
 		var index = steps.ToList().IndexOf(step);
 		return steps.Take(index < 0 ? steps.Count : index)
 			.Where(s => s.build && tagsOf(s).Any(t => kinds.Contains(t, StringComparer.OrdinalIgnoreCase))
 			            && !s.name.StartsWith("build: c# ", StringComparison.OrdinalIgnoreCase))
 			.ToList();
+	}
+
+	/// <summary>The path of the binary a step launches from its working directory (<c>./name</c> or <c>name.exe</c>), or
+	/// null when its command is not a file there.</summary>
+	private static string BinaryRunBy(LocalStackStep step)
+	{
+		if (string.IsNullOrEmpty(step.workingDirectory) || string.IsNullOrEmpty(step.command) || step.beam || step.shell)
+		{
+			return null;
+		}
+
+		var command = step.command.StartsWith("./", StringComparison.Ordinal) ? step.command[2..] : step.command;
+		return command.Contains('/') || command.Contains('\\') || command.Contains('$')
+			? null
+			: Path.Combine(step.workingDirectory, command);
 	}
 
 	private static string LabelOf(LocalStackStep step) =>

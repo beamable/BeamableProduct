@@ -802,7 +802,9 @@ public class LocalStackInitWebRegistryTests : CLITest
 		var dir = Path.Combine(WorkingDir, "slow");
 		Directory.CreateDirectory(dir);
 		var pidFile = Path.Combine(WorkingDir, "slow.pid");
-		AddBuildStep("build: slow", dir, $"Set-Content -Path '{pidFile}' -Value $PID; Start-Sleep -Seconds 120", timeout: 3);
+		// The timeout has to leave PowerShell time to start and write its pid: on a busy CI runner that alone has taken
+		// more than 3 seconds, and the build was then stopped before the pid file this test reads existed.
+		AddBuildStep("build: slow", dir, $"Set-Content -Path '{pidFile}' -Value $PID; Start-Sleep -Seconds 120", timeout: 15);
 		Run("local", "create", "slow", "--quiet", "--include", "build: slow");
 
 		try
