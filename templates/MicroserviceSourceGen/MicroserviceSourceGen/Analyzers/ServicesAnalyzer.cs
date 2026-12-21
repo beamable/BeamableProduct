@@ -634,13 +634,13 @@ public class ServicesAnalyzer : DiagnosticAnalyzer
 			
 			foreach (ITypeSymbol typeMember in namedTypeSymbol.TypeArguments)
 			{
-				ValidateSerializableAttributeOnSymbol(compilation, reportDiagnostic, typeMember, isBlueprintCompatible, fallbackLocation, processedTypes);
+				ValidateSerializableAttributeOnSymbol(compilation, reportDiagnostic, typeMember, isBlueprintCompatible, fallbackLocation, processedTypes, parameterName);
 			}
 		}
 
 		if (typeSymbol is IArrayTypeSymbol arrayTypeSymbol)
 		{
-			ValidateSerializableAttributeOnSymbol(compilation, reportDiagnostic, arrayTypeSymbol.ElementType, isBlueprintCompatible, fallbackLocation, processedTypes);
+			ValidateSerializableAttributeOnSymbol(compilation, reportDiagnostic, arrayTypeSymbol.ElementType, isBlueprintCompatible, fallbackLocation, processedTypes, parameterName);
 			return;
 		}
 		
@@ -671,7 +671,8 @@ public class ServicesAnalyzer : DiagnosticAnalyzer
 
 		var diagnostic = string.IsNullOrWhiteSpace(parameterName)
 			? Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeOnType, location, typeSymbol.Name)
-			: Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeForArgument, location, typeSymbol.Name, parameterName);
+			: Diagnostic.Create(Diagnostics.Srv.MissingSerializableAttributeForArgument,
+				Diagnostics.GetValidLocation(fallbackLocation, compilation, location), typeSymbol.Name, parameterName);
 		reportDiagnostic.Invoke(diagnostic);
 	}
 

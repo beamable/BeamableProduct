@@ -148,7 +148,7 @@ public static class Diagnostics
 		public static readonly DiagnosticDescriptor MissingSerializableAttributeForArgument
 			= new(MISSING_SERIALIZABLE_ATTRIBUTE_FOR_ARGUMENT_ID,
 				"Argument type is not serializable",
-				$"Type of argument '{{1}}' must be serializable or have [BeamGenerateSchema] attribute. Either add the [Serializable] attribute to type '{{0}}' or use different type.",
+				"Argument '{1}' uses non-serializable type '{0}'. Add [Serializable] to '{0}' or use a supported type.",
 				Category_Services,
 				DiagnosticSeverity.Error,
 				helpLinkUri: DocsPageHelper.GetCliDocsPageUrl($"{TROUBLESHOOTING_GUIDE_BASE_URL}#missing-serializable-attribute-on-type", Constants.CLI_CURRENT_DOCS_VERSION),

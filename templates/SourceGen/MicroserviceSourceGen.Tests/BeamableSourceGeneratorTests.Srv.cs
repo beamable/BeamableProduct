@@ -738,6 +738,80 @@ public enum OtherNonSerializableEnum {
 		await ctx.RunAsync();
 	}
 	
+	[Theory]
+	[InlineData("Payload")]
+	[InlineData("List<Payload>")]
+	[InlineData("Payload[]")]
+	public async Task Test_Diagnostic_Srv_MissingSerializableOnArgument(string parameterType)
+	{
+		var userCode = $$"""
+			using Beamable.Server;
+			using Beamable.Common;
+			using System.Collections.Generic;
+
+			namespace TestNamespace;
+
+			public class Payload { }
+
+			[Microservice("MyMicroservice")]
+			public partial class MyMicroservice : Microservice
+			{
+				[ClientCallable]
+				public void Send({{parameterType}} {|#0:items|}) { }
+			}
+			""";
+
+		var ctx = new CSharpAnalyzerTest<ServicesAnalyzer, DefaultVerifier>();
+		ctx.ExpectedDiagnostics.Add(
+			new DiagnosticResult(Diagnostics.Srv.MissingSerializableAttributeForArgument)
+				.WithLocation(0)
+				.WithArguments("Payload", "items")
+				.WithMessage("Argument 'items' uses non-serializable type 'Payload'. Add [Serializable] to 'Payload' or use a supported type."));
+
+		PrepareForRun(ctx, userCode);
+		await ctx.RunAsync(TestContext.Current.CancellationToken);
+	}
+
+	[Fact]
+	public async Task Test_Diagnostic_Srv_BeamGenerateSchemaDoesNotReplaceSerializableOnArgument()
+	{
+		const string UserCode = """
+			using Beamable.Server;
+			using Beamable.Common;
+
+			namespace TestNamespace;
+
+			[Beamable.BeamGenerateSchema]
+			public class {|#0:SchemaOnly|} { }
+
+			[System.Serializable]
+			public class SerializablePayload { }
+
+			[Microservice("MyMicroservice")]
+			public partial class MyMicroservice : Microservice
+			{
+				[ClientCallable]
+				public void Send(SchemaOnly {|#1:items|}) { }
+
+				[ClientCallable]
+				public void SendValid(SerializablePayload items) { }
+			}
+			""";
+
+		var ctx = new CSharpAnalyzerTest<ServicesAnalyzer, DefaultVerifier>();
+		ctx.ExpectedDiagnostics.Add(
+			new DiagnosticResult(Diagnostics.Srv.MissingSerializableAttributeOnType)
+				.WithLocation(0)
+				.WithArguments("SchemaOnly"));
+		ctx.ExpectedDiagnostics.Add(
+			new DiagnosticResult(Diagnostics.Srv.MissingSerializableAttributeForArgument)
+				.WithLocation(1)
+				.WithArguments("SchemaOnly", "items"));
+
+		PrepareForRun(ctx, UserCode);
+		await ctx.RunAsync(TestContext.Current.CancellationToken);
+	}
+
 	[Fact]
 	public async Task Test_Diagnostic_Srv_PropertiesFoundInSerializableTypes()
 	{
