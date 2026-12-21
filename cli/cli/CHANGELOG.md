@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beam unity release-shared-code` refuses an `--extra-source` destination, or a package relative path, that leads outside its target folder.
 - `content history` and `content snapshot` no longer hang forever on a zero-byte content, history or changelist file. A file that stays empty or locked is read five times, 250 ms apart, and then the command fails with an error that names the file. `content ps` already gave up after five reads; it now waits 250 ms between them instead of 25 ms.
 - Stopping a stack operation that is still running from the local stack page no longer fails now and then on Windows with "The handle is invalid".
+- Stop on the local stack page no longer starts while the command it interrupts is still running. When that command, or a process it started, cannot be ended, or has not exited after 5 seconds, Stop is refused with the reason and the command stays the current operation.
 
 ### Added
 
