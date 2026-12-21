@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -83,6 +84,7 @@ namespace Beamable.Server.PullSources
 				// Before anything is sent: a cursor that cannot be kept would bring the same records every run.
 				var next = new SyncState { Cursor = cursor, LastRunAt = now, LastRunRecords = batches.Sum(b => b.Records.Count) };
 				next.CheckFits();
+				foreach (var batch in batches) CheckFits(batch);
 				foreach (var batch in batches) await Send(requester, kind, source.id, batch);
 				state = next;
 			}
@@ -103,6 +105,20 @@ namespace Beamable.Server.PullSources
 				throw;
 			}
 			await state.Save(requester, source.id);
+		}
+
+		/// <summary>The most the events inlet takes in one request.</summary>
+		public const int MaxBatchBytes = 16 * 1024 * 1024;
+
+		/// <summary>Throws when the batch, as it is sent, is more than the inlet takes: it would be refused on every run.</summary>
+		private static void CheckFits(Batch batch)
+		{
+			const double mib = 1024 * 1024;
+			var bytes = JsonSerializer.SerializeToUtf8Bytes(batch.Records).Length;
+			if (bytes > MaxBatchBytes)
+				throw new PullSourceException(string.Format(CultureInfo.InvariantCulture,
+					"The batch for {0} is {1:0.0} MiB, and the inlet takes {2:0} at most: pull a shorter period.",
+					batch.Period, bytes / mib, MaxBatchBytes / mib));
 		}
 
 		/// <summary>

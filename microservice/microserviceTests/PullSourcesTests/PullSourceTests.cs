@@ -202,6 +202,21 @@ public class PullSourceTests
 	}
 
 	[Test]
+	public void A_batch_larger_than_the_inlet_takes_sends_nothing_and_says_so()
+	{
+		var requester = new FakeRequester(SourceJson(cursor: "c1"));
+		var large = new Batch("2026-01-02", new List<Dictionary<string, object>> { new() { ["blob"] = new string('x', 17 * 1024 * 1024) } });
+
+		Assert.CatchAsync<PullSourceException>(() => PullSource.Run(
+			requester, "s1", Now, "sample", (_, _) => Task.FromResult((Batches.Append(large).ToList(), "c2"))));
+
+		Assert.That(requester.Sent, Is.Empty);
+		var state = requester.SavedState();
+		Assert.That(state.Cursor, Is.EqualTo("c1"));
+		Assert.That(state.LastRunError, Does.Contain("2026-01-02").And.Contain("17.0 MiB"));
+	}
+
+	[Test]
 	public void A_batch_key_is_the_kind_source_period_and_sha256_of_the_body()
 	{
 		// sha256 of the UTF-8 body, from: printf '%s' '[{"city":"Zürich"}]' | sha256sum
