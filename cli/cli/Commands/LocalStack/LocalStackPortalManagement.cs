@@ -235,8 +235,7 @@ public class LocalStackManagementApi : ILocalWebApi
 	readonly string _settingsPath;
 	readonly string _runStatePath;
 	readonly CliJobRunner _jobs = new(Array.Empty<string>());
-	readonly object _operationLock = new();
-	LocalStackManagementOperation _operation;
+	readonly LocalStackOperationSlot _operations = new();
 	WorkspaceServices _services;
 
 	public LocalStackManagementApi(CommandArgs args)
@@ -276,7 +275,7 @@ public class LocalStackManagementApi : ILocalWebApi
 			case ("POST", "steps", 3):
 				return StartOperation(parts[2], StepArgs(parts[1], parts[2]));
 			case ("GET", "operation", 1):
-				lock (_operationLock) return _operation?.ToView();
+				return _operations.Current?.ToView();
 			case (_, "jobs", _):
 				return _jobs.Dispatch(method, parts, query, body, BuildArgs);
 			default:
@@ -413,7 +412,7 @@ public class LocalStackManagementApi : ILocalWebApi
 	object Status()
 	{
 		var snapshot = LocalStackPsCommand.Snapshot(_runStatePath).GetAwaiter().GetResult();
-		lock (_operationLock) return new { stack = snapshot, operation = _operation?.ToView(), grafana = Grafana(snapshot) };
+		return new { stack = snapshot, operation = _operations.Current?.ToView(), grafana = Grafana(snapshot) };
 	}
 
 	/// <summary>
@@ -612,23 +611,70 @@ public class LocalStackManagementApi : ILocalWebApi
 	/// </summary>
 	object StartOperation(string op, string[] commandArgs, bool preempt = false)
 	{
-		lock (_operationLock)
+		return _operations.Start(op, preempt, () =>
+		{
+			var (exe, leading) = LocalStackRunCommand.ResolveBeam(_args);
+			// --no-redirect: run this same CLI, not a version the workspace's tool manifest pins. --pretty: readable
+			// progress lines for the page, where a child without a terminal would print JSON and no info lines.
+			var fullArgs = leading.Concat(commandArgs).Concat(new[] { "--no-redirect", "--quiet", "--pretty" }).ToArray();
+			return LocalStackManagementOperation.Start(op, exe, fullArgs, _args.ConfigService.WorkingDirectory,
+				"beam " + string.Join(" ", commandArgs.Select(a => a.Contains(' ') ? $"\"{a}\"" : a)));
+		}).ToView();
+	}
+}
+
+/// <summary>The one stack operation the local stack page runs at a time.</summary>
+internal sealed class LocalStackOperationSlot
+{
+	readonly object _lock = new();
+	LocalStackManagementOperation _operation;
+
+	/// <summary>The operation started last, running or finished; null before the first one.</summary>
+	public LocalStackManagementOperation Current
+	{
+		get
+		{
+			lock (_lock) return _operation;
+		}
+	}
+
+	/// <summary>
+	/// Starts an operation with <paramref name="start"/> and makes it the current one. Refused while another one
+	/// runs, unless <paramref name="preempt"/>: then that one is ended first. When it cannot be ended it stays the
+	/// current one and nothing is started, so two commands never act on the same stack.
+	/// </summary>
+	public LocalStackManagementOperation Start(string op, bool preempt, Func<LocalStackManagementOperation> start)
+	{
+		lock (_lock)
 		{
 			if (_operation is { finished: false })
 			{
 				if (!preempt || _operation.op == op)
 					throw new LocalWebRequestException(409, $"`{_operation.commandLine}` is still running.");
-				_operation.Cancel();
+				try
+				{
+					_operation.Cancel();
+				}
+				catch (LocalStackOperationCancelException e)
+				{
+					throw new LocalWebRequestException(409, e.Message);
+				}
 			}
 
-			var (exe, leading) = LocalStackRunCommand.ResolveBeam(_args);
-			// --no-redirect: run this same CLI, not a version the workspace's tool manifest pins. --pretty: readable
-			// progress lines for the page, where a child without a terminal would print JSON and no info lines.
-			var fullArgs = leading.Concat(commandArgs).Concat(new[] { "--no-redirect", "--quiet", "--pretty" }).ToArray();
-			_operation = LocalStackManagementOperation.Start(op, exe, fullArgs, _args.ConfigService.WorkingDirectory,
-				"beam " + string.Join(" ", commandArgs.Select(a => a.Contains(' ') ? $"\"{a}\"" : a)));
-			return _operation.ToView();
+			_operation = start();
+			return _operation;
 		}
+	}
+}
+
+/// <summary>
+/// <see cref="LocalStackManagementOperation.Cancel"/> could not end the command, or not all of it: the command, or a
+/// process it started, may still be running.
+/// </summary>
+public class LocalStackOperationCancelException : Exception
+{
+	public LocalStackOperationCancelException(string message, Exception inner) : base(message, inner)
+	{
 	}
 }
 
@@ -645,7 +691,15 @@ public class LocalStackManagementOperation
 	public int exitCode;
 
 	readonly Queue<string> _output = new();
+	readonly object _processLock = new();
+	readonly ManualResetEventSlim _done = new(false);
 	Process _process;
+
+	/// <summary>How <see cref="Cancel"/> ends the command. A field so a test can make it fail.</summary>
+	internal Action<Process> KillProcess = process => process.Kill(entireProcessTree: true);
+
+	/// <summary>How long <see cref="Cancel"/> waits for the command to exit after ending it.</summary>
+	internal TimeSpan CancelWait = TimeSpan.FromSeconds(5);
 
 	public static LocalStackManagementOperation Start(string op, string exe, string[] args, string workingDirectory, string commandLine)
 	{
@@ -675,10 +729,16 @@ public class LocalStackManagementOperation
 			// The last output lines arrive after Exited; WaitForExit drains them first. Bounded: the steps `run --detach`
 			// leaves running inherit the output pipes, so they may never reach end of file.
 			process.WaitForExit(TimeSpan.FromSeconds(2));
-			operation.exitCode = process.ExitCode;
-			operation.finishedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-			operation.finished = true;
-			process.Dispose();
+			// Under the lock: Cancel must not use the process while it is being disposed.
+			lock (operation._processLock)
+			{
+				operation.exitCode = process.ExitCode;
+				operation.finishedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+				operation.finished = true;
+				process.Dispose();
+			}
+
+			operation._done.Set();
 		};
 		process.Start();
 		process.BeginOutputReadLine();
@@ -687,19 +747,51 @@ public class LocalStackManagementOperation
 	}
 
 	/// <summary>Ends the command and every process it started, and waits a few seconds for it to exit.</summary>
+	/// <exception cref="LocalStackOperationCancelException">
+	/// A process could not be ended, or the command had not exited when the wait ran out.
+	/// </exception>
 	public void Cancel()
 	{
-		if (finished) return;
-		Add("Ended by Stop.");
-		try
+		Exception killFailure = null;
+		lock (_processLock)
 		{
-			_process.Kill(entireProcessTree: true);
-			_process.WaitForExit(TimeSpan.FromSeconds(5));
+			if (finished)
+			{
+				return;
+			}
+
+			try
+			{
+				KillProcess(_process);
+			}
+			catch (InvalidOperationException)
+			{
+				// No process left to end: it exited meanwhile. The wait below still has to see it finish.
+			}
+			catch (Exception e)
+			{
+				// Kill leaves out a process that has already exited, so this one could not be ended: a Win32Exception
+				// for the command itself, an AggregateException for any process of its tree.
+				killFailure = e;
+			}
 		}
-		catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
+
+		// Not Process.WaitForExit: the Exited handler disposes the process, and on Windows a wait that starts during
+		// that disposal fails with "The handle is invalid". The handler signals when it is done instead.
+		var exited = _done.Wait(CancelWait);
+		if (killFailure == null && exited)
 		{
-			// It exited meanwhile.
+			Add("Ended by Stop.");
+			return;
 		}
+
+		var message = killFailure == null
+			? $"`{commandLine}` had not exited {CancelWait.TotalSeconds:0.#} seconds after Stop ended it, so it may still be running."
+			: exited
+				? $"Stop could not end every process `{commandLine}` started: {killFailure.Message}"
+				: $"Stop could not end `{commandLine}`, which is still running: {killFailure.Message}";
+		Add(message);
+		throw new LocalStackOperationCancelException(message, killFailure);
 	}
 
 	void Add(string line)

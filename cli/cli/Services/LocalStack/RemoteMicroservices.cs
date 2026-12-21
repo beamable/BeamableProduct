@@ -967,8 +967,19 @@ public static class RemoteMicroservices
 	/// <inheritdoc cref="DeleteServices(string, string, string)"/>
 	/// <returns>The services deleted (or already being deleted).</returns>
 	internal static List<string> DeleteServices(string roleArn, string region, string cid, string aws,
-		Func<string, string, string, AwsPreflightService.CliOutcome> run, TimeSpan budget)
+		Func<string, string, string, AwsPreflightService.CliOutcome> run, TimeSpan budget) =>
+		DeleteServices(roleArn, region, cid, aws, run, budget, out _);
+
+	/// <inheritdoc cref="DeleteServices(string, string, string)"/>
+	/// <param name="worker">
+	/// The task that makes the aws calls. Past the budget it outlives this method by the call it was in; a test waits
+	/// for it to see that no other call followed.
+	/// </param>
+	/// <returns>The services deleted (or already being deleted).</returns>
+	internal static List<string> DeleteServices(string roleArn, string region, string cid, string aws,
+		Func<string, string, string, AwsPreflightService.CliOutcome> run, TimeSpan budget, out Task worker)
 	{
+		worker = Task.CompletedTask;
 		var deleted = new List<string>();
 		if (string.IsNullOrEmpty(roleArn))
 		{
@@ -1080,6 +1091,7 @@ public static class RemoteMicroservices
 				}
 			}
 		});
+		worker = work;
 
 		try
 		{
