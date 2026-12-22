@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A microservice can pull records from an outside provider into an analytics source with `PullSource.Run` (`Beamable.Server.PullSources`), which resumes from the source's saved cursor, sends each period once under an idempotency key, and records the run on the source. A batch of values that are reported again, such as a day's totals, is sent with no key (`keyed: false`) and lands on every run. A failed run's message is kept on the source only when it is a `PullSourceException`. A run with a batch above the 16 MiB the events inlet takes sends nothing and says which period is too large.
+
 ### Changed
 
 - SmallerJSON (`Beamable.Serialization.SmallerJSON`) moved out of `Beamable.Common` and into its own NuGet package, `Beamable.SmallerJSON`, which is released together with `Beamable.Common` and has the same version. `Beamable.Common` depends on it and forwards the types, so microservices need no changes.
@@ -26,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A whole number above `long.MaxValue`, up to `ulong.MaxValue`, is read exactly, as a `ulong`. Before, it was read as a `double` and could come back as a different number. In an untyped JSON tree such a number is now a `ulong`, so take numbers of a tree with `Convert.ToDouble` or `Convert.ToUInt64` and not with a cast.
 - `BatchAccountsHelper` takes a `ulong` as a stat value: as a whole number when it fits a `long`, as a `double` above that. Before, it threw `ArgumentException`.
 - A zone microservice can use the requester outside a request, such as in its `[InitializeServices]` hook. Resolving `IBeamableRequester` there failed with `Service not found RequestContext`.
+- A generated API model with an array of free-form objects, such as a dataset's `connector.recent`, reads each record with its values as they are. Reading one failed with `IndexOutOfRangeException`.
 
 ## [7.4.1]
 

@@ -1980,6 +1980,30 @@ namespace Beamable.Serialization
 					target = data;
 					return true;
 				}
+				else if (d != null && typeof(IDictionary).IsAssignableFrom(elemType))
+				{
+					// a map as an element: each value is made as the map's value type.
+					Type valueType = typeof(object);
+					foreach (var i in elemType.GetInterfaces())
+					{
+						if (i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>))
+						{
+							valueType = i.GetGenericArguments()[1];
+						}
+					}
+
+					var map = (IDictionary)CreateInstance(elemType);
+					foreach (var kvp in d)
+					{
+						object value = null;
+						if (CreateElemType(valueType, kvp.Value, ref value))
+						{
+							map[kvp.Key] = value;
+						}
+					}
+					target = map;
+					return true;
+				}
 				else if (elemType.IsPrimitive && dataType.IsPrimitive)
 				{
 					target = Convert.ChangeType(data, elemType);
