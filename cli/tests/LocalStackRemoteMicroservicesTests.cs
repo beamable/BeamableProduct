@@ -185,6 +185,34 @@ public class LocalStackRemoteMicroservicesTests
 		Assert.That(runtime["ASPNETCORE_URLS"], Is.EqualTo("http://localhost:5060"), "the template's own settings stay");
 	}
 
+	/// <summary>With the bundles module in the worker, the deploy settings go to the process whose entry runs it, and
+	/// to no other worker process.</summary>
+	[Test]
+	public void Apply_GivesTheWorkerEntryThatRunsBundlesTheDeploySettings()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-remote-ms-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			File.WriteAllText(Path.Combine(worker, "services.json"),
+				"[{\"name\":\"worker\",\"modules\":[\"journey\"]},{\"name\":\"worker-bundles\",\"modules\":[\"bundles\"]}]");
+			var config = TemplateConfig(apiDir);
+
+			RemoteMicroservices.Apply(config.steps, Settings("justin"));
+
+			Assert.That(config.steps.Any(s => s.name == RemoteMicroservices.BundleRuntimeStepName), Is.False);
+			Assert.That(Step(config, "c# worker-bundles").environment["BEAMABLE_Beamo__DockerRegistryHostAndPort"],
+				Is.EqualTo("justin-registry.ms.example.com:443"));
+			Assert.That(Step(config, "c# worker").environment.ContainsKey("BEAMABLE_Beamo__DockerRegistryHostAndPort"), Is.False);
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
 	[Test]
 	public void Apply_WithoutTheBundleRuntime_StillApplies()
 	{
