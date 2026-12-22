@@ -66,6 +66,13 @@ export interface StandaloneRequesterProps {
   environment?: BeamEnvironmentName;
   /** The custom `HttpRequester` to use for the API requests. If not provided, a default one will be used. */
   requester?: HttpRequester;
+  /**
+   * How long a request may take before it is aborted, in milliseconds.
+   * @remarks
+   * Applies to the default requester only. It is ignored when a custom `requester` is given.
+   * @defaultValue 10000
+   */
+  timeout?: number;
   /** The custom `TokenStorage` to use for the API requests. If not provided, a default one will be used. */
   tokenStorage?: TokenStorage;
   /** Unique tag for instance-specific token storage synchronization. */
@@ -89,7 +96,8 @@ export interface StandaloneRequesterProps {
 export function createStandaloneRequester(
   props: StandaloneRequesterProps,
 ): HttpRequester {
-  const baseRequester = props.requester ?? new BaseRequester();
+  const baseRequester =
+    props.requester ?? new BaseRequester({ timeout: props.timeout });
   baseRequester.baseUrl = BeamEnvironment.get(
     props.environment ?? 'prod',
   ).apiUrl;
