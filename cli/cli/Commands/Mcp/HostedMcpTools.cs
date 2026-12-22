@@ -1,4 +1,5 @@
 using cli.Commands.Mcp;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -21,6 +22,9 @@ public class HostedMcpTools
 	public const string Prefix = "beam_platform_";
 
 	private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(1);
+	// How long a tool listing waits for the hosted server before answering with the local tools alone.
+	private static readonly TimeSpan ListWait = TimeSpan.FromSeconds(10);
+	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
 	private readonly McpToolExecutor _executor;
 	private readonly SemaphoreSlim _clientLock = new(1, 1);
@@ -39,23 +43,60 @@ public class HostedMcpTools
 		_executor = executor;
 	}
 
+	/// <summary>
+	/// The hosted tools for the client's listing, next to the local ones. Any failure, a timeout included, leaves them
+	/// out rather than failing the listing; a hosted server slower than <see cref="ListWait"/> is left out too, and the
+	/// client is told to list again once it answers.
+	/// </summary>
 	public async ValueTask<ListToolsResult> ListAsync(RequestContext<ListToolsRequestParams> context, CancellationToken ct)
 	{
+		// Not bound to this request, so a listing that outlasts ListWait can finish in the background.
+		var listing = ListHosted(context.Server);
 		try
 		{
-			var client = await GetClient(context.Server, ct);
-			var tools = await client.ListToolsAsync(cancellationToken: ct);
+			var tools = await listing.WaitAsync(ListWait, ct);
 			Volatile.Write(ref _missing, 0);
-			return new ListToolsResult
-			{
-				Tools = tools.Select(t => Renamed(t.ProtocolTool)).ToList()
-			};
+			return new ListToolsResult { Tools = tools };
 		}
-		catch (Exception e) when (e is not OperationCanceledException)
+		catch (Exception e) when (!ct.IsCancellationRequested)
 		{
 			Volatile.Write(ref _missing, 1);
 			await Console.Error.WriteLineAsync($"beam mcp: hosted Beamable tools unavailable: {e.Message}");
+			if (e is TimeoutException)
+			{
+				_ = NotifyWhenListed(listing, context.Server);
+			}
+
 			return new ListToolsResult { Tools = new List<Tool>() };
+		}
+	}
+
+	private async Task<List<Tool>> ListHosted(McpServer server)
+	{
+		var client = await GetClient(server, CancellationToken.None);
+		try
+		{
+			var tools = await client.ListToolsAsync();
+			return tools.Select(t => Renamed(t.ProtocolTool)).ToList();
+		}
+		catch (Exception e) when (e is not McpException)
+		{
+			await Forget(client);
+			throw;
+		}
+	}
+
+	private async Task NotifyWhenListed(Task listing, McpServer server)
+	{
+		try
+		{
+			await listing;
+			Volatile.Write(ref _missing, 0);
+			await server.SendNotificationAsync(NotificationMethods.ToolListChangedNotification);
+		}
+		catch (Exception)
+		{
+			// Already reported as unavailable; AfterCommand tries again.
 		}
 	}
 
@@ -100,17 +141,28 @@ public class HostedMcpTools
 			return Error($"Unknown tool '{name}'.");
 		}
 
+		McpClient client = null;
 		try
 		{
-			var client = await GetClient(context.Server, ct);
+			client = await GetClient(context.Server, ct);
 			return await client.CallToolAsync(new CallToolRequestParams
 			{
 				Name = name.Substring(Prefix.Length),
 				Arguments = context.Params.Arguments
 			}, ct);
 		}
-		catch (Exception e) when (e is not OperationCanceledException)
+		catch (McpException e)
 		{
+			return Error($"The hosted Beamable MCP server refused the call: {e.Message}");
+		}
+		catch (Exception e) when (!ct.IsCancellationRequested)
+		{
+			// A timeout too: only the client's own cancellation is passed on.
+			if (client != null)
+			{
+				await Forget(client);
+			}
+
 			return Error($"The hosted Beamable MCP server could not be reached: {e.Message}");
 		}
 	}
@@ -153,7 +205,10 @@ public class HostedMcpTools
 				_client = null;
 			}
 
-			var http = new HttpClient(new BearerHandler(this) { InnerHandler = new HttpClientHandler() });
+			var http = new HttpClient(new BearerHandler(this)
+			{
+				InnerHandler = new SocketsHttpHandler { ConnectTimeout = ConnectTimeout }
+			});
 			var transport = new HttpClientTransport(new HttpClientTransportOptions
 			{
 				Endpoint = new Uri(token.mcpUrl),
@@ -163,6 +218,31 @@ public class HostedMcpTools
 			_client = await McpClient.CreateAsync(transport, cancellationToken: ct);
 			_clientUrl = token.mcpUrl;
 			return _client;
+		}
+		finally
+		{
+			_clientLock.Release();
+		}
+	}
+
+	/// <summary>Drops a client whose request failed, so the next call connects afresh.</summary>
+	private async Task Forget(McpClient failed)
+	{
+		await _clientLock.WaitAsync();
+		try
+		{
+			if (_client != failed)
+			{
+				return;
+			}
+
+			_client = null;
+			_clientUrl = null;
+			await failed.DisposeAsync();
+		}
+		catch (Exception)
+		{
+			// Disposing a broken connection may fail too; it is dropped either way.
 		}
 		finally
 		{
