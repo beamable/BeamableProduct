@@ -12,8 +12,9 @@ namespace cli.Mcp;
 /// Mirrors the tools of Beamable's hosted MCP server (knowledge, guides, SDK code search, platform operations)
 /// as <c>beam_platform_*</c> tools of the local server, called as the workspace's signed-in user.
 /// The hosted server is reached with a token from <see cref="McpPlatformTokenCommand"/>, swapped again shortly
-/// before it expires. When there is no workspace, no sign-in or no hosted server, the tools are simply missing;
-/// <see cref="RetryIfMissing"/> tries again after a local tool call and tells the client its tool list changed.
+/// before it expires, and after every <c>beam_exec</c> (<see cref="AfterCommand"/>), which may have signed in as someone
+/// else or changed the host. When there is no workspace, no sign-in or no hosted server, the tools are simply missing;
+/// <see cref="AfterCommand"/> tries again and tells the client its tool list changed.
 /// </summary>
 public class HostedMcpTools
 {
@@ -25,11 +26,13 @@ public class HostedMcpTools
 	private readonly SemaphoreSlim _clientLock = new(1, 1);
 	private readonly SemaphoreSlim _tokenLock = new(1, 1);
 	private McpClient _client;
+	private string _clientUrl;
 	private McpPlatformTokenCommandResult _token;
 	private DateTimeOffset _tokenExpires;
-	// 1 while the last listing left the hosted tools out; 1 while a retry runs.
+	// 1 while the last listing left the hosted tools out; 1 while a retry runs; 1 once a command ran since the token.
 	private int _missing;
 	private int _retrying;
+	private int _stale;
 
 	public HostedMcpTools(McpToolExecutor executor)
 	{
@@ -57,12 +60,14 @@ public class HostedMcpTools
 	}
 
 	/// <summary>
-	/// After a local tool call (e.g. <c>beam login</c> or <c>beam init</c> through <c>beam_exec</c>): when the hosted
-	/// tools were left out of the last listing, connects in the background and, once connected, sends
+	/// After a <c>beam_exec</c> (e.g. <c>beam login</c>, <c>beam logout</c> or <c>beam init</c>): the next hosted call
+	/// exchanges a new token, so it runs as the workspace's current user on its current host. When the hosted tools
+	/// were left out of the last listing, connects in the background and, once connected, sends
 	/// <c>notifications/tools/list_changed</c> so the client lists the tools again. One retry at a time.
 	/// </summary>
-	public void RetryIfMissing(McpServer server)
+	public void AfterCommand(McpServer server)
 	{
+		Volatile.Write(ref _stale, 1);
 		if (Volatile.Read(ref _missing) == 0 || Interlocked.Exchange(ref _retrying, 1) == 1)
 		{
 			return;
@@ -126,19 +131,28 @@ public class HostedMcpTools
 		Content = new List<ContentBlock> { new TextContentBlock { Text = message } }
 	};
 
-	/// <summary>One client for the server's lifetime; its requests carry a current token (<see cref="BearerHandler"/>).</summary>
+	/// <summary>
+	/// One client per hosted server; its requests carry a current token (<see cref="BearerHandler"/>). When the token
+	/// names another server (the workspace's host changed), the client is replaced.
+	/// </summary>
 	private async Task<McpClient> GetClient(McpServer server, CancellationToken ct)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
 		await _clientLock.WaitAsync(ct);
 		try
 		{
-			if (_client != null)
+			var token = await GetToken(ct);
+			if (_client != null && _clientUrl == token.mcpUrl)
 			{
 				return _client;
 			}
 
-			var token = await GetToken(ct);
+			if (_client != null)
+			{
+				await _client.DisposeAsync();
+				_client = null;
+			}
+
 			var http = new HttpClient(new BearerHandler(this) { InnerHandler = new HttpClientHandler() });
 			var transport = new HttpClientTransport(new HttpClientTransportOptions
 			{
@@ -147,6 +161,7 @@ public class HostedMcpTools
 				TransportMode = HttpTransportMode.StreamableHttp
 			}, http, ownsHttpClient: true);
 			_client = await McpClient.CreateAsync(transport, cancellationToken: ct);
+			_clientUrl = token.mcpUrl;
 			return _client;
 		}
 		finally
@@ -155,15 +170,22 @@ public class HostedMcpTools
 		}
 	}
 
-	/// <summary>The current token, swapped again from the workspace's platform token shortly before it expires.</summary>
+	/// <summary>
+	/// The current token, swapped again from the workspace's platform token shortly before it expires or after a
+	/// command. <c>--no-redirect</c>: a workspace pinned to another CLI version would otherwise forward the process's
+	/// own command line (<c>mcp serve</c>) instead of this one.
+	/// </summary>
 	private async Task<McpPlatformTokenCommandResult> GetToken(CancellationToken ct)
 	{
 		await _tokenLock.WaitAsync(ct);
 		try
 		{
-			if (_token == null || DateTimeOffset.UtcNow >= _tokenExpires - RenewBefore)
+			if (Interlocked.Exchange(ref _stale, 0) == 1 || _token == null
+			    || DateTimeOffset.UtcNow >= _tokenExpires - RenewBefore)
 			{
-				var output = await _executor.ExecuteAsync("mcp platform-token");
+				// Dropped first, so a failed exchange (e.g. after a sign-out) never leaves the previous user's token.
+				_token = null;
+				var output = await _executor.ExecuteAsync("mcp platform-token --no-redirect");
 				_token = ParseToken(output);
 				_tokenExpires = DateTimeOffset.UtcNow.AddSeconds(_token.expiresIn);
 			}
@@ -207,7 +229,10 @@ public class HostedMcpTools
 		throw new InvalidOperationException(error ?? "no token for the hosted MCP server");
 	}
 
-	/// <summary>Puts a current hosted MCP token on every request, so a long session outlives each token.</summary>
+	/// <summary>
+	/// Puts a current hosted MCP token on every request, so a long session outlives each token. A token is only sent
+	/// to the server it was issued for: after a host change, a request still bound for the old one fails instead.
+	/// </summary>
 	private sealed class BearerHandler : DelegatingHandler
 	{
 		private readonly HostedMcpTools _owner;
@@ -219,7 +244,15 @@ public class HostedMcpTools
 
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
 		{
-			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await _owner.GetToken(ct)).accessToken);
+			var token = await _owner.GetToken(ct);
+			if (request.RequestUri == null
+			    || Uri.Compare(request.RequestUri, new Uri(token.mcpUrl), UriComponents.SchemeAndServer,
+				    UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
+			{
+				throw new InvalidOperationException("The workspace's Beamable host changed; call the tool again.");
+			}
+
+			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.accessToken);
 			return await base.SendAsync(request, ct);
 		}
 	}

@@ -56,7 +56,7 @@ public class McpServerBuilder
 			hostBuilder.Services
 				.AddMcpServer(options =>
 				{
-					// The hosted tools can appear later in the session (HostedMcpTools.RetryIfMissing).
+					// The hosted tools can appear later in the session (HostedMcpTools.AfterCommand).
 					options.Capabilities ??= new ServerCapabilities();
 					options.Capabilities.Tools ??= new ToolsCapability();
 					options.Capabilities.Tools.ListChanged = true;
@@ -101,7 +101,6 @@ public class BeamMcpTools
 		[Description("Command prefix to filter by, e.g. 'project', 'content', 'services'. Leave empty to list all root commands.")] string prefix = "")
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
-		_hosted?.RetryIfMissing(server);
 		return await _executor.ExecuteHelpAsync(prefix);
 	}
 
@@ -118,7 +117,6 @@ public class BeamMcpTools
 		[Description("The beam command path to get help for, e.g. 'project new microservice' or 'content publish'")] string command)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
-		_hosted?.RetryIfMissing(server);
 		return await _executor.ExecuteHelpAsync(command);
 	}
 
@@ -137,8 +135,8 @@ public class BeamMcpTools
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
 		var result = await _executor.ExecuteAsync(command);
-		// A sign-in or a new workspace may have made the hosted tools reachable.
-		_hosted?.RetryIfMissing(server);
+		// A sign-in, a sign-out or a new workspace changes who the hosted tools run as, or whether they are reachable.
+		_hosted?.AfterCommand(server);
 		return result;
 	}
 
@@ -153,7 +151,6 @@ public class BeamMcpTools
 		McpServer server,
 		[Description("Skill name to load, e.g. 'beam-create-portal-extension'. Leave empty to list all available skills.")] string skill = "")
 	{
-		_hosted?.RetryIfMissing(server);
 		return McpToolExecutor.GetSkillAsync(skill);
 	}
 
@@ -180,7 +177,6 @@ public class BeamMcpTools
 		[Description("Maximum characters to return per chunk. Capped at 65536. Defaults to 65536 if omitted or 0. Use with offset to paginate large files")] int limit = 0)
 	{
 		await McpServerBuilder.EnsureWorkspaceFromRootsAsync(server);
-		_hosted?.RetryIfMissing(server);
 		return await _executor.GetSourceCode(platform, version, filePath, offset, limit);
 	}
 }

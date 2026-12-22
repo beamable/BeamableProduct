@@ -27,7 +27,7 @@ public class McpPlatformTokenCommand
 	public const string ClientId = "beam-cli";
 	public const string Scopes = "beamable.read beamable.write";
 
-	private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+	private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
 	public override bool IsForInternalUse => true;
 
