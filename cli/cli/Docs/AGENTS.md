@@ -65,6 +65,7 @@ Load a skill before attempting complex tasks:
 - `beam-diagnose-project` — troubleshoot common local dev issues
 - `beam-build-and-deploy` — Docker build and cloud deployment
 - `beam-bundles` — publish marketplace bundles, and acquire, install, override and update them on zones
+- `beam-publish-bundles` — publish every bundle of a workspace to one environment (dev, staging, production), dependencies first, by hand or with a GitHub Actions workflow
 - `beam-create-portal-extension` — portal UI extensions
 - `beam-journey-node` — write a journey node type for the Journey Node Editor: describe/decode/encode and the Inspector for one node kind, replacing the built-in one by priority
 - `beam-login-auth` — authentication flows
