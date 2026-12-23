@@ -132,6 +132,9 @@ namespace Beamable
 	public abstract class AbsModuleConfigurationObject<TConstants> : BaseModuleConfigurationObject
 	   where TConstants : IConfigurationConstants, new()
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, BaseModuleConfigurationObject> _typeToConfig = new Dictionary<Type, BaseModuleConfigurationObject>();
 
 		public static bool Exists<TConfig>() where TConfig : BaseModuleConfigurationObject

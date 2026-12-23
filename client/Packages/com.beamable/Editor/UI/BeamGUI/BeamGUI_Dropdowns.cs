@@ -5,6 +5,9 @@ using UnityEngine;
 
 namespace Beamable.Editor.Util
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class BeamGUI
 	{
 		private class PopupTime

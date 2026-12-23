@@ -13,6 +13,9 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 	/// make an instance. A model is built once for each type by a <see cref="TypeModelCache"/>,
 	/// and does not change afterwards.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class SerializedTypeModel
 	{
 		private static readonly SerializedFieldModel[] NoFields = new SerializedFieldModel[0];

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SmallerJSON and `JsonSerializable` source now comes from the `Beamable.SmallerJSON` package. Namespaces, folders and assembly definitions are unchanged.
 - Content objects are written to JSON faster and with less memory. The JSON and its checksums are unchanged.
 - **Breaking:** `IFederatedMessageRail<T>` follows the new Message Rail federation contract: no `SendMessage`, one `MessageRailResult` per outreach id with a status from `MessageRailContract`, `MessageRailPayload.content` instead of `extraDataFed`, and `registrationData` on `UnregisterUserWithMessageRail`. See the CLI changelog.
+- **Breaking:** Removed the obsolete `BeamableConsole.AsyncCommandInProcess` property. Remove references to it and track pending work in your own command handler if needed.
 - The `beam_opened` that `AbsMailApi` reports for journey mail no longer carries `funnelType`. Every Message Rail channel has the same funnel; BI tells them apart by the event's `federationId`.
 
 ### Fixed

@@ -29,6 +29,9 @@ namespace Beamable.Reflection
 
 		public class Registry : IReflectionSystem
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			private static readonly BaseTypeOfInterest I_THIRD_PARTY_CLOUD_IDENTITY_INTERFACE = new BaseTypeOfInterest(
 				typeof(IFederationId));
 

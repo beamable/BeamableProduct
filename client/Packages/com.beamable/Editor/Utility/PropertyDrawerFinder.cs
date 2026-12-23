@@ -16,7 +16,7 @@ namespace Beamable.Editor
 	/// Finds custom property drawer for a given type.
 	/// From https://forum.unity.com/threads/solved-custompropertydrawer-not-being-using-in-editorgui-propertyfield.534968/
 	/// </summary>
-	internal static class PropertyDrawerFinder
+	internal static partial class PropertyDrawerFinder
 	{
 		struct TypeAndFieldInfo
 		{
@@ -25,7 +25,14 @@ namespace Beamable.Editor
 		}
 
 		// Rev 3, be more evil with more cache!
+#if UNITY_6000_7_OR_NEWER
+		// Keep type metadata across sessions, but rebuild potentially stateful drawers.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<int, TypeAndFieldInfo> s_PathHashVsType = new Dictionary<int, TypeAndFieldInfo>();
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<Type, PropertyDrawer> s_TypeVsDrawerCache = new Dictionary<Type, PropertyDrawer>();
 
 		/// <summary>

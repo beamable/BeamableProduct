@@ -25,6 +25,9 @@ namespace Beamable.Editor.Content
 		private const int WIDTH = 3;
 		private const int OFFSET = -10;
 		private const int MAX_VALIDATION_CACHE_ENTRIES = 512;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<ValidationCacheKey, ValidationCacheEntry>
 			_validationCache = new Dictionary<ValidationCacheKey, ValidationCacheEntry>();
 
@@ -132,6 +135,9 @@ namespace Beamable.Editor.Content
 
 		private sealed class ValidationResult
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			public static readonly ValidationResult Empty = new(Array.Empty<ContentException>(), 0);
 			public ContentException[] Exceptions { get; }
 			public int AdditionalLineCount { get; }
@@ -492,6 +498,9 @@ namespace Beamable.Editor.Content
 		}
 	}
 
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class RefEditorGUI
 	{
 		public delegate bool DefaultPropertyFieldDelegate(Rect position, SerializedProperty property, GUIContent label);

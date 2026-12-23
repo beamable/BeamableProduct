@@ -155,6 +155,10 @@ namespace Beamable.Common.Api.Content
 	public static class ContentApi
 	{
 		// TODO: This is very hacky, but it lets use inject a different service in. Replace with ServiceManager (lot of unity deps to think about)
+#if UNITY_6000_7_OR_NEWER
+		// HandleDomainReset replaces the promise at subsystem registration.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Promise<IContentApi> Instance = new Promise<IContentApi>();
 
 #if UNITY_2019_3_OR_NEWER

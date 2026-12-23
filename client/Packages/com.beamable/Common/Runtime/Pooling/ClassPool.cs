@@ -20,6 +20,9 @@ namespace Beamable.Common.Pooling
 	MyClass.Spawn();
 	MyClass.Recycle(myClassInstance);
 	*/
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class ClassPool<T> : IDisposable where T : ClassPool<T>, new()
 	{
 
@@ -135,6 +138,9 @@ namespace Beamable.Common.Pooling
 #if UNITY_EDITOR
    public class ClassPoolProfiler
    {
+#if UNITY_6000_7_OR_NEWER
+      [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
       public static Dictionary<System.Type, int> totalAllocated = new Dictionary<System.Type, int>();
 
       [UnityEditor.MenuItem(Constants.MenuItems.Windows.Paths.MENU_ITEM_PATH_WINDOW_BEAMABLE_UTILITIES  +

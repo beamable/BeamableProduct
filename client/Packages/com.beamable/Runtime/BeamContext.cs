@@ -866,6 +866,10 @@ namespace Beamable
 			return ctx;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		// HandleDomainReset needs these contexts to stop their services.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<string, BeamContext> _playerCodeToContext = new Dictionary<string, BeamContext>();
 
 		/// <summary>Gets or creates the default local player's context.</summary>

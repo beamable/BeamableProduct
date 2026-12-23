@@ -46,6 +46,9 @@ namespace Beamable.Serialization.SmallerJSON
 		}
 	}
 
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static partial class Json
 	{
 		/// <summary>
@@ -1482,6 +1485,9 @@ namespace Beamable.Serialization.SmallerJSON
 			}
 		}
 		
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		internal static class ObjectMapper
 		{
 			// NOTE: We cannot reference Beamable.Common.Semantics directly from this folder.

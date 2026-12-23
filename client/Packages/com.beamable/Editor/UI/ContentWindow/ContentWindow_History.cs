@@ -1229,6 +1229,9 @@ namespace Beamable.Editor.UI.ContentWindow
 
 	public static class ContentHistoryInspectorPreview
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly HashSet<UnityObjectId> PreviewInstanceIds = new();
 
 		public static void Register(ContentObject content)

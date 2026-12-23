@@ -6,6 +6,9 @@ namespace PubNubMessaging.Core
 	class SharedStringBuilder
 	{
 		[ThreadStatic]
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static StringBuilder _builder;
 		public static StringBuilder Builder
 		{

@@ -5,8 +5,14 @@ namespace Beamable.Coroutines
 {
 	public static class Yielders
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static Dictionary<float, WaitForSeconds> _timeInterval = new Dictionary<float, WaitForSeconds>(20);
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static WaitForEndOfFrame _endOfFrame = new WaitForEndOfFrame();
 
 
@@ -17,6 +23,9 @@ namespace Beamable.Coroutines
 		public static WaitForEndOfFrame EndOfFrame => Application.isBatchMode ? null : _endOfFrame;
 		// XXX: Hey, are your tests not working in CI? This might be why. yield returning "null" is ever so slightly different than "endOfFrame"
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static WaitForFixedUpdate _fixedUpdate = new WaitForFixedUpdate();
 
 		/// <summary>

@@ -64,6 +64,9 @@ namespace Beamable.Serialization.SmallerJSON.TypeModel
 	/// <see cref="FieldInfo.GetValue"/> and <see cref="FieldInfo.SetValue(object, object)"/>, which
 	/// works on every runtime, including ones that cannot generate code (IL2CPP).
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class ReflectionFieldAccessorFactory : IFieldAccessorFactory
 	{
 		public static readonly ReflectionFieldAccessorFactory Instance = new ReflectionFieldAccessorFactory();

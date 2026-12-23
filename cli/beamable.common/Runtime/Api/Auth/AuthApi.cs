@@ -764,6 +764,10 @@ namespace Beamable.Common.Api.Auth
 
 	public static class AuthThirdPartyMethods
 	{
+#if UNITY_6000_7_OR_NEWER
+		// The static constructor populates this lookup once per domain.
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<string, AuthThirdParty> _stringToEnum = new Dictionary<string, AuthThirdParty>();
 		static AuthThirdPartyMethods()
 		{

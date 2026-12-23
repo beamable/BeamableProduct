@@ -67,6 +67,9 @@ namespace Beamable.Serialization.SmallerJSON
 	/// The registry is safe to use from several threads. Add converters at startup: adding or
 	/// removing one makes the registry forget what it worked out for each type so far.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class JsonConverterRegistry
 	{
 		private static readonly IJsonTypeConverter[] NoConverters = new IJsonTypeConverter[0];

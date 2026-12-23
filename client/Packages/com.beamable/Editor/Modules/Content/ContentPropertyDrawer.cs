@@ -19,9 +19,21 @@ namespace Beamable.Editor.Content
 #endif
 	public class ContentRefPropertyDrawer : PropertyDrawer
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static BeamEditorContext _beamable;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static bool _requestedBeamable;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, HashSet<string>> _typeToContent = new Dictionary<Type, HashSet<string>>();
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, double> _typeToRefreshAt = new Dictionary<Type, double>();
 
 		public static void ResetContent()
