@@ -2,6 +2,7 @@ using Beamable.Common.Api;
 using Beamable.Common.Dependencies;
 using Beamable.Serialization.SmallerJSON;
 using cli.Utils;
+using cli.DockerCommands;
 using CliWrap;
 using SharpCompress.Archives;
 using SharpCompress.Archives.Tar;
@@ -29,12 +30,9 @@ public static class ServiceUploadUtil
 		public long Size;
 	}
 
-	static async Task<BigStream> SaveDockerImage(string dockerPath, string imageId)
+	static async Task<BigStream> SaveDockerImage(string dockerPath, string imageId, DockerStatusCommandOutput dockerStatus)
 	{
-		if (!DockerPathOption.TryValidateDockerExec(dockerPath, out var dockerPathError))
-		{
-			throw new CliException(dockerPathError);
-		}
+		DockerStatusCommand.ValidateExecutable(dockerPath, dockerStatus);
 
 		var stream = new BigStream();
 		var argString = $"image save {imageId}";
@@ -65,7 +63,8 @@ public static class ServiceUploadUtil
 		CancellationTokenSource cts,
 		Action<float> onProgressCallback,
 		TimeSpan? stallTimeout = null,
-		string repositoryName = null)
+		string repositoryName = null,
+		DockerStatusCommandOutput dockerStatus = null)
 	{
 		var effectiveStallTimeout = stallTimeout ?? DEFAULT_STALL_TIMEOUT;
 
@@ -73,7 +72,7 @@ public static class ServiceUploadUtil
 		{
 			try
 			{
-				await UploadCore(provider, beamoId, imageId, gamePid, dockerRegistryUrl, cts, onProgressCallback, effectiveStallTimeout, repositoryName);
+				await UploadCore(provider, beamoId, imageId, gamePid, dockerRegistryUrl, cts, onProgressCallback, effectiveStallTimeout, repositoryName, dockerStatus);
 				return;
 			}
 			catch (Exception ex) when (
@@ -99,7 +98,8 @@ public static class ServiceUploadUtil
 		CancellationTokenSource cts,
 		Action<float> onProgressCallback,
 		TimeSpan stallTimeout,
-		string repositoryName = null)
+		string repositoryName = null,
+		DockerStatusCommandOutput dockerStatus = null)
 	{
 		var sw = new Stopwatch();
 		sw.Start();
@@ -146,7 +146,7 @@ public static class ServiceUploadUtil
 		{
 			TrackProgress(.02f);
 			// TODO: handle image deletion with a nicer exception, "plan references image that no longer exists locally", "replan"
-			using var memoryImageStream = await SaveDockerImage(provider.GetService<IAppContext>().DockerPath, imageId);
+			using var memoryImageStream = await SaveDockerImage(provider.GetService<IAppContext>().DockerPath, imageId, dockerStatus);
 			memoryImageStream.Position = 0;
 
 			LogTime("copied image to local memory");

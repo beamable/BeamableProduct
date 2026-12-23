@@ -14,6 +14,12 @@ namespace tests;
 [NonParallelizable]
 public class CollectorDiscoveryTests
 {
+	[Test]
+	public void CollectorDownloadDoesNotInitializeTheWorkspace()
+	{
+		Assert.That(new cli.OtelCommands.DownloadCollectorCommand(), Is.InstanceOf<cli.ISkipManifest>());
+	}
+
 	private const string ScenarioKey = "BEAM_COLLECTOR_TEST_SCENARIO";
 	private const string MarkerKey = "BEAM_COLLECTOR_TEST_MARKER";
 	private const string PortKey = "BEAM_COLLECTOR_DISCOVERY_PORT";

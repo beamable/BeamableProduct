@@ -93,6 +93,7 @@ public class ReleaseDeploymentCommand
 
 		if (isLoadingPlan)
 		{
+			using var load = PublishTiming.Start("plan.load");
 			Log.Information($"Loading release plan from file=[{args.fromPlanFile}]");
 			var json = await File.ReadAllTextAsync(args.fromPlanFile);
 
@@ -111,6 +112,8 @@ public class ReleaseDeploymentCommand
 					$"The file {args.fromPlanFile} does not contain a valid plan. Use the `dotnet beam deploy plan` command to create a plan.");
 			}
 			plan = JsonSerializable.FromJson<DeployablePlan>(json);
+			load?.Finish();
+			PublishTiming.Skip("local.build", "saved-plan");
 
 			// The plan's scope is authoritative — adopt it so the requester and downstream operations
 			// target the manifest (realm vs zone) the plan was built against.
@@ -125,7 +128,7 @@ public class ReleaseDeploymentCommand
 		// before any manifest fetch/publish so the whole release targets the zone manifest; realm is a no-op.
 		using var scopeHandle = await DeployArgs.ApplyDeployScopeAsync(args, args.Scope);
 
-		var remoteManifestTask = DeployUtil.CreateReleaseManifestViewFromRealmV2(args.DependencyProvider.GetService<IBeamBeamoApi>());
+		var remoteManifestTask = PublishTiming.Measure("release.remote", () => DeployUtil.CreateReleaseManifestViewFromRealmV2(args.DependencyProvider.GetService<IBeamBeamoApi>()));
 
 		if (!isLoadingPlan)
 		{
@@ -135,6 +138,7 @@ public class ReleaseDeploymentCommand
 				args);
 		}
 
+		using var validation = PublishTiming.Start("release.validate");
 		var remoteManifest = await remoteManifestTask;
 		if (remoteManifest.checksum != plan.builtFromRemoteChecksum)
 		{
@@ -143,6 +147,7 @@ public class ReleaseDeploymentCommand
 		}
 		
 		
+		validation?.Finish();
 		DeployUtil.PrintPlanInfo(plan, args, out var hasChanges);
 		this.ApplyDeployComments(plan, args);
 		if (!string.IsNullOrEmpty(planPath))
@@ -165,7 +170,9 @@ public class ReleaseDeploymentCommand
 			: "You can still deploy the services, which will roll existing services. Do you want to continue?";
 
 		confirmationText += "\nType 'yes' to continue.";
+		using var confirmation = args.Quiet ? null : PublishTiming.Start("release.confirm");
 		var confirm = args.Quiet || string.Equals("yes", AnsiConsole.Prompt(new TextPrompt<string>(confirmationText)), StringComparison.InvariantCultureIgnoreCase);
+		confirmation?.Finish(confirm ? "ok" : "declined");
 		if (!confirm)
 		{
 			return;

@@ -1687,6 +1687,7 @@ public partial class DeployUtil
 		HashSet<string> includeOnlyBeamoIds = null)
 	where TArgs : CommandArgs, IHasDeployPlanArgs
 	{
+		progressHandler = SerializeProgress(progressHandler);
 		const string FetchManifestProgressName = "fetching latest";
 		const string MergingManifestProgressName = "calculating plan";
 
@@ -1749,15 +1750,13 @@ public partial class DeployUtil
 		}
 		
 		ManifestView localManifest = null;
-		ManifestView remote = null;
 		List<BuildImageOutput> localBuildReports = null;
 		Task<(ManifestView, List<BuildImageOutput>)> localTask = null;
 		
 		progressHandler?.Invoke(FetchManifestProgressName, 0);
-		// Read the remote manifest from the V2 API (adapted to the legacy ManifestView the merge uses)
-		// for both realm and zone scopes — see CreateReleaseManifestViewFromRealmV2.
-		var remoteTask = CreateReleaseManifestViewFromRealmV2(beamoApi);
-		var beamoV2ManifestTask = CreateReleaseManifestFromRealmV2(beamoApi);
+		// Start the scoped read alongside local work. Both merge views must describe the same revision.
+		using var planning = PublishTiming.Start("plan");
+		var beamoV2ManifestTask = PublishTiming.Measure("plan.remote_v2", () => CreateReleaseManifestFromRealmV2(beamoApi));
 
 		// TODO: scope better; explain how to resolve remote and local manifest
 		if (isLoadingManifestFile)
@@ -1766,11 +1765,8 @@ public partial class DeployUtil
 		} else if (isLoadingManifestId)
 		{
 			localTask = CreateReleaseManifestFromId(provider, args.ManifestId, progressHandler);
-		} else if (isLoadingMostRecent)
-		{
-			localTask = CreateReleaseManifestFromId(remoteTask);
 		}
-		else
+		else if (!isLoadingMostRecent)
 		{
 			// A storage whose MongoDB database name doesn't fit the target would only fail once the manifest is
 			// posted or the service first touches it; stop before building anything. The target is the requester's
@@ -1796,19 +1792,21 @@ public partial class DeployUtil
 			var excludeFromBuild = bundleComponentIds.ToHashSet();
 			var needsServiceBuild = beamo.BeamoManifest.ServiceDefinitions.Any(d =>
 				d.IsLocal && d.Protocol == BeamoProtocolType.HttpMicroservice && d.IsZoneScoped == (args.Scope == DeployScope.Zone) && (includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) && !excludeFromBuild.Contains(d.BeamoId));
+			DockerStatusCommandOutput dockerStatus = null;
 			if (needsServiceBuild)
 			{
-				var dockerStatus = await DockerStatusCommand.CheckDocker(provider);
+				dockerStatus = await PublishTiming.Measure("docker.check", () => DockerStatusCommand.CheckDocker(provider));
 				if (!dockerStatus.isDaemonRunning)
 				{
 					throw CliExceptions.DOCKER_NOT_RUNNING;
 				}
 			}
 
-			localTask = CreateReleaseManifestFromLocal(args, provider, beamo.BeamoManifest, progressHandler, args.MaxParallelTask, useSequentialBuild: args.UseSequentialBuild, includeOnlyBeamoIds: includeOnlyBeamoIds, scope: args.Scope, excludeBeamoIds: excludeFromBuild);
+			localTask = CreateReleaseManifestFromLocal(args, provider, beamo.BeamoManifest, progressHandler, args.MaxParallelTask, useSequentialBuild: args.UseSequentialBuild, includeOnlyBeamoIds: includeOnlyBeamoIds, scope: args.Scope, excludeBeamoIds: excludeFromBuild, dockerStatus: dockerStatus);
 		}
 		progressHandler?.Invoke(MergingManifestProgressName, 0);
-		remote = await remoteTask;
+		var beamoV2Manifest = await beamoV2ManifestTask;
+		var remote = beamoV2Manifest.ConvertToManifestView();
 		progressHandler?.Invoke(FetchManifestProgressName, 1);
 
 		// The realm's current manifest can carry several entries for the same name — archived history
@@ -1824,7 +1822,9 @@ public partial class DeployUtil
 				s => s.id, s => s.archived).ToArray();
 		}
 
-		(localManifest, localBuildReports) = await localTask;
+		(localManifest, localBuildReports) = isLoadingMostRecent
+			? (remote, new List<BuildImageOutput>())
+			: await localTask;
 
 		{ // if there are ANY failures in the build, then the entire plan is a failure.
 			if (localBuildReports.Any(r => !r.success))
@@ -1836,9 +1836,6 @@ public partial class DeployUtil
 		ManifestView next = null;
 		DeploymentDiffSummary diff = null;
 
-		// the v2 manifest carries the realm's current portal extension references and pinned bundle
-		// references; both participate in the additive/replace merge below, alongside services/storages.
-		var beamoV2Manifest = await beamoV2ManifestTask;
 		var keptOverrides = CheckOverrides(overrideDeclarations, endOverrides, beamoV2Manifest);
 
 		// ── Portal Extensions (build local references) ────────────────────────────
@@ -1903,8 +1900,12 @@ public partial class DeployUtil
 			PortalExtensionAddLibraryCommand.LinkTransitiveLibraryDependencies(peDef, args.ConfigService.BeamableWorkspace);
 
 			var observer = new PortalExtensionObserver { ExtensionMetaData = peDef, RootActivity = beamActivity };
+			using var install = PublishTiming.Start("portal.install", peDef.Name);
 			observer.InstallDeps();
+			install?.Finish();
+			using var assets = PublishTiming.Start("portal.build", peDef.Name);
 			observer.BuildExtension();
+			assets?.Finish();
 
 			// A failed build leaves whatever assets an earlier build wrote; never ship those.
 			var buildError = observer.LatestBuildError;
@@ -1963,6 +1964,7 @@ public partial class DeployUtil
 		}
 		// ── End Portal Extensions ─────────────────────────────────────────────────
 
+		using var merge = PublishTiming.Start("plan.merge_diff");
 		List<PortalExtensionPlanReference> nextPortalExtensionRefs = null;
 
 		switch (args.DeployMode)
@@ -2107,11 +2109,13 @@ public partial class DeployUtil
 			diff.servicesSwitchingLogProvider = logProviderChanges;
 		}
 
+		merge?.Finish();
 		if (args.RunHealthChecks)
 		{
 			// start up all containers 
 			foreach (var service in servicesToUpload)
 			{
+				using var check = PublishTiming.Start("health", service);
 				var localService = next.manifest.FirstOrDefault(x => x.serviceName == service);
 				if (localService == null)
 					throw new CliException($"local service=[{service}] cannot be null. This is a beamable bug, please report");
@@ -2157,6 +2161,7 @@ public partial class DeployUtil
 				}
 				
 				progressHandler?.Invoke("verifying " + service, 1);
+				check?.Finish();
 
 				
 			}
@@ -2164,6 +2169,7 @@ public partial class DeployUtil
 		
 		progressHandler?.Invoke(MergingManifestProgressName, 1);
 
+		planning?.Finish();
 		return (new DeployablePlan
 		{
 			ranHealthChecks = args.RunHealthChecks,
@@ -2252,36 +2258,43 @@ public partial class DeployUtil
 		int maxConcurrentUploads=6)
 	{
 		var beamoApi = provider.GetService<IBeamBeamoApi>();
-		var beamoService = provider.GetService<BeamoService>();
 		var beamo = provider.GetService<BeamoLocalSystem>();
 
-		var gamePidPromise = provider.GetService<IRealmsApi>().GetRealm();
-		// Resolve the registry URI + per-service canonical repository names from the scoped V2 endpoint, so a
-		// zone deploy pushes images to the zone repos the server expects (see BeamoService.GetImageUploadTargets).
-		var uploadTargetsPromise = beamoService.GetImageUploadTargets(plan.servicesToUpload);
+		progressHandler = SerializeProgress(progressHandler);
+		using var releaseSetup = PublishTiming.Start("release.prepare");
+		var servicesToUpload = new HashSet<string>(plan.servicesToUpload);
+		var hasImages = plan.manifest.manifest.Any(s => servicesToUpload.Contains(s.serviceName));
+		// Lookup the scoped registry and root PID only for images that will actually be uploaded.
+		var gamePidPromise = hasImages ? provider.GetService<IRealmsApi>().GetRealm() : null;
+		var uploadTargetsPromise = hasImages
+			? provider.GetService<BeamoService>().GetImageUploadTargets(plan.servicesToUpload)
+			: null;
 
 		var beamoV2Manifest = await CreateReleaseManifestFromRealmV2(beamoApi);
+		// The early check may predate a long build or the user's confirmation. Also verify the
+		// snapshot used to preserve log providers before uploading any images or portal assets.
+		var currentChecksum = beamoV2Manifest.checksum.GetOrElse(string.Empty);
+		var gamePid = hasImages ? (await gamePidPromise).FindRoot().Pid : null;
+		var (dockerRegistryUrl, repositoryNames) = hasImages ? await uploadTargetsPromise : default;
 
-		var remote = await (remoteManifestTask ?? CreateReleaseManifestViewFromRealmV2(beamoApi));
-		var gamePid = (await gamePidPromise).FindRoot().Pid; // TODO I really think we should move this to _ctx/ConfigService and grab it during init...
-		var (dockerRegistryUrl, repositoryNames) = await uploadTargetsPromise;
-
-		if (remote.checksum != plan.builtFromRemoteChecksum)
+		if (currentChecksum != plan.builtFromRemoteChecksum ||
+		    (remoteManifestTask != null && (await remoteManifestTask).checksum != plan.builtFromRemoteChecksum))
 		{
 			throw new CliException(
 				"The given deployment plan was created with a different configuration of remote services than exists now. Please create a new plan and try again.");
 		}
 		
-		// identify and upload the services that need it (shared with bundle publish).
-		var servicesToUpload = new HashSet<string>(plan.servicesToUpload);
-
+		releaseSetup?.Finish();
 		progressHandler?.Invoke("publish", 0);
-		await UploadServiceImages(plan.manifest.manifest, servicesToUpload,
-			provider, gamePid, dockerRegistryUrl, cts, progressHandler, maxConcurrentUploads, repositoryNames);
+		if (hasImages)
+			await PublishTiming.Measure("release.images", () => UploadServiceImages(plan.manifest.manifest, servicesToUpload,
+				provider, gamePid, dockerRegistryUrl, cts, progressHandler, maxConcurrentUploads, repositoryNames));
+		else
+			PublishTiming.Skip("release.images", "no-images");
 
 		// ── Portal Extension binary uploads ───────────────────────────────────────
 		// Must happen before building BeamoV2PostManifestRequest so files[] are populated.
-		await UploadPortalExtensionBinaries(plan, provider, progressHandler);
+		await PublishTiming.Measure("release.assets", () => UploadPortalExtensionBinaries(plan, provider, progressHandler));
 		// ── End Portal Extension binary uploads ───────────────────────────────────
 
 		cts.Token.ThrowIfCancellationRequested();
@@ -2333,7 +2346,9 @@ public partial class DeployUtil
 		BeamoV2ManifestChecksum written;
 		try
 		{
+			using var submit = PublishTiming.Start("release.submit");
 			written = await beamoApi.PostManifests(beamoV2PostManifestRequest);
+			submit?.Finish();
 		}
 		catch (RequesterException e) when (e.Status == 409)
 		{
@@ -2385,6 +2400,7 @@ public partial class DeployUtil
 				var repositoryName = repositoryNames != null && repositoryNames.TryGetValue(service.serviceName, out var repo)
 					? repo
 					: null;
+				using var upload = PublishTiming.Start("upload.image", service.serviceName);
 				await ServiceUploadUtil.Upload(
 					provider: provider,
 					beamoId: service.serviceName,
@@ -2396,7 +2412,8 @@ public partial class DeployUtil
 					{
 						progressHandler?.Invoke(progressTaskName, progressRatio, serviceName: service.serviceName);
 					},
-					repositoryName: repositoryName);
+					repositoryName: repositoryName, dockerStatus: dockerStatus);
+				upload?.Finish();
 			}
 			finally
 			{
@@ -2425,6 +2442,7 @@ public partial class DeployUtil
 		await Task.WhenAll(toUpload.Select(async pe =>
 		{
 			var progressName = $"upload portal extension {pe.name}";
+			using var upload = PublishTiming.Start("upload.extension", pe.name);
 			progressHandler?.Invoke(progressName, 0f);
 
 			// The beamo content/binary endpoint rejects ids containing '/', '\' or whitespace, so join the
@@ -2474,6 +2492,7 @@ public partial class DeployUtil
 			}).ToList();
 
 			progressHandler?.Invoke(progressName, 1f);
+			upload?.Finish();
 		}));
 	}
 
@@ -2612,110 +2631,79 @@ public partial class DeployUtil
 		return (localManifest, new List<BuildImageOutput>());
 	}
 	
-	public static async Task<(ManifestView, List<BuildImageOutput>)> CreateReleaseManifestFromLocal<TArg>(TArg slnArg, IDependencyProvider provider, BeamoLocalManifest localManifest, ProgressHandler progressHandler, int maxParallelTask, bool useSequentialBuild=false, HashSet<string> includeOnlyBeamoIds = null, DeployScope scope = DeployScope.Realm, HashSet<string> excludeBeamoIds = null)
+	public static async Task<(ManifestView, List<BuildImageOutput>)> CreateReleaseManifestFromLocal<TArg>(TArg slnArg, IDependencyProvider provider, BeamoLocalManifest localManifest, ProgressHandler progressHandler, int maxParallelTask, bool useSequentialBuild=false, HashSet<string> includeOnlyBeamoIds = null, DeployScope scope = DeployScope.Realm, HashSet<string> excludeBeamoIds = null, DockerStatusCommandOutput dockerStatus = null)
 		where TArg : CommandArgs, IHasSolutionFileArg
 	{
-		var services = new ServiceReference[localManifest.HttpMicroserviceLocalProtocols.Count];
-		var storages = new ServiceStorageReference[localManifest.EmbeddedMongoDbLocalProtocols.Count];
-
-		var serviceIndex = 0;
-		var storageIndex = 0;
-		var pendingTasks = new List<Task<(ServiceReference, BuildImageOutput, int)>>();
-		var buildReports = new List<BuildImageOutput>();
-
+		using var localBuild = PublishTiming.Start("local.build");
 		// build all the local services first as a solution level build. On a filtered plan with no
 		// microservice in the set (e.g. a portal-extension-only bundle), skip the solution build.
-		var anyIncludedService = localManifest.ServiceDefinitions.Any(d =>
-			d.IsLocal && d.Protocol == BeamoProtocolType.HttpMicroservice && d.IsZoneScoped == (scope == DeployScope.Zone) && (includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) && (excludeBeamoIds == null || !excludeBeamoIds.Contains(d.BeamoId)));
-		var beamoIdToReport = new Dictionary<string, BuildImageSourceOutput>();
-		if (!useSequentialBuild && anyIncludedService)
+		var included = localManifest.ServiceDefinitions.Where(d =>
+			d.IsLocal && d.IsZoneScoped == (scope == DeployScope.Zone) &&
+			(includeOnlyBeamoIds == null || includeOnlyBeamoIds.Contains(d.BeamoId)) &&
+			(excludeBeamoIds == null || !excludeBeamoIds.Contains(d.BeamoId))).ToList();
+		var selected = included.Where(d => d.Protocol == BeamoProtocolType.HttpMicroservice).ToList();
+		var token = selected.Count == 0 ? CancellationToken.None : provider.GetService<AppLifecycle>().CancellationToken;
+		var dotnet = selected.Count == 0 ? null : provider.GetService<IAppContext>().DotnetPath;
+		if (!useSequentialBuild && selected.Count > 0)
+			await DeploymentBuild.RestorePortalImports(localManifest, selected, dotnet,
+				slnArg.SolutionFilePath, token);
+		var build = new DeploymentBuild(localManifest, selected);
+		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
+		var reports = new Dictionary<string, BuildImageSourceOutput>();
+		var publishSucceeded = false;
+		if (!useSequentialBuild && selected.Count > 0)
 		{
-			// when using a sequential build; we'll fall back to one at a time
-			beamoIdToReport = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true);
+			await build.PrepareCollectors(localManifest, selected, token);
+			await build.PrepareReleaseReferences(dotnet, parallelism, token);
+			(reports, publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
+				deferPortalClients: build.DeferPortalClients);
+		}
+		else
+		{
+			var reason = selected.Count == 0 ? "no-local-services" : "sequential";
+			PublishTiming.Skip("publish.solution", reason);
+			PublishTiming.Skip("openapi.host_build", reason);
 		}
 
-		for (var i = 0; i < localManifest.ServiceDefinitions.Count; i++)
+		var images = Array.Empty<BuildImageOutput>();
+		var services = new ServiceReference[selected.Count];
+		if (selected.Count > 0)
 		{
-			var definition = localManifest.ServiceDefinitions[i];
-			if (!definition.IsLocal)
-				// this function is explicitly about creating services from local source code.
-				continue;
-			if (includeOnlyBeamoIds != null && !includeOnlyBeamoIds.Contains(definition.BeamoId))
-				// a filtered plan only builds/includes the requested components.
-				continue;
-			if (excludeBeamoIds != null && excludeBeamoIds.Contains(definition.BeamoId))
+			var failed = reports.Values.Any(r => !r.Success);
+			if (failed) PublishTiming.Skip("openapi.host_build", "publish-failed");
+			var overlap = publishSucceeded && build.CanOverlapImages(localManifest, selected, reports, parallelism);
+			images = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
+				workers => useSequentialBuild || failed ? Task.CompletedTask :
+					build.PrepareHost(dotnet, workers, token),
+				i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
+					reports.GetValueOrDefault(selected[i].BeamoId)), token, overlap,
+				i => string.IsNullOrEmpty(reports.GetValueOrDefault(selected[i].BeamoId).service));
+			if (images.Any(r => !r.success))
 			{
-				continue;
+				localBuild?.Finish("failed");
+				return (null, images.ToList());
 			}
-			if (definition.IsZoneScoped != (scope == DeployScope.Zone))
-				// a realm plan ignores zone-scoped services; a zone plan includes only them.
-				continue;
 
-			switch (definition.Protocol)
-			{
-				case BeamoProtocolType.HttpMicroservice:
-
-					var index = serviceIndex++;
-					progressHandler?.Invoke(BUILD_PROGRESS_PREFIX + definition.BeamoId, 0, serviceName: definition.BeamoId);
-					beamoIdToReport.TryGetValue(definition.BeamoId, out var existingBuildReport);
-					var buildTask = CreateServiceReference(
-						provider, 
-						definition, 
-						localManifest.HttpMicroserviceLocalProtocols[definition.BeamoId],
-						progressHandler, 
-						index,
-						existingSourceReport: existingBuildReport
-					);
-					
-					pendingTasks.Add(buildTask);
-
-					while (pendingTasks.Count(task => !task.IsCompleted) >= maxParallelTask)
-					{
-						await Task.WhenAny(pendingTasks);
-					}
-					
-					if (useSequentialBuild)
-					{
-						await buildTask;
-					}
-					break;
-				case BeamoProtocolType.EmbeddedMongoDb:
-					storages[storageIndex++] = CreateStorageReference(
-						definition,
-						localManifest.EmbeddedMongoDbLocalProtocols[definition.BeamoId]
-					);
-					break;
-			}
-		}
-
-		try
-		{
-			var results = await Task.WhenAll(pendingTasks);
-			foreach (var (reference, output, index) in results)
-			{
-				services[index] = reference;
-				buildReports.Add(output);
-			}
-		}
-		catch (Exception)
-		{
-			Log.Error("Failed to collect build report.");
-			foreach (var task in pendingTasks)
-			{
-				if (task.IsFaulted)
+			// LoadFederations can run a Debug build of its own. This is safe only after
+			// the last image has finished reading its Release inputs.
+			await Parallel.ForEachAsync(Enumerable.Range(0, selected.Count),
+				new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = token }, async (i, ct) =>
 				{
-					Log.Error($"- Inner build report failure. message=[{task.Exception.Message}]");
-				}
-			}
-			throw;
+					var service = selected[i];
+					services[i] = await CreateServiceReference(service, localManifest.HttpMicroserviceLocalProtocols[service.BeamoId],
+						build, images[i], dotnet, ct);
+				});
+			token.ThrowIfCancellationRequested();
+			await build.GenerateClients();
 		}
-
+		var storages = included.Where(d => d.Protocol == BeamoProtocolType.EmbeddedMongoDb)
+			.Select(d => CreateStorageReference(d, localManifest.EmbeddedMongoDbLocalProtocols[d.BeamoId])).ToArray();
+		localBuild?.Finish();
 		return (new ManifestView
 		{
-			// slice: on a filtered plan, fewer components were built than the arrays were sized for.
-			manifest = services.Take(serviceIndex).ToArray(),
-			storageReference = new OptionalArrayOfServiceStorageReference(storages.Take(storageIndex).ToArray())
-		}, buildReports);
+			manifest = services,
+			storageReference = new OptionalArrayOfServiceStorageReference(storages)
+		}, images.ToList());
 	}
 
 	static ServiceStorageReference CreateStorageReference(
@@ -2737,20 +2725,26 @@ public partial class DeployUtil
 
 
 
+	// Workers can create and update progress tasks concurrently. The UI and result stream
+	// are shared within one command, so serialize just the callbacks, never the build work.
+	internal static ProgressHandler SerializeProgress(ProgressHandler handler)
+	{
+		if (handler == null) return null;
+		var gate = new object();
+		return (name, ratio, known, service) =>
+		{
+			lock (gate) handler(name, ratio, known, service);
+		};
+	}
+
 	public const string BUILD_PROGRESS_PREFIX = "build ";
 
-	static async Task<(ServiceReference, BuildImageOutput, int)> CreateServiceReference(
-		IDependencyProvider provider,
-		BeamoServiceDefinition definition,
-		HttpMicroserviceLocalProtocol http,
-		ProgressHandler progressHandler, 
-		int serviceIndex,
-		BuildImageSourceOutput existingSourceReport=default
-		)
+	static async Task<BuildImageOutput> BuildServiceImage(IDependencyProvider provider,
+		BeamoServiceDefinition definition, ProgressHandler progressHandler, DeploymentBuild build,
+		DockerStatusCommandOutput dockerStatus, BuildImageSourceOutput existingSourceReport)
 	{
-		string imageId = null;
-		BuildImageOutput report = default;
-		string stopServiceReason = "Stopped service to generate Release Plan.";
+		progressHandler?.Invoke(BUILD_PROGRESS_PREFIX + definition.BeamoId, 0, serviceName: definition.BeamoId);
+		BuildImageOutput report;
 		if (definition.ShouldBeEnabledOnRemote)
 		{
 			var progressName = BUILD_PROGRESS_PREFIX + definition.BeamoId;
@@ -2758,31 +2752,42 @@ public partial class DeployUtil
 			{
 				progressHandler?.Invoke(progressName, .01f, serviceName: definition.BeamoId);
 				var sb = new StringBuilder();
-				report = await ServicesBuildCommand.Build(provider, definition.BeamoId,
-					forceCpu: true,
-					
-					// passing in the report may prevent the actual build from happening!
-					//  this makes sense when a solution-level build has ALREADY happened. 
-					report: existingSourceReport,
-					logMessage: log =>
+				void OnLog(ServicesBuildCommandOutput log)
+				{
+					sb.AppendLine(log.message);
+					if (log.isFailure)
+						Log.Error($"Failed to build service=[{definition.BeamoId}]\n{sb}");
+				}
+
+				if (string.IsNullOrEmpty(existingSourceReport.service))
+				{
+					using var fallback = PublishTiming.Start("publish.fallback", definition.BeamoId);
+					existingSourceReport = await ServicesBuildCommand.BuildLocalSource(provider, definition.BeamoId, true,
+						OnLog, forDeployment: true, deferPortalClients: build.DeferPortalClients);
+					fallback?.Finish(existingSourceReport.Success ? "ok" : "failed");
+				}
+				report = await ServicesBuildCommand.Build(provider, definition.BeamoId, forceCpu: true,
+					report: existingSourceReport, logMessage: OnLog, dockerStatus: dockerStatus,
+					cancellationToken: provider.GetService<AppLifecycle>().CancellationToken,
+					progressMessage: progress => progressHandler?.Invoke(progressName, progress.Ratio, serviceName: definition.BeamoId));
+				if (!report.success && (report.sourceReport.report == null || report.sourceReport.Success))
+				{
+					report.sourceReport.report = new ProjectErrorReport
 					{
-						sb.AppendLine(log.message);
-						if (log.isFailure)
-						{
-							Log.Error($"Failed to build service=[{definition.BeamoId}]\n{sb.ToString()}");
-						}
-					}, progressMessage: progress =>
-					{
-						progressHandler?.Invoke(progressName, progress.Ratio, serviceName: definition.BeamoId);
-					});
-				progressHandler?.Invoke(progressName, 1);
-				imageId = report.ShortImageId;
+						errors = { new ProjectErrorResult { level = "error", formattedMessage = $"Docker image build failed for {definition.BeamoId}." } }
+					};
+				}
+				progressHandler?.Invoke(progressName, report.success ? 1 : -1, serviceName: definition.BeamoId);
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
 				progressHandler?.Invoke(progressName, -1, serviceName: definition.BeamoId);
 				Log.Error($"Could not build service=[{definition.BeamoId}] message=[{ex.Message}] stack=[{ex.StackTrace}]");
-				imageId = null;
+				existingSourceReport.report = new ProjectErrorReport
+				{
+					errors = { new ProjectErrorResult { level = "error", formattedMessage = ex.Message } }
+				};
+				report = new BuildImageOutput { service = definition.BeamoId, sourceReport = existingSourceReport };
 			}
 		}  else
 		{
@@ -2790,49 +2795,16 @@ public partial class DeployUtil
 			progressHandler?.Invoke("skip  " + definition.BeamoId, 1, serviceName: definition.BeamoId);
 		}
 
-		// reload the federation definition to use whatever was in the latest build.
-		//  because we are publishing, we are building a unix version of the service,
-		//  which means we cannot RUN the built version.
-		//  To get the federation data from the oapi, we need to make sure there is a 
-		//  clean version of the oapi document... That can be generated via a native
-		//  `dotnet run` invocation. 
-		{
-			char separator = Path.DirectorySeparatorChar;
-			var targetFramework = http.Metadata.msbuildProject.GetProperty("TargetFramework").EvaluatedValue;
-			var targetReleaseFolder = $"Release{separator}{targetFramework}{separator}unix-x64";
+		return report;
+	}
 
-			var releaseOapiPath = definition.OpenApiPath.Replace(
-				$"{separator}Debug{separator}{targetFramework}{separator}",
-				$"{separator}{targetReleaseFolder}{separator}");
+	static async Task<ServiceReference> CreateServiceReference(BeamoServiceDefinition definition,
+		HttpMicroserviceLocalProtocol http, DeploymentBuild build, BuildImageOutput report, string dotnet, CancellationToken token)
+	{
+		using var serviceTime = PublishTiming.Start("service.reference", definition.BeamoId);
+		definition.FederationsConfig = await build.LoadFederations(definition,
+			http.Metadata.msbuildProject.GetPropertyValue("TargetFramework"), dotnet, token);
 
-			var command = CliExtensions.GetDotnetCommand(provider.GetService<IAppContext>().DotnetPath,
-					$"run --project {definition.ProjectPath} --generate-oapi")
-				.WithEnvironmentVariables(new Dictionary<string, string>
-					{
-						["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1",
-						["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
-						["OPEN_API_OUTPUT_PATH"] = Path.Combine(definition.ProjectDirectory, "bin", "Release",
-							targetFramework, "unix-x64"),
-						["BEAM_STOP_SERVICE_REASON"] = stopServiceReason
-					}
-				)
-				.WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
-				{
-					if (line == null) return;
-					Log.Debug($"generate oapi service=[{definition.BeamoId}] output=[{line}]");
-				}))
-				.WithStandardErrorPipe(PipeTarget.ToDelegate(line =>
-				{
-					if (line == null) return;
-					Log.Error($"generate oapi service=[{definition.BeamoId}] error=[{line}]");
-				}))
-				.WithValidation(CommandResultValidation.None)
-				.ExecuteAsync();
-			await command;
-
-			definition.FederationsConfig = await BeamoServiceDefinition.ReloadFederationsData(releaseOapiPath);
-		}
-		
 		var feds = definition.FederationsConfig?.Federations ?? new FederationsConfig();
 		var components = feds.SelectMany(kvp =>
 		{
@@ -2848,7 +2820,7 @@ public partial class DeployUtil
 			enabled = definition.ShouldBeEnabledOnRemote,
 			templateId = "small",
 			archived = false,
-			imageId = imageId,
+			imageId = report.ShortImageId,
 			components = new OptionalArrayOfServiceComponent(components),
 			dependencies = new OptionalArrayOfServiceDependencyReference(http.StorageDependencyBeamIds.Select(x => new ServiceDependencyReference
 			{
@@ -2857,6 +2829,7 @@ public partial class DeployUtil
 			}).ToArray())
 		};
 		
-		return (reference, report, serviceIndex);
+		serviceTime?.Finish();
+		return reference;
 	}
 }

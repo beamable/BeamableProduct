@@ -12,6 +12,39 @@ Prereqs: `dotnet` (8+ or as required by `global.json`), `docker` only if you pla
 
 - Dev scripts and local feed: See the root `README.md` for the repository-level dev scripts (`setup.sh`, `dev.sh`) and their workflow. These scripts live at the repo root and prepare local package feeds and tooling used by downstream projects.
 
+### Measuring deployment time
+
+Run `dotnet beam deploy plan --logs v` and filter the verbose logs for `publish run=`.
+The same diagnostics are available with `--logs v` during an actual `deploy release`.
+Each invocation has a separate run ID. The entry with `parent=0` gives total elapsed
+milliseconds, including interactive confirmation. A saved-plan release reports the
+local build as skipped.
+
+- Use `op`, `parent`, `start_ms` and `elapsed_ms` to see which phases overlap.
+  The summary's `cumulative_ms` adds work across services and can exceed wall time.
+  Compare `max_ms` and `slowest` to find long-running services.
+- MSBuild target offsets start at logger initialization for that build. `exec_tasks`
+  counts MSBuild Exec tasks. Each task can launch other processes internally.
+- `openapi.host_build` groups compatible projects. Marked C# project references can
+  also require Release specs before the Unix publish. `openapi.run_and_build` covers
+  a per-service fallback, including compilation and execution.
+- `workspace.projects` includes MSBuild evaluation. Deployments share parsed SDK imports
+  only within a single scan. `plan.remote_v2` fetches the snapshot for both planning
+  views. Release still checks the remote checksum independently.
+- `collector.prepare` records a missing collector or configuration for compatible
+  projects. The runtime still copies both files. Use `exec_tasks` on
+  `msbuild.ResolveAndCopyCollectorFiles` to distinguish a command launch from a copy.
+- `publish.overlap` covers the Debug host build and Docker builds running together
+  after Unix staging. The CLI splits `--max-parallel-count` between them. The
+  `service.reference` phase follows both and includes federation reads. Sequential
+  builds, incomplete staging, custom Dockerfile instructions, and missing or
+  overridden Docker ignore rules retain the original order. Shared libraries can
+  overlap when the CLI can verify their standard Debug and intermediate output paths.
+- `release.images` reports `reason=no-images` when no selected service needs an image.
+  Portal assets and the release manifest are still processed.
+- Compare repeated runs with the same project selection, runner and packages.
+  Measure cold and warm builds separately and confirm the result with verbose logging off.
+
 ### When to reference Common as a ProjectReference
 The `dev.sh` flow publishes local NuGet packages, but for tight debugging you may want to reference the `Common` project directly. Add a `ProjectReference` to your consuming `.csproj`, for example:
 
