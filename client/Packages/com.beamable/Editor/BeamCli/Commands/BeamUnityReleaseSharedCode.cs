@@ -16,6 +16,8 @@ namespace Beamable.Editor.BeamCli.Commands
         public string packageRelativePath;
         /// <summary>relative path to src files</summary>
         public string relativeSrc;
+        /// <summary>An extra source folder to copy, written as srcDir=relativeDst, where relativeDst is relative to the folder the main source is copied into</summary>
+        public string[] extraSource;
         /// <summary>Serializes the arguments for command line usage.</summary>
         public virtual string Serialize()
         {
@@ -31,6 +33,15 @@ namespace Beamable.Editor.BeamCli.Commands
             genBeamCommandArgs.Add(this.packageRelativePath.ToString());
             // Add the relativeSrc value to the list of args.
             genBeamCommandArgs.Add(this.relativeSrc.ToString());
+            // If the extraSource value was not default, then add it to the list of args.
+            if ((this.extraSource != default(string[])))
+            {
+                for (int i = 0; (i < this.extraSource.Length); i = (i + 1))
+                {
+                    // The parameter allows multiple values
+                    genBeamCommandArgs.Add(("--extra-source=" + this.extraSource[i]));
+                }
+            }
             string genBeamCommandStr = "";
             // Join all the args with spaces
             genBeamCommandStr = string.Join(" ", genBeamCommandArgs);
