@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed SDK compilation errors on Unity 6.6 and the Unity 6.7 beta, including object ID lookups in content validation and history previews.
 - The Content window no longer reports "Publishing paused" after a publish succeeds.
 - `PlayerStats.Set` (and `PlayerStat.Set`) now fail with the underlying exception, for example `NoConnectivityException`, when the stat update request fails, instead of never completing.
+- With Unity IAP 5 on iOS and macOS, buying a product whose earlier order was left unfulfilled no longer fails with `InvalidTransactionError` ("No transaction completable for: 0"). An order that reaches the SDK without its Beamable transaction, for example after the app restarted, now gets one when the player buys the product again, and is fulfilled without another charge.
 
 
 ## [6.3.1]
