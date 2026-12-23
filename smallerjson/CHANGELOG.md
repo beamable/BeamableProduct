@@ -127,6 +127,8 @@ These change output, but only where the output was wrong before.
   the pool.
 - The source copy for Unity compiles in Unity 7, which runs scripts on .NET 10 and defines `NET8_0_OR_GREATER`. The
   `Modern` folder is now copied to Unity, and each of its files is wrapped in `#if NET8_0_OR_GREATER`.
+- `JsonSerializable` reads an array whose elements are dictionaries, such as `MapOfObject[]`: each object becomes a map with
+  its values as they are. Before, each element was left `null`.
 
 ### Known issues
 

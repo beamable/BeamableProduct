@@ -56,6 +56,8 @@
   sets and removes them in one batch, with a result per item. `ZoneStat.typeId` names the type a catalog
   stat reads through; `ZoneStatPreset` names its built-in preset.
 - `journeysGet` takes `segment`: only the submitted journey versions that read that segment.
+- `createStandaloneRequester` takes `timeout`: how long a request may take before it is aborted, in
+  milliseconds (default 10000). It applies to the default requester, not to a custom `requester`.
 
 ### Changed
 
