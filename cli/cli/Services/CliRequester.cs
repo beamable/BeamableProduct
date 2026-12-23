@@ -67,9 +67,9 @@ public class CliRequester : IRequester
 	/// (e.g. a zone deploy's <c>{cid}.{zid}</c>), otherwise the default <c>{cid}.{pid}</c> (or just <c>{cid}</c>
 	/// with no realm selected). Surfaced in the verbose request log so callers can confirm the scope.
 	/// </summary>
-	private string GetEffectiveScope()
+	private string GetEffectiveScope(string uri)
 	{
-		if (!string.IsNullOrEmpty(BeamScopeOverride))
+		if (!string.IsNullOrEmpty(BeamScopeOverride) && !IsAuthTokenRequest(uri))
 		{
 			return BeamScopeOverride;
 		}
@@ -122,9 +122,9 @@ public class CliRequester : IRequester
 	public async Promise<T> CustomRequest<T>(Method method, string uri, object body = null, bool includeAuthHeader = true,
 										  Func<string, T> parser = null, bool customerScoped = false, IEnumerable<string> customHeaders = null)
 	{
-		Log.Verbose($"{method} call: {uri} (X-BEAM-SCOPE={GetEffectiveScope()})");
+		Log.Verbose($"{method} call: {uri} (X-BEAM-SCOPE={GetEffectiveScope(uri)})");
 
-		using HttpClient client = GetClient(_requesterInfo.Host, includeAuthHeader, AccessToken?.Pid ?? Pid, AccessToken?.Cid ?? Cid, AccessToken, customerScoped, BeamScopeOverride);
+		using HttpClient client = GetClient(_requesterInfo.Host, includeAuthHeader, AccessToken, GetEffectiveScope(uri));
 		var request = PrepareRequest(method, _requesterInfo.Host, uri, body);
 		
 		if (GlobalHeaders != null)
@@ -210,6 +210,13 @@ public class CliRequester : IRequester
 		return InternalRequest<T>(method, uri, body, includeAuthHeader, parser, useCache, 0);
 	}
 
+	/// <summary>
+	/// Token requests always go to the realm (or customer) scope, whatever <see cref="BeamScopeOverride"/> says:
+	/// a refresh carries no Authorization header, and the gateway answers 403 to a zone request without a zone role.
+	/// </summary>
+	private static bool IsAuthTokenRequest(string uri) =>
+		uri?.Contains("auth/token", StringComparison.OrdinalIgnoreCase) == true;
+
 	private Promise<T> InternalRequest<T>(Method method, string uri, object body = null, bool includeAuthHeader = true,
 		Func<string, T> parser = null,
 		bool useCache = false, int retryCount = 0)
@@ -219,8 +226,7 @@ public class CliRequester : IRequester
 		// fails (e.g. auth host down -> 401/502/timeout) and re-entered the refresh path it
 		// would mutually recurse (token POST -> refresh -> token POST -> ...) into a
 		// StackOverflow. Fail such requests fast instead of refreshing.
-		var isAuthTokenRequest = !string.IsNullOrEmpty(uri) &&
-		                         uri.ToLowerInvariant().Contains("auth/token");
+		var isAuthTokenRequest = IsAuthTokenRequest(uri);
 
 		return CustomRequest(method, uri, body, includeAuthHeader, parser, false).RecoverWith(error =>
 		{
@@ -263,9 +269,12 @@ public class CliRequester : IRequester
 						$"Rate limited (429) on [{uri}] — retrying in {rateLimitDelayMs}ms (attempt {retryCount + 1}/{MaxRateLimitRetries}).");
 					return Task.Delay(rateLimitDelayMs).ToPromise().FlatMap(_ =>
 						InternalRequest<T>(method, uri, body, includeAuthHeader, parser, useCache, retryCount + 1));
+				// ExpiresAt is a local estimate, shorter than the token's real lifetime, so on its own it doesn't
+				// explain a failure. A 404 is an answer about the resource that callers handle (a scope with no
+				// manifest yet), and a refresh would replace it with whatever the refresh itself fails with.
 				case RequesterException e when e.RequestError?.error is "ExpiredTokenError" ||
 				                               e.Status == 403 ||
-				                               (!string.IsNullOrWhiteSpace(AccessToken.RefreshToken) &&
+				                               (e.Status != 404 && !string.IsNullOrWhiteSpace(AccessToken.RefreshToken) &&
 				                                AccessToken.ExpiresAt < DateTime.Now):
 					Log.Debug(
 						"Got failure for token " + AccessToken.Token + " because " + e.RequestError?.error);
@@ -353,7 +362,7 @@ public class CliRequester : IRequester
 		return filter;
 	}
 	
-	private static HttpClient GetClient(string host, bool includeAuthHeader, string pid, string cid, IAccessToken token, bool customerScoped, string scopeOverride = null)
+	private static HttpClient GetClient(string host, bool includeAuthHeader, IAccessToken token, string scope)
 	{
 		var handler = new HttpClientHandler();
 		handler.ServerCertificateCustomValidationCallback = (message, _, _, _) =>
@@ -377,9 +386,6 @@ public class CliRequester : IRequester
 
 		client.DefaultRequestHeaders.Add("contentType", "application/json"); // confirm that it is required
 
-		var scope = !string.IsNullOrEmpty(scopeOverride)
-			? scopeOverride
-			: (string.IsNullOrEmpty(pid) ? cid : $"{cid}.{pid}");
 		if (!string.IsNullOrEmpty(scope))
 		{
 			client.DefaultRequestHeaders.Add("X-BEAM-SCOPE", scope);

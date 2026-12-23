@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `beam bundles plan` and `beam bundles publish` no longer fail with a 403 from `/basic/auth/token` when a bundle has realm and zone components, the realm build takes over three minutes and the zone has no manifest yet. The CLI no longer refreshes its token because of a 404, and a refresh during a zone command goes to the realm scope.
 - `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
 - `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
 - Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
