@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `beam mcp serve` also serves the tools of Beamable's hosted MCP server (knowledge search, guides, SDK code search and platform operations) as `beam_platform_*` tools, called as the workspace's signed-in user. The new `beam mcp platform-token` exchanges the workspace's access token for a hosted MCP token. Without a workspace, a sign-in or the hosted server, those tools are left out; after the next call to a local `beam_*` tool (e.g. `beam login` through `beam_exec`) the server tries again and, once connected, tells the client its tool list changed.
 - `MessageRailRecipient.clickTrackingUrl` — the per-recipient call-to-action URL the platform mints and signs for the click stage, next to `openTrackingUrl`. An email rail links its button to it so clicks are recorded; empty when tracking is off.
 
 ## [7.4.1]
