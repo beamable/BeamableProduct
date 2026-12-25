@@ -75,6 +75,7 @@ public static class Diagnostics
 		public const string CALLABLE_METHOD_DECLARATION_TYPE_IS_SUBTYPE_FROM_DICTIONARY_ID = "BEAM_SRV_0021";
 		public const string CALLABLE_METHOD_DECLARATION_TYPE_IS_SUBTYPE_FROM_LIST_ID = "BEAM_SRV_0022";
 		public const string INVALID_GENERIC_TYPE_ID = "BEAM_SRV_0023";
+		public const string MISSING_SERIALIZABLE_ATTRIBUTE_FOR_ARGUMENT_ID = "BEAM_SRV_0024";
 
 		public const string PROP_BEAM_ID = "BeamId";
 		public const string PROP_FIELD_NAME = "FieldName";
@@ -144,6 +145,15 @@ public static class Diagnostics
 				helpLinkUri: DocsPageHelper.GetCliDocsPageUrl($"{TROUBLESHOOTING_GUIDE_BASE_URL}#missing-serializable-attribute-on-type", Constants.CLI_CURRENT_DOCS_VERSION),
 				isEnabledByDefault: true);
 		
+		public static readonly DiagnosticDescriptor MissingSerializableAttributeForArgument
+			= new(MISSING_SERIALIZABLE_ATTRIBUTE_FOR_ARGUMENT_ID,
+				"Argument type is not serializable",
+				"Argument '{1}' uses non-serializable type '{0}'. Add [Serializable] to '{0}' or use a supported type.",
+				Category_Services,
+				DiagnosticSeverity.Error,
+				helpLinkUri: DocsPageHelper.GetCliDocsPageUrl($"{TROUBLESHOOTING_GUIDE_BASE_URL}#missing-serializable-attribute-on-type", Constants.CLI_CURRENT_DOCS_VERSION),
+				isEnabledByDefault: true);
+
 		public static readonly DiagnosticDescriptor PropertiesFoundInSerializableTypes
 			= new(PROPERTIES_FOUND_IN_SERIALIZABLE_TYPES_ID,
 				$"Properties in serializable types are ignored by the client code generator",
