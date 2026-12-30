@@ -81,7 +81,7 @@ internal sealed class DeploymentBuild
         var clients = dependencies.Select(id => manifest.HttpMicroserviceLocalProtocols[id].Metadata.msbuildProject);
         if (!clients.Any(p => !PortalDisabled(p))) return;
 
-        // Include references in the same scan. Their restored properties also inform Docker output isolation.
+        // Include references in the same scan. A shared project can also carry the portal target.
         token.ThrowIfCancellationRequested();
         var graph = new HashSet<Project>();
         void Collect(Project project)
@@ -285,7 +285,9 @@ internal sealed class DeploymentBuild
             ["DOTNET_WATCH_RESTART_ON_RUDE_EDIT"] = "1",
             ["OPEN_API_OUTPUT_PATH"] = output,
             ["BEAM_STOP_SERVICE_REASON"] = StopReason,
-            ["DOTNET_CLI_UI_LANGUAGE"] = "en"
+            ["DOTNET_CLI_UI_LANGUAGE"] = "en",
+            // `dotnet run` has no node reuse switch. A surviving worker would hold the redirected streams open.
+            ["MSBUILDDISABLENODEREUSE"] = "1"
         };
         var args = new List<string> { "run", "--project", service.AbsoluteProjectPath };
         if (DeferPortalClients)
@@ -334,32 +336,6 @@ internal sealed class DeploymentBuild
         return Task.CompletedTask;
     }
 
-    internal bool CanOverlapImages(BeamoLocalManifest manifest, IReadOnlyList<BeamoServiceDefinition> selected,
-        IReadOnlyDictionary<string, BuildImageSourceOutput> reports, int parallelism)
-    {
-        if (parallelism < 2 || !DeferPortalClients || _projects.Count != selected.Count ||
-            !selected.Any(s => s.ShouldBeEnabledOnRemote)) return false;
-
-        var contexts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var checkedProjects = new HashSet<Project>();
-        foreach (var service in selected)
-        {
-            if (!reports.TryGetValue(service.BeamoId, out var report) || !report.Success ||
-                report.service != service.BeamoId || !Directory.Exists(report.outputDirApp) ||
-                !Directory.Exists(report.outputDirSupport)) return false;
-            var http = manifest.HttpMicroserviceLocalProtocols[service.BeamoId];
-            var context = service.AbsoluteProjectDirectory;
-            var staging = Path.Combine(context, "bin", "beamApp");
-            if (!contexts.Add(context) || Path.GetDirectoryName(http.Metadata.absolutePath) != context ||
-                report.outputDirApp != Path.Combine(staging, "app") ||
-                report.outputDirSupport != Path.Combine(staging, "support") ||
-                !File.Exists(Path.Combine(report.outputDirApp, service.BeamoId + ".dll")) ||
-                !HasIsolatedOutputs(http.Metadata.msbuildProject, checkedProjects) ||
-                !UsesStagedInputs(context, http.AbsoluteDockerfilePath)) return false;
-        }
-        return true;
-    }
-
     private static Project LoadedReference(Project project, ProjectItem reference)
     {
         var path = reference.GetMetadataValue("FullPath");
@@ -367,126 +343,25 @@ internal sealed class DeploymentBuild
             project.ProjectCollection.GetLoadedProjects(path).FirstOrDefault(p => p.FullPath == path);
     }
 
-    // A reference can redirect its outputs into a service's staging tree. Check each project
-    // once using the already evaluated deployment graph. Unknown references use the serial path.
-    private static bool HasIsolatedOutputs(Project project, HashSet<Project> visited)
-    {
-        if (!visited.Add(project)) return true;
-        bool Under(string property, string directory, bool optional = false)
-        {
-            var value = project.GetPropertyValue(property).LocalizeSlashes();
-            if (string.IsNullOrEmpty(value)) return optional;
-            var root = Path.Combine(project.DirectoryPath, directory) + Path.DirectorySeparatorChar;
-            return Path.GetFullPath(value, project.DirectoryPath).StartsWith(root, StringComparison.Ordinal);
-        }
-        // An arbitrary project or imported target can write into beamApp even with default
-        // output properties. Only SDK and runtime targets have a known build contract.
-        var sdk = project.GetPropertyValue("MSBuildToolsPath");
-        if (string.IsNullOrEmpty(sdk)) return false;
-        var sdkRoot = Path.TrimEndingDirectorySeparator(sdk) + Path.DirectorySeparatorChar;
-        var workloads = Path.GetFullPath(Path.Combine(sdkRoot, "..", "..", "sdk-manifests")) + Path.DirectorySeparatorChar;
-        foreach (var target in project.Targets.Values)
-        {
-            var file = target.Location.File;
-            if (string.IsNullOrEmpty(file) ||
-                (!file.StartsWith(sdkRoot, StringComparison.Ordinal) &&
-                 !file.StartsWith(workloads, StringComparison.Ordinal) &&
-                 !file.EndsWith(Path.Combine("build", "Beamable.Microservice.Runtime.targets"), StringComparison.Ordinal))) return false;
-        }
-
-        var debug = Path.Combine("bin", "Debug");
-        if (!Under("OutDir", debug) || !Under("OutputPath", debug) ||
-            !Under("BeamOapiOutputDir", debug, optional: true) || !Under("BeamClientGenOutputDir", "obj", optional: true) ||
-            !Under("IntermediateOutputPath", "obj") || !Under("MSBuildProjectExtensionsPath", "obj")) return false;
-
-        foreach (var reference in project.GetItems("ProjectReference"))
-        {
-            if (!string.IsNullOrEmpty(reference.GetMetadataValue("AdditionalProperties"))) return false;
-            var dependency = LoadedReference(project, reference);
-            if (dependency == null || !HasIsolatedOutputs(dependency, visited)) return false;
-        }
-        return true;
-    }
-
-    // Only the two staged COPY instructions may read the context. Custom instructions (including
-    // bind mounts, alternate frontends and continuations) retain the original serialized order.
-    private static bool UsesStagedInputs(string context, string dockerfile)
-    {
-        if (!File.Exists(dockerfile) || File.Exists(dockerfile + ".dockerignore")) return false;
-        try
-        {
-            // Context enumeration can race restore/build even when COPY only names staged files.
-            var rules = File.ReadLines(Path.Combine(context, ".dockerignore")).Select(line => line.Trim()).ToArray();
-            if (!rules.Contains("**/bin") || !rules.Contains("**/obj") ||
-                !rules.Contains("!**/beamApp") || rules.Any(r => r.StartsWith('!') && r != "!**/beamApp")) return false;
-
-            var supportArg = false;
-            var appArg = false;
-            var support = false;
-            var app = false;
-            foreach (var raw in File.ReadLines(dockerfile))
-            {
-                var line = raw.Trim();
-                if (line.Length == 0) continue;
-                if (line.StartsWith('#'))
-                {
-                    if (line.Contains('=')) return false;
-                    continue;
-                }
-                switch (line)
-                {
-                    case "ARG BEAM_SUPPORT_SRC_PATH":
-                        supportArg = true;
-                        break;
-                    case "ARG BEAM_APP_SRC_PATH":
-                        appArg = true;
-                        break;
-                    case "COPY $BEAM_SUPPORT_SRC_PATH ." or "COPY $BEAM_SUPPORT_SRC_PATH /beamApp/":
-                        if (!supportArg) return false;
-                        support = true;
-                        break;
-                    case "COPY $BEAM_APP_SRC_PATH ." or "COPY $BEAM_APP_SRC_PATH /beamApp/":
-                        if (!appArg) return false;
-                        app = true;
-                        break;
-                    case "FROM scratch" or "FROM mcr.microsoft.com/dotnet/runtime:${BEAM_DOTNET_VERSION}":
-                        supportArg = appArg = false;
-                        break;
-                    case "ARG BEAM_DOTNET_VERSION=\"8.0-alpine\"" or "ARG BEAM_APP_DEST" or "WORKDIR /beamApp" or
-                         "EXPOSE 6565" or "RUN chmod +x $BEAM_APP_DEST" or "ENV BEAM_APP=$BEAM_APP_DEST" or
-                         "ENTRYPOINT \"dotnet\" $BEAM_APP":
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            return support && app;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    // Consume every staged Release context before allowing another writer. A missing
-    // report requires a publish followed immediately by Docker, so those pairs run alone.
-    // Only verified isolated contexts may share the worker budget with the Debug build.
+    // Any build can write into a Docker context, directly or through an imported package, and evaluating
+    // the projects can't rule that out. Read every staged Release context first. A missing report needs a
+    // publish followed immediately by Docker, so those pairs run alone. The Debug host build runs last.
     internal static async Task<BuildImageOutput[]> BuildStagedImages(int count, int parallelism,
         Func<int, Task> host, Func<int, Task<BuildImageOutput>> image, CancellationToken token,
-        bool overlap, Func<int, bool> needsPublish = null)
+        Func<int, bool> needsPublish = null)
     {
         token.ThrowIfCancellationRequested();
         var indices = Enumerable.Range(0, count).ToArray();
         var staged = indices.Where(i => needsPublish?.Invoke(i) != true).ToArray();
-        overlap = overlap && staged.Length == count && parallelism > 1;
-        using var phase = PublishTiming.Start(overlap ? "publish.overlap" : "publish.images");
+        using var phase = PublishTiming.Start("publish.images");
         var results = new BuildImageOutput?[count];
-        var dockerWorkers = Math.Min(staged.Length, overlap ? parallelism / 2 : parallelism);
-        var hostTask = overlap ? host(parallelism - dockerWorkers) : Task.CompletedTask;
         var next = -1;
         var stopped = 0;
         async Task Worker()
         {
             try
             {
-                while (Volatile.Read(ref stopped) == 0 && !hostTask.IsFaulted && !hostTask.IsCanceled)
+                while (Volatile.Read(ref stopped) == 0)
                 {
                     token.ThrowIfCancellationRequested();
                     var slot = Interlocked.Increment(ref next);
@@ -504,11 +379,11 @@ internal sealed class DeploymentBuild
             }
         }
 
-        await Task.WhenAll(Enumerable.Range(0, dockerWorkers).Select(_ => Worker()).Append(hostTask));
+        await Task.WhenAll(Enumerable.Range(0, Math.Min(staged.Length, parallelism)).Select(_ => Worker()));
         token.ThrowIfCancellationRequested();
-        if (stopped == 0 && staged.Length < count)
+        if (stopped == 0)
         {
-            foreach (var index in indices.Where(i => !results[i].HasValue))
+            foreach (var index in indices.Except(staged))
             {
                 var report = await image(index);
                 token.ThrowIfCancellationRequested();
@@ -519,7 +394,7 @@ internal sealed class DeploymentBuild
             }
         }
         phase?.Finish(stopped == 0 ? "ok" : "failed");
-        if (!overlap && stopped == 0) await host(parallelism);
+        if (stopped == 0) await host(parallelism);
         token.ThrowIfCancellationRequested();
         return results.Where(r => r.HasValue).Select(r => r.Value).ToArray();
     }

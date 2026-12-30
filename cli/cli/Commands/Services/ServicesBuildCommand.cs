@@ -210,10 +210,12 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 
 	public static Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
 		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage=null, bool forDeployment=true) =>
-		BuildLocalSource(provider, id, forceCpu, logMessage, forDeployment, deferPortalClients: false);
+		BuildLocalSource(provider, id, forceCpu, logMessage, forDeployment, deferPortalClients: false,
+			provider.GetService<AppLifecycle>().CancellationToken);
 
 	internal static async Task<BuildImageSourceOutput> BuildLocalSource(IDependencyProvider provider, string id,
-		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage, bool forDeployment, bool deferPortalClients)
+		bool forceCpu, Action<ServicesBuildCommandOutput> logMessage, bool forDeployment, bool deferPortalClients,
+		CancellationToken token)
 	{
 		var beamoLocal = provider.GetService<BeamoLocalSystem>();
 		var app = provider.GetService<IAppContext>();
@@ -274,7 +276,6 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		var buildArgs = $"publish {definition.AbsoluteProjectPath.EnquotePath()} --verbosity minimal --no-self-contained {runtimeArg} --disable-build-servers --configuration Release -p:Deterministic=\"True\" -p:ErrorLog=\"{errorPath}%2Cversion=2\" -p:BeamBakeCid={requester.Cid.EnquotePath()} -p:BeamBakePid={requester.Pid.EnquotePath()} {productionArgs} -o {buildDirSupport.EnquotePath()}";
 		if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
 		Log.Verbose($"Running dotnet publish {buildArgs}");
-		using var cts = new CancellationTokenSource();
 		File.Delete(errorPath);
 		var buildOutput = new BuildOutputBuffer();
 
@@ -301,7 +302,7 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 				logMessage?.Invoke(new ServicesBuildCommandOutput { message = line });
 			}))
 			.WithValidation(CommandResultValidation.None)
-			.ExecuteAsync(cts.Token);
+			.ExecuteAsync(token);
 		
 		var result = await command;
 		var report = ProjectService.ReadBuildErrorReport(errorPath, result.ExitCode, buildOutput.ToString());
@@ -435,7 +436,8 @@ public class ServicesBuildCommand : AppCommand<ServicesBuildCommandArgs>
 		if (string.IsNullOrEmpty(report.service))
 		{
 			using var fallback = PublishTiming.Start("publish.fallback", id);
-			report = await BuildLocalSource(provider, id, forceCpu, logMessage);
+			report = await BuildLocalSource(provider, id, forceCpu, logMessage, forDeployment: true,
+				deferPortalClients: false, cancellationToken);
 			fallback?.Finish(report.Success ? "ok" : "failed");
 		}
 		if (!report.Success){

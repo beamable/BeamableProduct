@@ -539,6 +539,7 @@ public class DeploymentBuildTests
             using System;
             using System.IO;
             if (Array.IndexOf(args, "--generate-oapi") < 0) return 1;
+            if (Environment.GetEnvironmentVariable("MSBUILDDISABLENODEREUSE") != "1") return 2;
             var output = Environment.GetEnvironmentVariable("OPEN_API_OUTPUT_PATH");
             Directory.CreateDirectory(output);
             File.Copy(Path.Combine(AppContext.BaseDirectory, "current.json"), Path.Combine(output, "beam_openApi.json"), true);
@@ -658,85 +659,121 @@ public class DeploymentBuildTests
         Assert.That(Directory.GetDirectories(_root), Is.Empty);
     }
 
-    [Test]
-    public void OverlapRequiresCompleteStagingAndKnownDockerInputs()
+    [TestCase(1)]
+    [TestCase(2)]
+    public async Task ImagesReadReleaseLibraryWhenAPackageRedirectsTheDebugBuild(int workers)
     {
-        var service = Service("A");
-        var library = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "Shared")).FullName, "Shared.csproj");
-        File.WriteAllText(library, """
-            <Project Sdk="Microsoft.NET.Sdk">
-                <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
-            </Project>
-            """);
-        File.WriteAllText(service.AbsoluteProjectPath, """
-            <Project Sdk="Microsoft.NET.Sdk">
-                <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
-                <ItemGroup><ProjectReference Include="Shared/Shared.csproj" /></ItemGroup>
-            </Project>
-            """);
-        var projects = ProjectContextUtil.FindCsharpProjects(_root, new[] { service.AbsoluteProjectPath, library }, shareProjectImports: true);
-        _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject.ProjectCollection.UnloadAllProjects();
-        _manifest.HttpMicroserviceLocalProtocols["A"].Metadata = projects[0];
-        service.ShouldBeEnabledOnRemote = true;
-        service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net9.0", "beam_openApi.json");
-        var selected = new List<BeamoServiceDefinition> { service };
-        var build = new DeploymentBuild(_manifest, selected);
-        var dockerfile = Path.Combine(_root, "Dockerfile");
-        _manifest.HttpMicroserviceLocalProtocols["A"].AbsoluteDockerfilePath = dockerfile;
-        var reports = new Dictionary<string, BuildImageSourceOutput>();
-        var app = Path.Combine(_root, "bin", "beamApp", "app");
-        var support = Path.Combine(_root, "bin", "beamApp", "support");
-        var template = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,
-            "../../../../beamable.templates/templates/BeamService/Dockerfile"));
-        File.Copy(template, dockerfile);
-        bool Eligible(int workers = 4) => build.CanOverlapImages(_manifest, selected, reports, workers);
-        Assert.That(Eligible(), Is.False);
-        reports["A"] = new BuildImageSourceOutput
+        // Evaluated without a configuration, as discovery does, Shared looks isolated. Only the Debug build
+        // resolves OutDir to A's Docker staging directory.
+        using (var package = ZipFile.Open(Path.Combine(_root, "LayoutFixture.1.0.0.nupkg"), ZipArchiveMode.Create))
         {
-            service = "A", outputDirApp = app, outputDirSupport = support,
-            report = new ProjectErrorReport { isSuccess = true }
-        };
-        Assert.That(Eligible(), Is.False);
-        Directory.CreateDirectory(app);
-        Directory.CreateDirectory(support);
-        Assert.That(Eligible(), Is.False);
-        File.WriteAllText(Path.Combine(app, "A.dll"), "staged");
-        Assert.That(Eligible(), Is.False, "Missing ignore rules");
-        var ignore = Path.Combine(_root, ".dockerignore");
-        File.Copy(Path.Combine(Path.GetDirectoryName(template)!, ".dockerignore"), ignore);
-        Assert.That(Eligible(1), Is.False);
-        Assert.That(Eligible(), Is.True, "Template with a shared library");
-        File.WriteAllText(dockerfile + ".dockerignore", "");
-        Assert.That(Eligible(), Is.False, "Dockerfile-specific override");
-        File.Delete(dockerfile + ".dockerignore");
-        var originalRules = File.ReadAllText(ignore);
-        File.AppendAllText(ignore, "\n!**/obj/**\n");
-        Assert.That(Eligible(), Is.False, "Restore outputs exposed to Docker");
-        File.WriteAllText(ignore, originalRules);
-        var shared = projects[1].msbuildProject;
-        var originalOutput = shared.GetPropertyValue("OutDir");
-        shared.SetProperty("OutDir", support);
-        Assert.That(Eligible(), Is.False, "A shared project writes to Docker inputs");
-        shared.SetProperty("OutDir", originalOutput);
-        Assert.That(Eligible(), Is.True);
-        shared.SetProperty("BeamClientGenOutputDir", support);
-        Assert.That(Eligible(), Is.False, "Shared client generation writes to Docker inputs");
-        shared.SetProperty("BeamClientGenOutputDir", Path.Combine("obj", "BeamGenerated"));
-        var project = projects[0].msbuildProject;
-        project.SetProperty("BeamOapiOutputDir", app);
-        Assert.That(Eligible(), Is.False, "OpenAPI generation writes to Docker inputs");
-        project.SetProperty("BeamOapiOutputDir", Path.Combine("bin", "Debug", "net9.0"));
-        Assert.That(Eligible(), Is.True);
-        var hook = shared.Xml.AddTarget("CustomOutput");
-        hook.AfterTargets = "AfterBuild";
-        hook.AddTask("WriteLinesToFile").SetParameter("File", Path.Combine(support, "marker"));
-        shared.ReevaluateIfNecessary();
-        Assert.That(Eligible(), Is.False, "An arbitrary shared build hook can overwrite staged files");
-        shared.Xml.RemoveChild(hook);
-        shared.ReevaluateIfNecessary();
-        Assert.That(Eligible(), Is.True);
-        File.AppendAllText(dockerfile, "\nCOPY . /custom/\n");
-        Assert.That(Eligible(), Is.False);
+            using (var nuspec = new StreamWriter(package.CreateEntry("LayoutFixture.nuspec").Open()))
+                nuspec.Write("""
+                    <package><metadata><id>LayoutFixture</id><version>1.0.0</version>
+                      <authors>Tests</authors><description>Layout fixture</description>
+                    </metadata></package>
+                    """);
+            using var props = new StreamWriter(package.CreateEntry("build/LayoutFixture.props").Open());
+            props.Write("""
+                <Project>
+                  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
+                    <OutDir>$(MSBuildProjectDirectory)/../A/bin/beamApp/support/</OutDir>
+                  </PropertyGroup>
+                </Project>
+                """);
+        }
+        string ProjectFile(string name, string item)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+            File.WriteAllText(Path.Combine(dir, "Marker.cs"), $$"""
+                public class {{name}}Marker
+                {
+                #if DEBUG
+                    public const string Value = "Debug build";
+                #else
+                    public const string Value = "Release build";
+                #endif
+                }
+                """);
+            File.WriteAllText(Path.Combine(dir, name + ".csproj"), $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <UseSharedCompilation>false</UseSharedCompilation>
+                    <RestoreSources>$(MSBuildProjectDirectory)/..</RestoreSources>
+                    <RestorePackagesPath>$(MSBuildProjectDirectory)/../packages</RestorePackagesPath>
+                    <NuGetAudit>false</NuGetAudit>
+                  </PropertyGroup>
+                  <ItemGroup>{item}</ItemGroup>
+                </Project>
+                """);
+            return Path.Combine(dir, name + ".csproj");
+        }
+
+        ProjectFile("Shared", """<PackageReference Include="LayoutFixture" Version="1.0.0" PrivateAssets="all" />""");
+        var service = Service("A");
+        service.AbsoluteProjectPath = ProjectFile("A", """<ProjectReference Include="../Shared/Shared.csproj" />""");
+        service.OpenApiPath = Path.Combine(_root, "A", "bin", "Debug", "net10.0", "beam_openApi.json");
+        _manifest.HttpMicroserviceLocalProtocols["A"].Metadata.msbuildProject.SetProperty("TargetFramework", "net10.0");
+        var staging = Path.Combine(_root, "A", "bin", "beamApp", "support");
+        var staged = Path.Combine(staging, "Shared.dll");
+        byte[] Hash(string path) => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+
+        foreach (var run in new[] { "clean", "repeat" })
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            var publish = await CliWrap.Cli.Wrap("dotnet")
+                .WithArguments(new[] { "publish", service.AbsoluteProjectPath, "-c", "Release", "-o", staging, "-nodeReuse:false" })
+                .ExecuteAsync(deadline.Token);
+            Assert.That(publish.ExitCode, Is.Zero);
+            var release = Hash(Path.Combine(_root, "Shared", "bin", "Release", "net10.0", "Shared.dll"));
+
+            var build = new DeploymentBuild(_manifest, new() { service });
+            byte[]? packaged = null;
+            await DeploymentBuild.BuildStagedImages(1, workers, n => build.PrepareHost("dotnet", n, deadline.Token), async _ =>
+            {
+                await Task.Delay(200, deadline.Token);
+                packaged = Hash(staged);
+                return new BuildImageOutput { success = true };
+            }, deadline.Token);
+            Assert.That(packaged, Is.EqualTo(release), run);
+            Assert.That(Hash(staged), Is.Not.EqualTo(release), "The fixture must overwrite the staged library in Debug");
+        }
+    }
+
+    [Test]
+    public async Task CancellingTheSolutionPublishStopsTheRunningProcess()
+    {
+        var wait = OperatingSystem.IsWindows() ? "ping -n 31 127.0.0.1 &gt;nul" : "sleep 30";
+        var solution = Path.Combine(_root, "Slow.proj");
+        File.WriteAllText(solution, $"""
+            <Project>
+              <Target Name="Restore">
+                <WriteLinesToFile File="started" Lines="ready" />
+                <Exec Command="{wait}" />
+              </Target>
+              <Target Name="Publish" />
+            </Project>
+            """);
+        Directory.CreateDirectory(Path.Combine(_root, ConfigService.CFG_FOLDER));
+        var config = new ConfigService(null);
+        config.SetWorkingDir(_root);
+        var lifecycle = new AppLifecycle();
+        var provider = new Mock<IServiceProvider>(MockBehavior.Strict);
+        provider.Setup(x => x.GetService(typeof(BeamoLocalSystem))).Returns(
+            new BeamoLocalSystem(Mock.Of<IDependencyProvider>(), config, null, null, null, null) { BeamoManifest = _manifest });
+        provider.Setup(x => x.GetService(typeof(ConfigService))).Returns(config);
+        provider.Setup(x => x.GetService(typeof(IAppContext))).Returns(Mock.Of<IAppContext>(x => x.DotnetPath == "dotnet"));
+        provider.Setup(x => x.GetService(typeof(AppLifecycle))).Returns(lifecycle);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+
+        var publish = BuildSolutionCommand.Build(new BuildSolutionCommandArgs { Provider = provider.Object, SlnFilePath = solution });
+        while (!publish.IsCompleted && !File.Exists(Path.Combine(_root, "started")))
+            await Task.Delay(20, deadline.Token);
+        Assert.That(publish.IsCompleted, Is.False);
+        lifecycle.Cancel();
+        Assert.CatchAsync<OperationCanceledException>(async () => await publish.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Test]
@@ -791,7 +828,7 @@ public class DeploymentBuildTests
                 Assert.That(File.ReadAllText(marker), Is.EqualTo("Release"));
             }
             return new BuildImageOutput { success = true, service = i.ToString() };
-        }, CancellationToken.None, overlap: false, needsPublish: i => i == 0 || i == 2);
+        }, CancellationToken.None, needsPublish: i => i == 0 || i == 2);
         Assert.That(order, Is.EqualTo(new[] { 1, 3 }));
         Assert.That(File.ReadAllText(marker), Is.EqualTo("Release"));
         hold.SetResult(true);
@@ -812,53 +849,11 @@ public class DeploymentBuildTests
             Assert.That(i, Is.EqualTo(2));
             if (cancel) cts.Cancel();
             return Task.FromResult(new BuildImageOutput { service = "failed", success = false });
-        }, cts.Token, overlap: false, needsPublish: i => i == 0);
+        }, cts.Token, needsPublish: i => i == 0);
         Assert.That(work.IsCompleted, Is.False);
         held.SetResult(new BuildImageOutput { service = "finished", success = true });
         if (cancel) Assert.CatchAsync<OperationCanceledException>(async () => await work);
         else Assert.That((await work).Select(r => r.service), Is.EqualTo(new[] { "finished", "failed" }));
-    }
-
-    [Test]
-    public async Task OverlapSharesBudgetAndJoinsBothStagesInSelectionOrder()
-    {
-        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstImage = new TaskCompletionSource<BuildImageOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
-        int hostWorkers = 0;
-        var images = new List<int>();
-        var work = DeploymentBuild.BuildStagedImages(3, 5, n => { hostWorkers = n; return gate.Task; },
-            i =>
-            {
-                images.Add(i);
-                return i == 0 ? firstImage.Task : Task.FromResult(new BuildImageOutput { success = true, service = i.ToString() });
-            }, CancellationToken.None, overlap: true);
-        Assert.That(hostWorkers, Is.EqualTo(3));
-        Assert.That(images, Is.EqualTo(new[] { 0, 1, 2 }));
-        Assert.That(work.IsCompleted, Is.False);
-        gate.SetResult(true);
-        Assert.That(work.IsCompleted, Is.False);
-        firstImage.SetResult(new BuildImageOutput { success = true, service = "0" });
-        Assert.That((await work).Select(r => r.service), Is.EqualTo(new[] { "0", "1", "2" }));
-    }
-
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task OverlapStopsSchedulingOnCancellationOrFailedImageAndDrainsHost(bool cancel)
-    {
-        using var cts = new CancellationTokenSource();
-        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        int started = 0;
-        var work = DeploymentBuild.BuildStagedImages(10, 4, _ => gate.Task, i =>
-        {
-            started++;
-            if (cancel) cts.Cancel();
-            return Task.FromResult(new BuildImageOutput { service = "failed", success = false });
-        }, cts.Token, overlap: true);
-        Assert.That(work.IsCompleted, Is.False);
-        gate.SetResult(true);
-        if (cancel) Assert.CatchAsync<OperationCanceledException>(async () => await work);
-        else Assert.That((await work).Single().service, Is.EqualTo("failed"));
-        Assert.That(started, Is.EqualTo(1));
     }
 
     [Test]
@@ -928,13 +923,11 @@ public class DeploymentBuildTests
     {
         var service = Service("Zone");
         service.ServiceScope = "zone";
-        service.OpenApiPath = Path.Combine(_root, "bin", "Debug", "net9.0", "beam_openApi.json");
         Service("Realm");
         var clients = Extension("Extension", "Zone", "Realm");
         _manifest.ServiceDefinitions.Last().ServiceScope = "zone";
         var build = new DeploymentBuild(_manifest, new() { service });
         Assert.That(build.DeferPortalClients, Is.False);
-        await build.PrepareHost("must-not-run", 2, CancellationToken.None);
         await build.GenerateClients();
         Assert.That(Directory.Exists(clients), Is.False);
     }

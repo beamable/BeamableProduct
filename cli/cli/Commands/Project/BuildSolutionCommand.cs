@@ -60,12 +60,12 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         }
     }
 
-    public static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+    public static Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
         bool forDeployment=true, bool forceCpu=true) where TArgs : CommandArgs, IHasSolutionFileArg =>
-        (await Build(args, forDeployment, forceCpu, deferPortalClients: false)).Reports;
+        Build(args, forDeployment, forceCpu, deferPortalClients: false, args.Lifecycle.CancellationToken);
 
-    internal static async Task<(Dictionary<string, BuildImageSourceOutput> Reports, bool Succeeded)> Build<TArgs>(TArgs args,
-        bool forDeployment, bool forceCpu, bool deferPortalClients)
+    internal static async Task<Dictionary<string, BuildImageSourceOutput>> Build<TArgs>(TArgs args,
+        bool forDeployment, bool forceCpu, bool deferPortalClients, CancellationToken token)
         where TArgs : CommandArgs, IHasSolutionFileArg
     {
         var beamo = args.BeamoLocalSystem;
@@ -135,8 +135,6 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
         
         if (deferPortalClients) buildArgs += $" -p:{DeploymentBuild.PortalProperty}=true";
         Log.Verbose($"Running dotnet publish {buildArgs}");
-        using var cts = new CancellationTokenSource();
-
         using var publish = PublishTiming.Start("publish.solution");
         var environment = new Dictionary<string, string>
         {
@@ -157,7 +155,7 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
                 Log.Verbose(line);
             }))
             .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync(cts.Token);
+            .ExecuteAsync(token);
         var exit = await command;
         publish?.Finish(exit.ExitCode == 0 ? "ok" : "failed");
         using var staging = PublishTiming.Start("publish.stage");
@@ -245,6 +243,6 @@ public class BuildSolutionCommand : StreamCommand<BuildSolutionCommandArgs, Buil
 
 
         staging?.Finish();
-        return (resultMap, exit.ExitCode == 0);
+        return resultMap;
     }
 }

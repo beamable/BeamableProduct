@@ -2650,13 +2650,12 @@ public partial class DeployUtil
 		var build = new DeploymentBuild(localManifest, selected);
 		var parallelism = useSequentialBuild ? 1 : Math.Max(1, maxParallelTask);
 		var reports = new Dictionary<string, BuildImageSourceOutput>();
-		var publishSucceeded = false;
 		if (!useSequentialBuild && selected.Count > 0)
 		{
 			await build.PrepareCollectors(localManifest, selected, token);
 			await build.PrepareReleaseReferences(dotnet, parallelism, token);
-			(reports, publishSucceeded) = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
-				deferPortalClients: build.DeferPortalClients);
+			reports = await BuildSolutionCommand.Build(slnArg, forDeployment: true, forceCpu: true,
+				deferPortalClients: build.DeferPortalClients, token);
 		}
 		else
 		{
@@ -2671,12 +2670,11 @@ public partial class DeployUtil
 		{
 			var failed = reports.Values.Any(r => !r.Success);
 			if (failed) PublishTiming.Skip("openapi.host_build", "publish-failed");
-			var overlap = publishSucceeded && build.CanOverlapImages(localManifest, selected, reports, parallelism);
 			images = await DeploymentBuild.BuildStagedImages(selected.Count, parallelism,
 				workers => useSequentialBuild || failed ? Task.CompletedTask :
 					build.PrepareHost(dotnet, workers, token),
 				i => BuildServiceImage(provider, selected[i], progressHandler, build, dockerStatus,
-					reports.GetValueOrDefault(selected[i].BeamoId)), token, overlap,
+					reports.GetValueOrDefault(selected[i].BeamoId)), token,
 				i => string.IsNullOrEmpty(reports.GetValueOrDefault(selected[i].BeamoId).service));
 			if (images.Any(r => !r.success))
 			{
@@ -2763,7 +2761,8 @@ public partial class DeployUtil
 				{
 					using var fallback = PublishTiming.Start("publish.fallback", definition.BeamoId);
 					existingSourceReport = await ServicesBuildCommand.BuildLocalSource(provider, definition.BeamoId, true,
-						OnLog, forDeployment: true, deferPortalClients: build.DeferPortalClients);
+						OnLog, forDeployment: true, deferPortalClients: build.DeferPortalClients,
+						provider.GetService<AppLifecycle>().CancellationToken);
 					fallback?.Finish(existingSourceReport.Success ? "ok" : "failed");
 				}
 				report = await ServicesBuildCommand.Build(provider, definition.BeamoId, forceCpu: true,
