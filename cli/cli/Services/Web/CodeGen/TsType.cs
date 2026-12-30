@@ -187,6 +187,12 @@ public abstract class TsType : TsNode
 	/// </summary>
 	public static TsType MappedKeyof(string targetName, TsType value) => new MappedType($"keyof {targetName}", value);
 
+	/// <summary>
+	/// A text form that ignores the order of object properties and union members, neither of which changes the type
+	/// in TypeScript. Use it to compare types. <see cref="TsNode.Render"/> gives the text to write.
+	/// </summary>
+	internal virtual string Shape() => Render();
+
 	private class NamedType : TsType
 	{
 		private readonly string _name;
@@ -201,6 +207,8 @@ public abstract class TsType : TsNode
 		private readonly TsType _elem;
 
 		public ArrayType(TsType e) => _elem = e;
+
+		internal override string Shape() => $"({_elem.Shape()})[]";
 
 		public override void Write(TsCodeWriter w)
 		{
@@ -243,6 +251,9 @@ public abstract class TsType : TsNode
 		private readonly TsType[] _types;
 
 		public UnionType(TsType[] t) => _types = t;
+
+		internal override string Shape() =>
+			string.Join(" | ", _types.Select(t => t.Shape()).OrderBy(t => t, StringComparer.Ordinal));
 
 		public override void Write(TsCodeWriter w)
 		{
@@ -316,6 +327,9 @@ public abstract class TsType : TsNode
 		private readonly (string name, TsType type, PropType propType)[] _props;
 
 		public ObjectType((string, TsType, PropType)[] p) => _props = p;
+
+		internal override string Shape() => "{" + string.Concat(_props.OrderBy(p => p.name, StringComparer.Ordinal)
+			.Select(p => $"{StringHelper.QuoteIfNeeded(p.name)}{(p.propType == PropType.Optional ? "?" : "")}: {p.type.Shape()}; ")) + "}";
 
 		public override void Write(TsCodeWriter w)
 		{

@@ -49,11 +49,13 @@ public static class ProjectContextUtil
 		HashSet<string> ignoreIds,
 		BeamActivity rootActivity,
 		bool useCache=true,
-		bool fetchServerManifest=true)
+		bool fetchServerManifest=true,
+		bool shareProjectImports=false)
 	{
 		var totalsw = Stopwatch.StartNew();
 		ServiceManifest remote = new ServiceManifest();
 		Promise<ServiceManifest> remoteFetch = null;
+		Task<ServiceManifest> timedFetch = null;
 		using var activity = rootActivity.CreateChild("generateManifest");
 		var ssw = new Stopwatch();
 
@@ -78,6 +80,8 @@ public static class ProjectContextUtil
 				}
 				remoteFetch = _existingManifest;
 			}
+			if (PublishTiming.Enabled)
+				timedFetch = PublishTiming.Measure("workspace.remote", async () => await remoteFetch);
 			// the remote fetch is left in flight intentionally; we await it just before
 			// merging remote services/storages into the manifest, so the network
 			// round-trip overlaps with the local file scan and csproj parsing.
@@ -90,7 +94,9 @@ public static class ProjectContextUtil
 
 		// a single pruned tree walk collects every relevant file kind at once, replacing the three
 		// independent recursive Directory.GetFiles walks that each traversed the whole workspace.
+		using var scanTime = PublishTiming.Start("workspace.scan");
 		var scan = DirectoryUtils.ScanProjectFiles(searchPaths, pathsToIgnore);
+		scanTime?.Finish();
 		sw.Stop();
 		Log.Verbose($"Scanning project files took {sw.Elapsed.TotalMilliseconds} ");
 		sw.Restart();
@@ -99,12 +105,16 @@ public static class ProjectContextUtil
 		{
 			ignoreIds.Add(id);
 		}
-		var allProjects = FindCsharpProjects(configService.BeamableWorkspace, scan.Csprojs).ToArray();
+		using var projectsTime = PublishTiming.Start("workspace.projects");
+		var allProjects = FindCsharpProjects(configService.BeamableWorkspace, scan.Csprojs, shareProjectImports);
+		projectsTime?.Finish();
 		sw.Stop();
 		Log.Verbose($"Gathering csprojs took {sw.Elapsed.TotalMilliseconds} ");
 		sw.Restart();
 
+		using var extensionsTime = PublishTiming.Start("workspace.extensions");
 		var allPortalExtensions = FindPortalExtensionProjects(configService.BeamableWorkspace, scan.PackageJsons);
+		extensionsTime?.Finish();
 
 		sw.Stop();
 		Log.Verbose($"Gathering portal extension apps took {sw.Elapsed.TotalMilliseconds} ");
@@ -151,6 +161,9 @@ public static class ProjectContextUtil
 			if (ignoreIds.Contains(definition.BeamoId)) continue;
 			
 			var protocol = ProjectContextUtil.ConvertProjectToLocalHttpProtocol(serviceProject, nameToProject);
+			// Discovery already parsed this spec. Deployment reloads the generated file after building.
+			if (definition.IsLocal)
+				definition.FederationsConfig = BeamoServiceDefinition.ExtractFederations(protocol.OpenApiDoc);
 			manifest.ServiceDefinitions.Add(definition);
 			try
 			{
@@ -197,7 +210,9 @@ public static class ProjectContextUtil
 		{
 			var rsw = new Stopwatch();
 			rsw.Start();
-			remote = await remoteFetch;
+			using var remoteWaitTime = PublishTiming.Start("workspace.remote_wait");
+			remote = timedFetch == null ? await remoteFetch : await timedFetch;
+			remoteWaitTime?.Finish();
 			rsw.Stop();
 			ssw.Stop();
 			Log.Verbose($"Awaiting remote manifest took {rsw.Elapsed.TotalMilliseconds}");
@@ -252,22 +267,6 @@ public static class ProjectContextUtil
 			existingDefinition.ImageId = MongoImage;
 			existingDefinition.IsInRemote = true;
 		}
-
-		// Let's make sure all the service definitions have a paired SourceGenConfig file
-		var microservicesOnly = manifest.ServiceDefinitions.Where(sd =>
-		{
-			var isMicroservice = sd.Protocol == BeamoProtocolType.HttpMicroservice;
-			var isLocal = sd.IsLocal;
-			return isMicroservice && isLocal;
-		});
-		
-		// Convert microservice openApi federation extensions into MicroserviceFederationsConfig
-		var convertOpenToMSFedConfigTasks = microservicesOnly.Select(async microservice =>
-		{
-			microservice.FederationsConfig = await BeamoServiceDefinition.ReloadFederationsData(microservice.OpenApiPath);
-		});
-		
-		await Task.WhenAll(convertOpenToMSFedConfigTasks);
 
 		manifest.ServiceGroupToBeamoIds =
 			ResolveServiceGroups(manifest.ServiceDefinitions, manifest.HttpMicroserviceLocalProtocols);
@@ -339,14 +338,8 @@ public static class ProjectContextUtil
 
 	private static object _cacheLock = new object();
 
-	/// <summary>
-	/// Loads a csproj into its own <see cref="ProjectCollection"/>. The collection (and the
-	/// <see cref="Project"/> it owns) stays alive via the reference returned in
-	/// <see cref="CsharpProjectMetadata.msbuildProject"/>; downstream readers call
-	/// <c>GetPropertyValue</c> on that <see cref="Project"/> for properties not captured eagerly.
-	/// A shared collection was tried and broken cached <see cref="Project"/> references after
-	/// re-parses (UnloadProject detaches the live instance another caller still holds).
-	/// </summary>
+	// Process-cached Project instances own their collections. Deployment scans may share SDK
+	// imports within one collection because they never cache or unload those live instances.
 	// A concurrent build (e.g. every service's own `dotnet beam ... generate pe-client` during a
 	// `beam project run --with-group`) can be (re)writing a project's obj/*.g.props / *.g.targets while
 	// we evaluate it here. With the default load settings MSBuild THROWS InvalidProjectFileException on a
@@ -359,7 +352,7 @@ public static class ProjectContextUtil
 		| ProjectLoadSettings.IgnoreInvalidImports
 		| ProjectLoadSettings.IgnoreEmptyImports;
 
-	static Project LoadProjectFresh(string fullPath)
+	static Project LoadProjectFresh(string fullPath, ProjectCollection imports)
 	{
 		// The tolerant settings stop a *missing/invalid* generated import from throwing, but a file caught
 		// truly mid-write (partial XML) can still surface a transient parse/IO error; a short backoff lets
@@ -369,7 +362,8 @@ public static class ProjectContextUtil
 		Exception lastError = null;
 		for (var attempt = 0; attempt < maxAttempts; attempt++)
 		{
-			var collection = new ProjectCollection { IsBuildEnabled = true };
+			// Retry in isolation so a transient bad import cannot poison the retry or unload earlier projects.
+			var collection = (attempt == 0 ? imports : null) ?? new ProjectCollection { IsBuildEnabled = true };
 			try
 			{
 				return new Project(fullPath, globalProperties: null, toolsVersion: null, collection,
@@ -379,7 +373,7 @@ public static class ProjectContextUtil
 			                           || ex is System.IO.IOException)
 			{
 				lastError = ex;
-				collection.UnloadAllProjects();
+				if (collection != imports) collection.UnloadAllProjects();
 				System.Threading.Thread.Sleep(50 * (attempt + 1));
 			}
 		}
@@ -471,7 +465,7 @@ public static class ProjectContextUtil
 		return projects;
 	}
 
-	public static CsharpProjectMetadata[] FindCsharpProjects(string rootFolder, IReadOnlyList<string> csprojPaths)
+	public static CsharpProjectMetadata[] FindCsharpProjects(string rootFolder, IReadOnlyList<string> csprojPaths, bool shareProjectImports = false)
 	{
 		var sw = new Stopwatch();
 		sw.Start();
@@ -481,11 +475,15 @@ public static class ProjectContextUtil
 
 		var projects = new CsharpProjectMetadata[paths.Count];
 
+		// MSBuild can reuse the parsed SDK imports across a deployment scan. Keep these projects out
+		// of the process-wide metadata cache so a later command cannot retain the entire collection.
+		var imports = shareProjectImports ? new ProjectCollection() : null;
+
 		for (var i = 0 ; i < paths.Count; i ++)
 		{
 			var path = paths[i];
 
-			if (TryGetCachedProject(path, out var metadata))
+			if (imports == null && TryGetCachedProject(path, out var metadata))
 			{
 				projects[i] = metadata;
 				continue;
@@ -494,7 +492,7 @@ public static class ProjectContextUtil
 			var fileReader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 			using var streamReader = new StreamReader(fileReader);
 			string line = string.Empty;
-			while (string.IsNullOrEmpty(line))
+			while (line == string.Empty)
 			{
 				// read through the first whitespace of a file until the first actual content...
 				line = streamReader.ReadLine()?.Trim();
@@ -504,7 +502,7 @@ public static class ProjectContextUtil
 				    StringComparison.InvariantCultureIgnoreCase))
 			{
 				projects[i] = null;
-				CacheProjectNow(path, projects[i]);
+				if (imports == null) CacheProjectNow(path, projects[i]);
 				continue;
 			}
 			
@@ -525,7 +523,10 @@ public static class ProjectContextUtil
 				fileNameWithoutExtension = Path.GetFileNameWithoutExtension(path)
 			};
 
-			var buildProject = LoadProjectFresh(Path.GetFullPath(path));
+			var fullPath = Path.GetFullPath(path);
+			// MSBuild's loaded-project lookup can match a different file by case on Linux.
+			var loaded = imports?.GetLoadedProjects(fullPath).FirstOrDefault();
+			var buildProject = loaded?.FullPath == fullPath ? loaded : LoadProjectFresh(fullPath, loaded == null ? imports : null);
 
 			// Log.Verbose($"loaded csproj - {sw.ElapsedMilliseconds}");
 
@@ -597,7 +598,7 @@ public static class ProjectContextUtil
 				});
 			}
 			projects[i].projectReferences = allProjectRefs;
-			CacheProjectNow(path, projects[i]);
+			if (imports == null) CacheProjectNow(path, projects[i]);
 		}
 
 		Log.Verbose("filtering csproj files only took " + sw.ElapsedMilliseconds);
@@ -685,6 +686,13 @@ public static class ProjectContextUtil
 		return protocol;
 	}
 	
+	internal static string GetServiceOpenApiPath(Project project)
+	{
+		var output = project.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
+		// OutDir can be rooted, including when a package redirects the build after restore.
+		return Path.Combine(project.DirectoryPath, output, Beamable.Common.Constants.OPEN_API_FILE_NAME);
+	}
+
 	public static HttpMicroserviceLocalProtocol ConvertProjectToLocalHttpProtocol(CsharpProjectMetadata project, Dictionary<string, CsharpProjectMetadata> fileNameToProject)
 	{
 		var protocol = new HttpMicroserviceLocalProtocol();
@@ -737,8 +745,7 @@ public static class ProjectContextUtil
 			}
 		}
 
-		string outDirDirectory = project.msbuildProject.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
-		string openApiPath = protocol.ExpectedOpenApiDocPath = Path.Join(project.msbuildProject.DirectoryPath, outDirDirectory, Beamable.Common.Constants.OPEN_API_FILE_NAME);
+		string openApiPath = protocol.ExpectedOpenApiDocPath = GetServiceOpenApiPath(project.msbuildProject);
 		if (File.Exists(openApiPath))
 		{
 			var openApiStringReader = new OpenApiStringReader();
@@ -809,10 +816,7 @@ public static class ProjectContextUtil
 		Log.Verbose($"set beam enabled for service=[{project.relativePath}] prop=[{project.properties.Enabled}] value=[{definition.ShouldBeEnabledOnRemote}]");
 
 
-		// the project directory is just "where is the csproj" 
-		string outDirDirectory = project.msbuildProject.GetPropertyValue(Beamable.Common.Constants.OPEN_API_DIR_PROPERTY_KEY).LocalizeSlashes();
-		string openApiPath = Path.Join(project.msbuildProject.DirectoryPath, outDirDirectory, Beamable.Common.Constants.OPEN_API_FILE_NAME);
-		definition.OpenApiPath = openApiPath;
+		definition.OpenApiPath = GetServiceOpenApiPath(project.msbuildProject);
 		definition.ProjectPath = project.relativePath;
 		definition.AbsoluteProjectPath = project.absolutePath;
 		definition.Protocol = BeamoProtocolType.HttpMicroservice;

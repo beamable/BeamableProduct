@@ -89,22 +89,33 @@ public class DockerStatusCommand : StreamCommand<DockerStatusCommandArgs, Docker
 	public static async Task<DockerStatusCommandOutput> CheckDocker(IAppContext appContext, BeamoLocalSystem beamo)
 	{
 		var daemonTask = IsDaemonAvailable(beamo);
-		var cliTask = IsCliAvailable(appContext);
+		var path = appContext.DockerPath;
+		var cliTask = IsCliAvailable(path);
 		
 		var output = new DockerStatusCommandOutput
 		{
 			isDaemonRunning = await daemonTask,
 			isCliAccessible = await cliTask,
-			cliLocation = appContext.DockerPath
+			cliLocation = path
 		};
 		return output;
 	}
 
-	static async Task<bool> IsCliAvailable(IAppContext appContext)
+	// Only reuse a successful probe from this batch. The daemon check and image inspection are independent.
+	internal static void ValidateExecutable(string path, DockerStatusCommandOutput preflight)
+	{
+		if (preflight is { isCliAccessible: true } && !string.IsNullOrEmpty(path) && preflight.cliLocation == path)
+			return;
+
+		if (!DockerPathOption.TryValidateDockerExec(path, out var error))
+			throw new CliException(error);
+	}
+
+	static async Task<bool> IsCliAvailable(string path)
 	{
 
 		var command = CliWrap.Cli
-			.Wrap(appContext.DockerPath)
+			.Wrap(path)
 			.WithStandardOutputPipe(PipeTarget.ToDelegate(x =>
 			{
 			}))

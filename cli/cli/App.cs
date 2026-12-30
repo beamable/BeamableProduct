@@ -1386,6 +1386,12 @@ public class App
 			_traceProvider = provider.GetService<TracerProvider>();
 			_meterProvider = provider.GetService<MeterProvider>();
 			
+			var command = ctx.ParseResult.CommandResult.Command;
+			using var publish = appContext.LogSwitch.Level == LogLevel.Trace &&
+			                      command is PlanDeploymentCommand or ReleaseDeploymentCommand
+				? PublishTiming.Begin($"deploy.{command.Name}", () => sw.ElapsedMilliseconds, line => Log.Verbose(line))
+				: null;
+			using var preparation = publish?.StartPreparation();
 			_activity = provider.GetService<BeamActivity>();
 			try
 			{
@@ -1410,6 +1416,8 @@ public class App
 					if (!preventRedirect)
 					{
 						await ProxyCommand(ctx, provider, runningVersion, localVersion);
+						preparation?.Finish("forwarded");
+						publish?.Finish("forwarded");
 						return;
 					}
 				}
@@ -1428,7 +1436,10 @@ public class App
 					try
 					{
 						var beamoSystem = provider.GetService<BeamoLocalSystem>();
-						beamoSystem.InitManifest(useManifestCache: true).Wait();
+						using var discovery = PublishTiming.Start("workspace");
+						beamoSystem.InitManifest(useManifestCache: true,
+							shareProjectImports: command is PlanDeploymentCommand or ReleaseDeploymentCommand).Wait();
+						discovery?.Finish();
 					}
 					catch (AggregateException aggregateException)
 					{
@@ -1464,14 +1475,18 @@ public class App
 
 
 				Log.Verbose("command prep took " + sw.ElapsedMilliseconds);
+				preparation?.Finish();
 				await next(ctx);
 				_activity.SetStatus(ActivityStatusCode.Ok);
 				sw.Stop();
 				Log.Verbose("command execution took " + sw.ElapsedMilliseconds);
+				publish?.Finish(ctx.ExitCode == 0 ? "ok" : "failed");
 			}
-			finally
+			catch (OperationCanceledException)
 			{
-			
+				preparation?.Finish("cancelled");
+				publish?.Finish("cancelled");
+				throw;
 			}
 		}, MiddlewareOrder.Configuration);
 		commandLineBuilder.UseDefaults();
@@ -1520,7 +1535,12 @@ public class App
 							report.AddDiagnostic(new Diagnostic(cliException.Message));
 						}
 
-						report.Render(AnsiConsole.Console);
+						// A redirected CI console can report zero dimensions. Errata copies them
+						// into a new Spectre profile, which rejects zero and masks the CLI error.
+						var console = AnsiConsole.Console;
+						if (console.Profile.Width <= 0) console.Profile.Width = 80;
+						if (console.Profile.Height <= 0) console.Profile.Height = 25;
+						report.Render(console);
 						Console.Error.WriteLine(string.Empty);
 					}
 					else

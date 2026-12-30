@@ -17,7 +17,8 @@ public class DownloadCollectorCommandResults
     public string configPath;
 }
 
-public class DownloadCollectorCommand : AtomicCommand<DownloadCollectorCommandArgs, DownloadCollectorCommandResults>
+// The runtime invokes this from MSBuild. Resolution uses only the requested platform and local collector path.
+public class DownloadCollectorCommand : AtomicCommand<DownloadCollectorCommandArgs, DownloadCollectorCommandResults>, ISkipManifest
 {
     public const string OS_LINUX = "lin";
     public const string ARCH_X64 = "x64";

@@ -12,6 +12,41 @@ Prereqs: `dotnet` (8+ or as required by `global.json`), `docker` only if you pla
 
 - Dev scripts and local feed: See the root `README.md` for the repository-level dev scripts (`setup.sh`, `dev.sh`) and their workflow. These scripts live at the repo root and prepare local package feeds and tooling used by downstream projects.
 
+### Measuring deployment time
+
+Run `dotnet beam deploy plan --logs v` and filter the verbose logs for `publish run=`.
+The same diagnostics are available with `--logs v` during an actual `deploy release`.
+Each invocation has a separate run ID. The entry with `parent=0` gives total elapsed
+milliseconds, including interactive confirmation. A saved-plan release reports the
+local build as skipped.
+
+- Use `op`, `parent`, `start_ms` and `elapsed_ms` to see which phases overlap.
+  The summary's `cumulative_ms` adds work across services and can exceed wall time.
+  Compare `max_ms` and `slowest` to find long-running services.
+- MSBuild target offsets start at logger initialization for that build. `exec_tasks`
+  counts MSBuild Exec tasks. Each task can launch other processes internally.
+- `openapi.host_build` groups compatible projects. Marked C# project references can
+  also require Release specs before the Unix publish. `openapi.run_and_build` covers
+  a per-service fallback, including compilation and execution. These runs share build
+  outputs, so they go one at a time. `fallback.queue_wait` shows the time spent waiting.
+- `portal.clients` reports `reason=msbuild-owned` when the runtime's own hook generates the
+  clients. This applies to runtimes before 7.4.0, and to plans that leave out a service an
+  extension depends on. `msbuild.GeneratePortalExtensionClients` then shows each hook run.
+- `workspace.projects` includes MSBuild evaluation. Deployments share parsed SDK imports
+  only within a single scan. `plan.remote_v2` fetches the snapshot for both planning
+  views. Release still checks the remote checksum independently.
+- `collector.prepare` records a missing collector or configuration for compatible
+  projects. The runtime still copies both files. Use `exec_tasks` on
+  `msbuild.ResolveAndCopyCollectorFiles` to distinguish a command launch from a copy.
+- `publish.images` covers every Docker build, including services that still need their own
+  publish. The Debug build in `openapi.host_build` starts only after it finishes. A project or
+  package can redirect Debug output into a Docker context, and that must not replace the
+  Release files Docker reads. `service.reference` follows both and includes federation reads.
+- `release.images` reports `reason=no-images` when no selected service needs an image.
+  Portal assets and the release manifest are still processed.
+- Compare repeated runs with the same project selection, runner and packages.
+  Measure cold and warm builds separately and confirm the result with verbose logging off.
+
 ### When to reference Common as a ProjectReference
 The `dev.sh` flow publishes local NuGet packages, but for tight debugging you may want to reference the `Common` project directly. Add a `ProjectReference` to your consuming `.csproj`, for example:
 
