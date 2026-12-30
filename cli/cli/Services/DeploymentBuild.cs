@@ -228,13 +228,13 @@ internal sealed class DeploymentBuild
 
     internal Task PrepareCollectors(BeamoLocalManifest manifest, List<BeamoServiceDefinition> selected, CancellationToken token) =>
         DeploymentCollector.Prepare(selected.Select(s => manifest.HttpMicroserviceLocalProtocols[s.BeamoId].Metadata.msbuildProject),
-            DeferPortalClients && _projects.Count > 1, token);
+            _projects.Count > 1, token);
 
     internal async Task PrepareReleaseReferences(string dotnet, int parallelism, CancellationToken token)
     {
         if (_releaseReferences.Count == 0 || !DeferPortalClients) return;
         // The runtime's normal ensure/generate targets remain active, including on fallback.
-        var paths = await BuildHost(_releaseReferences, dotnet, parallelism, token, "Release");
+        var paths = await BuildHost(_releaseReferences, dotnet, parallelism, deferPortalClients: true, token, "Release");
         foreach (var upstream in _releaseReferences.Where(p => !paths.ContainsKey(p.Id)))
             Log.Warning($"Could not refresh the Release OpenAPI document for {upstream.Id}. The MSBuild client generator may use an older document at {upstream.Spec("Release")}.");
     }
@@ -401,12 +401,14 @@ internal sealed class DeploymentBuild
 
     internal async Task PrepareHost(string dotnet, int parallelism, CancellationToken token)
     {
-        if (!DeferPortalClients || _projects.Count == 0)
+        if (_projects.Count == 0)
         {
-            PublishTiming.Skip("openapi.host_build", DeferPortalClients ? "no-compatible-projects" : "msbuild-owned-portal-clients");
+            PublishTiming.Skip("openapi.host_build", "no-compatible-projects");
             return;
         }
-        var paths = await BuildHost(_projects, dotnet, parallelism, token);
+        // When MSBuild owns the portal clients, its hook runs once per service in this build. Without the
+        // shared build, every service would wait its turn for a separate run.
+        var paths = await BuildHost(_projects, dotnet, parallelism, DeferPortalClients, token);
         foreach (var (id, path) in paths) _specifications.Add(id, path);
         _allHostSpecsReady = paths.Count == _serviceCount;
     }
@@ -415,8 +417,8 @@ internal sealed class DeploymentBuild
     // The existing generate-oapi hook writes the host spec after building each service, including
     // upstream services whose generated clients are needed during downstream compilation.
     private static async Task<Dictionary<string, string>> BuildHost(
-        IReadOnlyList<HostProject> projects, string dotnet, int parallelism, CancellationToken token,
-        string configuration = "Debug")
+        IReadOnlyList<HostProject> projects, string dotnet, int parallelism, bool deferPortalClients,
+        CancellationToken token, string configuration = "Debug")
     {
         var specs = new Dictionary<string, string>();
         var before = projects.ToDictionary(p => p.Id, p => File.GetLastWriteTimeUtc(p.Spec(configuration)));
@@ -440,8 +442,11 @@ internal sealed class DeploymentBuild
             };
             var args = new List<string> { "msbuild", file, "-restore", "-target:Build", "-nodeReuse:false", "-nologo", "-verbosity:minimal",
                 $"-maxCpuCount:{parallelism}", $"-p:Configuration={configuration}", "-p:BeamPreventBuildCacheInvalidation=true" };
-            args.Add($"-p:{PortalProperty}=true");
-            env[PortalProperty] = "true";
+            if (deferPortalClients)
+            {
+                args.Add($"-p:{PortalProperty}=true");
+                env[PortalProperty] = "true";
+            }
             if (log != null)
             {
                 args.Add($"-logger:cli.Utils.{nameof(MsBuildSolutionLogger)},{typeof(DeploymentBuild).Assembly.Location}");

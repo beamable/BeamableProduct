@@ -933,6 +933,57 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public async Task PlanOwnedByMSBuildStillSharesOneHostBuild()
+    {
+        // Runtimes before 7.4.0 generate clients unconditionally, so the CLI must not batch them. It must not
+        // fall back to one run per service either.
+        BeamoServiceDefinition Legacy(string name)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+            var service = Service(name);
+            service.AbsoluteProjectPath = Path.Combine(dir, name + ".csproj");
+            service.OpenApiPath = Path.Combine(dir, "bin", "Debug", "net10.0", "beam_openApi.json");
+            WriteSpec(Path.Combine(dir, "current.json"), name);
+            File.WriteAllText(service.AbsoluteProjectPath, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <UseSharedCompilation>false</UseSharedCompilation>
+                    <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+                    <NuGetAudit>false</NuGetAudit>
+                  </PropertyGroup>
+                  <Target Name="generate-oapi" AfterTargets="AfterBuild">
+                    <Copy SourceFiles="current.json" DestinationFiles="$(TargetDir)beam_openApi.json" />
+                  </Target>
+                  <Target Name="GeneratePortalExtensionClients" AfterTargets="AfterBuild" DependsOnTargets="generate-oapi">
+                    <WriteLinesToFile File="hook.txt" Lines="suppressed=$(BeamPreventPortalExtensionClients)" />
+                  </Target>
+                </Project>
+                """);
+            var metadata = _manifest.HttpMicroserviceLocalProtocols[name].Metadata.msbuildProject;
+            metadata.Xml.Targets.Single().Condition = "";
+            metadata.SetProperty("TargetFramework", "net10.0");
+            metadata.ReevaluateIfNecessary();
+            return service;
+        }
+
+        var selected = new List<BeamoServiceDefinition> { Legacy("A"), Legacy("B") };
+        var clients = Extension("Extension", "A", "B");
+        var build = new DeploymentBuild(_manifest, selected);
+        Assert.That(build.DeferPortalClients, Is.False);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await build.PrepareHost("dotnet", 2, deadline.Token);
+        foreach (var service in selected)
+        {
+            Assert.That(File.ReadAllLines(Path.Combine(_root, service.BeamoId, "hook.txt")), Is.EqualTo(new[] { "suppressed=" }));
+            var config = await build.LoadFederations(service, "net10.0", "must-not-run", deadline.Token);
+            Assert.That(config.Federations.ContainsKey("player-inventory"), Is.True);
+        }
+        await build.GenerateClients();
+        Assert.That(Directory.Exists(clients), Is.False);
+    }
+
+    [Test]
     public async Task AGeneratorThatWaitedForItsTurnReadsTheCurrentDocuments()
     {
         var a = Service("A");
