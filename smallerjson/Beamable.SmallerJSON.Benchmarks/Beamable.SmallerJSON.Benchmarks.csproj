@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Benchmarks for Beamable.SmallerJSON. Not packed, and not part of any solution or CI gate;
+        the pull request build only checks that it compiles.
+
+        How to run them, and the recorded results, are in ../benchmarks/BASELINE.md.
+
+        The library has two builds. This project uses the net8.0 one. To measure the
+        netstandard2.0 build, which is the code Unity and Beamable.Common run, set the property
+        SmallerJsonForceNetStandard to true.
+    -->
+    <PropertyGroup>
+        <IsPackable>false</IsPackable>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <LangVersion>12</LangVersion>
+        <Nullable>disable</Nullable>
+        <AssemblyName>Beamable.SmallerJSON.Benchmarks</AssemblyName>
+        <RootNamespace>Beamable.SmallerJSON.Benchmarks</RootNamespace>
+        <!-- the fixtures keep fields that are only read through reflection -->
+        <NoWarn>$(NoWarn);CS0169;CS0414;CS0649</NoWarn>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(SmallerJsonForceNetStandard)' == 'true'">
+        <DefineConstants>$(DefineConstants);SMALLERJSON_NETSTANDARD</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj">
+            <SetTargetFramework Condition="'$(SmallerJsonForceNetStandard)' == 'true'">TargetFramework=netstandard2.0</SetTargetFramework>
+        </ProjectReference>
+    </ItemGroup>
+
+</Project>

@@ -16,6 +16,9 @@ using System.Linq;
 
 namespace Beamable.Editor.ToolbarExtender
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class BeamableToolbarCallbacks
 	{
 		public static readonly Type m_toolbarType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar");

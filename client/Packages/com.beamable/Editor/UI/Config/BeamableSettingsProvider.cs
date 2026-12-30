@@ -135,6 +135,9 @@ namespace Beamable.Editor.Config
 			}
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static SettingsProvider[] provider;
 
 		[SettingsProviderGroup]

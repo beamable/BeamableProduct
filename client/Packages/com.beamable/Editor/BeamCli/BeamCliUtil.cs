@@ -128,6 +128,9 @@ namespace Beamable.Editor.BeamCli
 			System.Environment.SetEnvironmentVariable("BEAM_UNITY_TEST_CI", "true");
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static object _installLock = new object();
 		
 		static bool InstallTool()

@@ -356,6 +356,9 @@ namespace Beamable.Common.Content
       public event Action OnEditorValidation;
 	  [NonSerialized, IgnoreContentField, HideInInspector]
       public Action OnEditorChanged;
+#if UNITY_6000_7_OR_NEWER
+      [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
       public static IValidationContext ValidationContext { get; set; }
       [IgnoreContentField] private bool _hadValidationErrors;
       private EditorCoroutine _validateCoroutine;
@@ -364,6 +367,9 @@ namespace Beamable.Common.Content
 
 
       public Guid ValidationGuid { get; set; }
+#if UNITY_6000_7_OR_NEWER
+      [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
       public static bool ShowChecksum { get; set; }
       public bool SerializeToConsoleRequested { get; set; }
 	

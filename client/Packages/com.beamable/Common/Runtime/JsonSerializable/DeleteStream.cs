@@ -5,7 +5,7 @@
 #define BEAMABLE_ENABLE_UNITY_SERIALIZATION_TYPES
 #endif
 
-using Beamable.Common;
+using Beamable.Serialization.SmallerJSON;
 using Beamable.Common.Pooling;
 using System;
 using System.Collections;
@@ -176,7 +176,7 @@ namespace Beamable.Serialization
 #if UNITY_EDITOR
                         if (!found)
                         {
-                            BeamableLogger.LogWarning("Id not found in delete: " + key + "[" + id + "]");
+                            JsonLog.Warning("Id not found in delete: " + key + "[" + id + "]");
                         }
 #endif
 
@@ -337,7 +337,7 @@ namespace Beamable.Serialization
 				else
 				{
 #if UNITY_EDITOR
-                    BeamableLogger.LogError("Could not match data to field " + value + " != " + curDict[key].GetType());
+                    JsonLog.Error("Could not match data to field " + value + " != " + curDict[key].GetType());
 #endif
 					return false;
 				}
@@ -398,7 +398,7 @@ namespace Beamable.Serialization
 #if UNITY_EDITOR
                         if (!found)
                         {
-	                        BeamableLogger.LogWarning("Id not found in delete: " + key + "[" + id + "]");
+	                        JsonLog.Warning("Id not found in delete: " + key + "[" + id + "]");
                         }
 #endif
 					}

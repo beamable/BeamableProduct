@@ -1,8 +1,10 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using cli.Commands.LocalStack;
 using cli.Services.LocalStack;
+using cli.Services.LocalWeb;
 using NUnit.Framework;
 
 namespace tests;
@@ -115,5 +117,106 @@ public class LocalStackManagementEnvTests
 
 		Assert.That(operation.finished, Is.True);
 		Assert.That(operation.exitCode, Is.Not.EqualTo(0));
+	}
+
+	[TestCase("part of the tree survives")]
+	[TestCase("the command survives")]
+	[TestCase("the command does not exit in time")]
+	public void StopDoesNotStartWhenTheRunningCommandCannotBeEnded(string failure)
+	{
+		// Stop used to start anyway, beside a `beam local run` that was still at work on the same stack.
+		var operations = new LocalStackOperationSlot();
+		var running = operations.Start("run", false, StartLongCommand);
+		var kill = running.KillProcess;
+		running.CancelWait = TimeSpan.FromMilliseconds(300);
+		running.KillProcess = failure switch
+		{
+			"part of the tree survives" => _ => throw new AggregateException("Not all processes in process tree could be terminated.", new Win32Exception(5, "Access is denied.")),
+			"the command survives" => _ => throw new Win32Exception(5, "Access is denied."),
+			_ => _ => { },
+		};
+		var started = 0;
+		try
+		{
+			var refused = Assert.Throws<LocalWebRequestException>(() => operations.Start("stop", true, () =>
+			{
+				started++;
+				return StartQuickCommand("stop");
+			}));
+
+			Assert.That(refused.Status, Is.EqualTo(409));
+			Assert.That(refused.Message, Does.Contain(running.commandLine));
+			Assert.That(started, Is.EqualTo(0), "Stop was started");
+			Assert.That(operations.Current, Is.SameAs(running));
+			Assert.That(running.finished, Is.False);
+		}
+		finally
+		{
+			running.KillProcess = kill;
+			running.CancelWait = TimeSpan.FromSeconds(10);
+			running.Cancel();
+		}
+	}
+
+	[Test]
+	public void StopStartsOnceTheCommandItCouldNotEndIsOver()
+	{
+		// The command itself is ended, a process it started is not: Stop reports that, and the next Stop goes ahead.
+		var operations = new LocalStackOperationSlot();
+		var running = operations.Start("run", false, StartLongCommand);
+		var kill = running.KillProcess;
+		running.CancelWait = TimeSpan.FromSeconds(10);
+		running.KillProcess = process =>
+		{
+			kill(process);
+			throw new AggregateException("Not all processes in process tree could be terminated.", new Win32Exception(5, "Access is denied."));
+		};
+
+		var refused = Assert.Throws<LocalWebRequestException>(() => operations.Start("stop", true, () => StartQuickCommand("stop")));
+		Assert.That(refused.Status, Is.EqualTo(409));
+		Assert.That(operations.Current, Is.SameAs(running));
+		Assert.That(running.finished, Is.True);
+
+		var stop = operations.Start("stop", true, () => StartQuickCommand("stop"));
+		Assert.That(operations.Current, Is.SameAs(stop));
+		WaitUntilFinished(stop);
+	}
+
+	[Test]
+	public void StopReplacesARunningCommandItCouldEnd()
+	{
+		var operations = new LocalStackOperationSlot();
+		var running = operations.Start("run", false, StartLongCommand);
+		running.CancelWait = TimeSpan.FromSeconds(10);
+
+		var stop = operations.Start("stop", true, () => StartQuickCommand("stop"));
+
+		Assert.That(running.finished, Is.True);
+		Assert.That(operations.Current, Is.SameAs(stop));
+		WaitUntilFinished(stop);
+	}
+
+	/// <summary>Stands in for a `beam local run` that is still starting the stack.</summary>
+	static LocalStackManagementOperation StartLongCommand()
+	{
+		var (exe, args) = OperatingSystem.IsWindows()
+			? ("cmd.exe", new[] { "/c", "ping -n 60 127.0.0.1" })
+			: ("/bin/sh", new[] { "-c", "sleep 60" });
+		return LocalStackManagementOperation.Start("run", exe, args, null, "beam local run test --detach");
+	}
+
+	static LocalStackManagementOperation StartQuickCommand(string op)
+	{
+		var (exe, args) = OperatingSystem.IsWindows()
+			? ("cmd.exe", new[] { "/c", "echo done" })
+			: ("/bin/sh", new[] { "-c", "echo done" });
+		return LocalStackManagementOperation.Start(op, exe, args, null, $"beam local {op}");
+	}
+
+	static void WaitUntilFinished(LocalStackManagementOperation operation)
+	{
+		var deadline = DateTime.UtcNow.AddSeconds(10);
+		while (!operation.finished && DateTime.UtcNow < deadline) Thread.Sleep(50);
+		Assert.That(operation.finished, Is.True);
 	}
 }

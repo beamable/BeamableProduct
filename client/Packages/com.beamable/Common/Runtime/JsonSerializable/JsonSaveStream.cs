@@ -145,9 +145,9 @@ namespace Beamable.Serialization
 			{
 				if (key != null)
 				{
-					_builder.Append("\"");
-					_builder.Append(key);
-					_builder.Append("\":");
+					// the key is escaped like any other string. Characters outside ASCII stay as they are.
+					SmallerJSON.Json.AppendString(_builder, key, false);
+					_builder.Append(':');
 				}
 			}
 
@@ -173,31 +173,31 @@ namespace Beamable.Serialization
 			}
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(ulong number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(ulong number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(long number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(long number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(uint number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(uint number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(int number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(int number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(ushort number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(ushort number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(short number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(short number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(byte number) { _builder.Append(number); AppendSeperator(); }
+			protected void AppendNumericValue(byte number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(float number) { _builder.Append(number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); AppendSeperator(); }
+			protected void AppendNumericValue(float number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			protected void AppendNumericValue(double number) { _builder.Append(number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); AppendSeperator(); }
+			protected void AppendNumericValue(double number) { SmallerJSON.Json.AppendNumber(_builder, number); AppendSeperator(); }
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			protected void AppendStringValue(string value)
@@ -208,13 +208,9 @@ namespace Beamable.Serialization
 				}
 				else
 				{
-					_builder.Append('"');
-					for (int i = 0; i < value.Length; ++i)
-					{
-						char c = value[i];
-						AppendEscapedCharacter(c);
-					}
-					_builder.Append('"');
+					// the quote, the backslash and the control characters are escaped.
+					// Characters outside ASCII stay as they are.
+					SmallerJSON.Json.AppendString(_builder, value, false);
 					AppendSeperator();
 				}
 			}
@@ -264,18 +260,17 @@ namespace Beamable.Serialization
 						_builder.Append("\\t");
 						break;
 					default:
-						// AR - Not sure if this is needed, but mini json
-						// Seems to do something like this for non-ansi
-						// int codepoint = Convert.ToInt32(c);
-						// if ((codepoint >= 32) && (codepoint <= 126))
-						// {
-						_builder.Append(c);
-						// }
-						// else
-						// {
-						// 	_builder.Append("\\u");
-						// 	_builder.Append(codepoint.ToString("x4"));
-						// }
+						if (c < 32)
+						{
+							// JSON does not allow a control character as it is inside a string.
+							_builder.Append("\\u");
+							_builder.Append(((int)c).ToString("x4"));
+						}
+						else
+						{
+							// characters outside ASCII stay as they are.
+							_builder.Append(c);
+						}
 						break;
 				}
 			}
@@ -297,8 +292,24 @@ namespace Beamable.Serialization
 				Dictionary<string, object> asTarget = target as Dictionary<string, object>;
 				if (asTarget != null)
 					return SerializeDictionary(key, ref asTarget);
-				else
-					throw new NotSupportedException("Serilization of non-Dictionary IDictionaries is not supported yet");
+
+				// any other dictionary, such as the ArrayDict that a load stream reads, and null.
+				AppendKey(key);
+				if (target == null)
+				{
+					AppendNull();
+					return true;
+				}
+
+				StartObject();
+				foreach (var entry in target)
+				{
+					SerializeAny(entry.Key, entry.Value);
+				}
+
+				EndObject();
+				AppendSeperator();
+				return true;
 			}
 
 			public bool Serialize(string key, ref bool target)
@@ -498,7 +509,40 @@ namespace Beamable.Serialization
 			}
 			public bool Serialize(string key, ref Gradient target)
 			{
-				throw new NotSupportedException("Gradient Not Supported in Direct JSON Serialization");
+				// the same shape as SaveStream writes: two lists of numbers.
+				// The first holds a time and an alpha for each alpha key, the second a time and
+				// the red, green and blue of each color key.
+				AppendKey(key);
+				if (target == null)
+				{
+					AppendNull();
+					return true;
+				}
+
+				var alphaKeys = target.alphaKeys;
+				var colorKeys = target.colorKeys;
+
+				StartArray();
+				StartArray();
+				for (int i = 0; alphaKeys != null && i < alphaKeys.Length; i++)
+				{
+					AppendNumericValue(alphaKeys[i].time);
+					AppendNumericValue(alphaKeys[i].alpha);
+				}
+				EndArray();
+				AppendSeperator();
+				StartArray();
+				for (int i = 0; colorKeys != null && i < colorKeys.Length; i++)
+				{
+					AppendNumericValue(colorKeys[i].time);
+					AppendNumericValue(colorKeys[i].color.r);
+					AppendNumericValue(colorKeys[i].color.g);
+					AppendNumericValue(colorKeys[i].color.b);
+				}
+				EndArray();
+				EndArray();
+				AppendSeperator();
+				return true;
 			}
 #endif
 
@@ -669,6 +713,18 @@ namespace Beamable.Serialization
 
 					elemType = elem.GetType();
 				}
+				else if (elem == null)
+				{
+					// a null of any type, a nullable number in a list included.
+					AppendKey(key);
+					AppendNull();
+					return;
+				}
+				else
+				{
+					// a nullable that holds a value is written as the value.
+					elemType = Nullable.GetUnderlyingType(elemType) ?? elemType;
+				}
 
 				if (typeof(ISerializable).IsAssignableFrom(elemType))
 				{
@@ -714,10 +770,19 @@ namespace Beamable.Serialization
 							case TypeCode.UInt64:
 								AppendNumericValue(Convert.ToUInt64(elem));
 								break;
+							case TypeCode.SByte:
 							case TypeCode.Int16:
 							case TypeCode.Int32:
 							case TypeCode.Int64:
 								AppendNumericValue(Convert.ToInt64(elem));
+								break;
+							case TypeCode.Decimal:
+								// with every digit, and with a point whatever the culture of the thread is.
+								_builder.Append(Convert.ToDecimal(elem).ToString(System.Globalization.CultureInfo.InvariantCulture));
+								AppendSeperator();
+								break;
+							case TypeCode.Char:
+								AppendStringValue(elem.ToString());
 								break;
 							case TypeCode.Single:
 							case TypeCode.Double:
@@ -731,7 +796,15 @@ namespace Beamable.Serialization
 								AppendStringValue(date.ToString("O"));
 								break;
 							default:
-								AppendValueUsingStringBuilder(elem);
+								if (elem is Guid || elem is TimeSpan || elem is DateTimeOffset)
+								{
+									// these have no text that is JSON as it is: they are written as strings.
+									AppendStringValue(Convert.ToString(elem, System.Globalization.CultureInfo.InvariantCulture));
+								}
+								else
+								{
+									AppendValueUsingStringBuilder(elem);
+								}
 								break;
 						}
 					}

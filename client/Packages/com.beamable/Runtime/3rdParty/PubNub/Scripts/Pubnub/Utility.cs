@@ -16,7 +16,7 @@ namespace PubNubMessaging.Core
 	}
 
 	#endregion
-	internal static class Utility
+	internal static partial class Utility
 	{
 
 		internal const string PresenceChannelSuffix = "-pnpres";
@@ -250,6 +250,10 @@ namespace PubNubMessaging.Core
 
 
 		// At The moment, I am assuming that a particular string will never come in with different parameters;
+#if UNITY_6000_7_OR_NEWER
+		// Request parameters can include authentication data.
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static Dictionary<string, string> _CachedEncodedUriComponents = new Dictionary<string, string>();
 
 		public static string EncodeUricomponent(string s, ResponseType type, bool ignoreComma, bool ignorePercent2fEncode)

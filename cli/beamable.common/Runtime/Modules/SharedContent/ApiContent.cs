@@ -29,6 +29,9 @@ namespace Beamable.Common.Content
 	[Serializable]
 	public class ApiContent : ContentObject, ISerializationCallbackReceiver
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly ApiVariable[] EMPTY_VARIABLE_SET = new ApiVariable[0];
 
 		[ContentField("description")]

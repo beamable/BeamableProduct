@@ -6,7 +6,7 @@ namespace Beamable.UI.Scripts
 
 	public static class MobileUtilities
 	{
-		private static ScreenOrientation PortraitFilter =
+		private const ScreenOrientation PortraitFilter =
 		   ScreenOrientation.Portrait | ScreenOrientation.PortraitUpsideDown;
 
 		/// <summary>

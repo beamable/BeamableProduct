@@ -572,17 +572,37 @@ namespace Beamable.Server
 
       private async Task SetupWebsocket(IConnection socket, CancellationToken connectionLost, CancellationToken retryToken, bool starting, bool initContent)
       {
-         socket.OnMessage(async void (s, message, messageNumber, sw) =>
+         // A connection that hands over the text of a message has its envelope read where it receives, in the
+         // order the messages arrive, and the rest of the message is left for the method that wants it. Any other
+         // connection hands over documents, and is read from those, as every connection was before.
+         if (socket is IRawMessageConnection rawSocket)
          {
-	         try
-	         {
-		         await MonitorTask(messageNumber, () => HandleWebsocketMessage(socket, message, sw));
-	         }
-	         catch (Exception ex)
-	         {
-		         BeamableLogger.LogException(ex);
-	         }
-         });
+            rawSocket.OnRawMessage(ReadWebsocketMessage, async void (s, received, messageNumber, sw) =>
+            {
+               try
+               {
+                  await MonitorTask(messageNumber, () => HandleWebsocketMessage(socket, received, sw));
+               }
+               catch (Exception ex)
+               {
+                  BeamableLogger.LogException(ex);
+               }
+            });
+         }
+         else
+         {
+            socket.OnMessage(async void (s, document, messageNumber, sw) =>
+            {
+               try
+               {
+                  await MonitorTask(messageNumber, () => HandleWebsocketMessage(socket, ReadWebsocketMessage(document), sw));
+               }
+               catch (Exception ex)
+               {
+                  BeamableLogger.LogException(ex);
+               }
+            });
+         }
 
          // A connection that closed before the disconnect handler above was added never reports it. This catches
          // most of those early; one that still reads as open fails the wait for authentication below instead.
@@ -1082,19 +1102,81 @@ namespace Beamable.Server
 	      }
       }
 
-      async Task HandleWebsocketMessage(IConnection ws, JsonDocument document, Stopwatch sw)
+      /// <summary>
+      /// What was read of a message when it arrived: its context, or what was wrong with it.
+      /// </summary>
+      private readonly struct ReceivedMessage
       {
-	
-	      MicroserviceRequestContext ctx = null;
-	      using (var requestActivity = _activityProvider.Create(Otel.TRACE_CONSTRUCT_CTX, importance: TelemetryImportance.VERBOSE))
+	      public readonly MicroserviceRequestContext Context;
+	      public readonly System.Runtime.ExceptionServices.ExceptionDispatchInfo Failure;
+
+	      public ReceivedMessage(MicroserviceRequestContext context, System.Runtime.ExceptionServices.ExceptionDispatchInfo failure)
 	      {
-		      if (!document.TryBuildRequestContext(InstanceArgs, out ctx))
-		      {
-			      requestActivity.SetStatus(ActivityStatusCode.Error);
-			      Log.Debug("WS Message contains no data. Cannot handle. Skipping message.");
-			      return;
-		      }
-		      requestActivity.SetStatus(ActivityStatusCode.Ok);
+		      Context = context;
+		      Failure = failure;
+	      }
+      }
+
+      /// <summary>
+      /// Reads the envelope of a message from its text. The connection calls this where it receives, for one
+      /// message at a time in the order they arrive, so this is all the work that is done in that order.
+      ///
+      /// Text that is not JSON throws <see cref="System.Text.Json.JsonException"/> from here, and the connection ends on it before
+      /// it receives the next message, as a connection always has. Anything else that is wrong with a message,
+      /// such as JSON that is not an object or has no id, is kept and thrown where the message is handled: it is
+      /// logged there and the connection stays open, as it always has.
+      /// </summary>
+      private ReceivedMessage ReadWebsocketMessage(ReadOnlyMemory<byte> message)
+      {
+	      using var requestActivity = _activityProvider.Create(Otel.TRACE_CONSTRUCT_CTX, importance: TelemetryImportance.VERBOSE);
+	      try
+	      {
+		      bool hasContext = RequestContextExtensions.TryBuildRequestContext(message, InstanceArgs, out var ctx);
+		      requestActivity.SetStatus(hasContext ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
+		      return new ReceivedMessage(ctx, null);
+	      }
+	      catch (System.Text.Json.JsonException)
+	      {
+		      requestActivity.SetStatus(ActivityStatusCode.Error);
+		      throw;
+	      }
+	      catch (Exception ex)
+	      {
+		      requestActivity.SetStatus(ActivityStatusCode.Error);
+		      return new ReceivedMessage(null, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex));
+	      }
+      }
+
+      /// <summary>
+      /// Reads the envelope of a message from a document that the connection parsed, with whatever options the
+      /// connection parses with. What is wrong with the message is thrown where the message is handled.
+      /// </summary>
+      private ReceivedMessage ReadWebsocketMessage(JsonDocument document)
+      {
+	      using var requestActivity = _activityProvider.Create(Otel.TRACE_CONSTRUCT_CTX, importance: TelemetryImportance.VERBOSE);
+	      try
+	      {
+		      bool hasContext = document.TryBuildRequestContext(InstanceArgs, out var ctx);
+		      requestActivity.SetStatus(hasContext ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
+		      return new ReceivedMessage(ctx, null);
+	      }
+	      catch (Exception ex)
+	      {
+		      requestActivity.SetStatus(ActivityStatusCode.Error);
+		      return new ReceivedMessage(null, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex));
+	      }
+      }
+
+      async Task HandleWebsocketMessage(IConnection ws, ReceivedMessage received, Stopwatch sw)
+      {
+	      // What was wrong with the message is thrown here, in the task of the message, where it is logged.
+	      received.Failure?.Throw();
+
+	      MicroserviceRequestContext ctx = received.Context;
+	      if (ctx == null)
+	      {
+		      Log.Debug("WS Message contains no data. Cannot handle. Skipping message.");
+		      return;
 	      }
 
 	      BeamActivity parentActivity = BeamActivity.Noop;

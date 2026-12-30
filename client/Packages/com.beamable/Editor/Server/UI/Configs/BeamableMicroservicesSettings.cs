@@ -27,6 +27,9 @@ namespace Beamable.Editor.Microservice.UI2.Configs
 
 		public BeamFederationSetting federations;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static List<string> availableFederationIds = new List<string>();
 		
 		public string serviceName => service.beamoId;
@@ -108,6 +111,7 @@ namespace Beamable.Editor.Microservice.UI2.Configs
 
 			{ // set the available federation Ids
 				var federationIdTypes = UsamService.CompiledFederationIds;
+				availableFederationIds.Clear();
 				foreach (var fedIdInstance in federationIdTypes)
 				{
 					availableFederationIds.Add(fedIdInstance.GetUniqueName());

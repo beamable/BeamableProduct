@@ -7,7 +7,7 @@ namespace cli.Services.LocalStack;
 /// Builds a reference <see cref="LocalStackConfig"/> manifest that mirrors the proven
 /// <c>scripts/run-local-stack.sh</c> bring-up order:
 ///   1. C# Gateway + Caddy proxy, plus the backend workers the gateway hands work off to — the
-///      message-rail runtime and the journey runtime (all BeamableAPI)
+///      worker runtime (journeys, message rail, segments) and the others (all BeamableAPI)
 ///   2. Scala backing services (BeamableBackend tools/*)
 ///   3. Portal frontend (Vite)                   4. Microservices     5. Portal extensions
 ///
@@ -92,6 +92,16 @@ public static class LocalStackTemplate
 		// OWN launchSettings.json already declares, so it is reserved for this process across BeamableAPI and
 		// cannot collide with the gateway (5000), the message rail (5030) or the journey runtime (5045).
 		public string analyticsLoaderUrl = "http://localhost:5020";
+		// The worker runtime, one process per entry of its service list, in the list's order (worker,
+		// worker-federation, worker-analytics, worker-stats, worker-datasets, worker-bundles). The entries take the
+		// ports of the runtimes the worker replaced (journeys, message rail, analytics loader, dataset runtime,
+		// bundle runtime), so the ports already known to be free stay the ones in use; worker-stats has no
+		// predecessor and takes 5070, unused across BeamableAPI and this CLI.
+		public string[] workerUrls =
+		{
+			"http://localhost:5045", "http://localhost:5030", "http://localhost:5020", "http://localhost:5070",
+			"http://localhost:5065", "http://localhost:5060"
+		};
 		// The segmentation runtime. NOT 5050, which is what its own launchSettings.json declares: the two
 		// BeamableScheduler function profiles (Loader, Dispatcher) already default to --port 5050, the same
 		// collision that sent the journey runtime to 5045. 5055 is unused across BeamableAPI and this CLI.
@@ -483,8 +493,7 @@ public static class LocalStackTemplate
 	}
 
 	/// <summary>
-	/// Adds the build+run pair for one of the BeamableAPI .NET hosts (gateway / message-rail runtime /
-	/// journey runtime): <c>dotnet build &lt;project&gt; -c Debug</c>, then the produced binary run from its
+	/// Adds the build+run pair for one of the BeamableAPI .NET hosts (gateway, worker runtime, …): <c>dotnet build &lt;project&gt; -c Debug</c>, then the produced binary run from its
 	/// own output directory (so the <c>appsettings*.json</c> copied there are found).
 	///
 	/// Both steps come from one place on purpose: the build step declares the binary as its
@@ -496,6 +505,13 @@ public static class LocalStackTemplate
 	/// <paramref name="needs"/> are what the host calls besides the docker deps (see <see cref="LocalStackStep.dependsOn"/>).
 	private static void AddDotnetHost(LocalStackConfig config, string apiDir, string label, string project,
 		string healthUrl, string aspnetUrls, params string[] needs)
+	{
+		AddDotnetBuild(config, apiDir, label, project);
+		AddDotnetRun(config, apiDir, label, project, healthUrl, aspnetUrls, null, needs);
+	}
+
+	/// <summary>The build step of <see cref="AddDotnetHost"/>, named <c>build: &lt;label&gt;</c>.</summary>
+	private static void AddDotnetBuild(LocalStackConfig config, string apiDir, string label, string project)
 	{
 		var outDir = Path.Combine(apiDir, project, "bin", "Debug", DotnetHostTfm);
 		config.steps.Add(new LocalStackStep
@@ -509,16 +525,30 @@ public static class LocalStackTemplate
 			arguments = $"build {project} -c Debug",
 			build = true,
 			// The apphost `dotnet build` produces: <project>.exe on Windows, an extension-less binary elsewhere.
-			requiredOutput = Path.Combine(outDir, OperatingSystem.IsWindows() ? project + ".exe" : project),
+			requiredOutput = Path.Combine(outDir, BinaryOf(project)),
 			inputs = CSharpHostInputs(),
 			waitForExit = true,
 			readyTimeoutSeconds = 300
 		});
+	}
 
+	/// <summary>
+	/// The run step of <see cref="AddDotnetHost"/>. Several run steps may run one build's binary, each with
+	/// its own <paramref name="extraEnvironment"/>; each finds that build by the binary it runs.
+	/// </summary>
+	private static void AddDotnetRun(LocalStackConfig config, string apiDir, string label, string project,
+		string healthUrl, string aspnetUrls, Dictionary<string, string> extraEnvironment, params string[] needs)
+	{
+		var outDir = Path.Combine(apiDir, project, "bin", "Debug", DotnetHostTfm);
 		var environment = new Dictionary<string, string> { ["ASPNETCORE_ENVIRONMENT"] = "Local" };
 		if (!string.IsNullOrEmpty(aspnetUrls))
 		{
 			environment["ASPNETCORE_URLS"] = aspnetUrls;
+		}
+
+		foreach (var (key, value) in extraEnvironment ?? new Dictionary<string, string>())
+		{
+			environment[key] = value;
 		}
 
 		config.steps.Add(new LocalStackStep
@@ -527,7 +557,7 @@ public static class LocalStackTemplate
 			// Mongo and ActiveMQ come from the docker deps. (Its build comes with it on its own.)
 			dependsOn = new[] { LocalStackDependencies.ApiDepsStep }.Concat(needs).ToList(),
 			workingDirectory = outDir,
-			command = OperatingSystem.IsWindows() ? project + ".exe" : "./" + project,
+			command = OperatingSystem.IsWindows() ? BinaryOf(project) : "./" + project,
 			environment = environment,
 			// The gateway binds the port its /health lives on; the workers bind the one in ASPNETCORE_URLS.
 			port = PortOf(aspnetUrls ?? healthUrl),
@@ -541,6 +571,8 @@ public static class LocalStackTemplate
 		});
 	}
 
+	private static string BinaryOf(string project) => OperatingSystem.IsWindows() ? project + ".exe" : project;
+
 	/// <summary>
 	/// The explicit port of a <c>http://host:port</c> URL, or 0 when it has none (so no conflict check runs).
 	/// <c>Uri.Port</c> never reports 0 for http/https — it substitutes the scheme default — so a URL written
@@ -548,6 +580,58 @@ public static class LocalStackTemplate
 	/// </summary>
 	private static int PortOf(string url) =>
 		Uri.TryCreate(url, UriKind.Absolute, out var uri) && !uri.IsDefaultPort && uri.Port > 0 ? uri.Port : 0;
+
+	private const string WorkerRuntimeProject = "BeamableWorkerRuntime";
+	public const string WorkerRuntimeStepName = "c# worker runtime";
+
+	/// <summary>The worker's service list, next to its project: the processes the deploy runs, one per entry.</summary>
+	private const string WorkerServiceList = "services.json";
+
+	/// <summary>
+	/// The worker's run steps, one per entry of its service list, named after the entry. A checkout without the
+	/// list runs the worker as one process with no service named, the host's own default.
+	/// </summary>
+	public static string[] WorkerServices(string apiDir)
+	{
+		var list = ReadServiceList(Path.Combine(apiDir, WorkerRuntimeProject, WorkerServiceList));
+		return list == null ? new[] { "" } : list.Select(entry => (string)entry["name"]).ToArray();
+	}
+
+	/// <summary>Whether an entry of the worker's service list runs the module. A checkout whose list lacks it runs
+	/// that work in the program the module replaced.</summary>
+	private static bool WorkerRunsModule(string apiDir, string module) =>
+		ReadServiceList(Path.Combine(apiDir, WorkerRuntimeProject, WorkerServiceList))?.Any(entry => HasModule(entry, module)) ?? false;
+
+	/// <summary>
+	/// Whether a run step is a worker process whose entry runs the module. The step runs the worker from its build
+	/// folder, three levels under the project that holds the service list, and names its entry in Worker__Service.
+	/// Read from the list, not the step's name, so it follows whichever entry the list gives the module.
+	/// </summary>
+	public static bool StepRunsWorkerModule(LocalStackStep step, string module)
+	{
+		if (step.environment == null || !step.environment.TryGetValue("Worker__Service", out var service) ||
+		    string.IsNullOrEmpty(step.workingDirectory))
+		{
+			return false;
+		}
+
+		var list = ReadServiceList(Path.GetFullPath(Path.Combine(step.workingDirectory, "..", "..", "..", WorkerServiceList)));
+		return list?.Any(entry => (string)entry["name"] == service && HasModule(entry, module)) ?? false;
+	}
+
+	private static Newtonsoft.Json.Linq.JArray ReadServiceList(string path) =>
+		File.Exists(path) ? Newtonsoft.Json.Linq.JArray.Parse(File.ReadAllText(path)) : null;
+
+	private static bool HasModule(Newtonsoft.Json.Linq.JToken entry, string module) =>
+		entry["modules"] is Newtonsoft.Json.Linq.JArray modules && modules.Any(m => (string)m == module);
+
+	public static string WorkerStepName(string service) =>
+		string.IsNullOrEmpty(service) ? "c# worker" : $"c# {service}";
+
+	/// <summary>Whether the BeamableAPI checkout holds a project. Checks the .csproj, not the folder: a removed
+	/// project leaves its bin/obj folders behind, and a placeholder path holds nothing.</summary>
+	private static bool HasProject(string apiDir, string project) =>
+		File.Exists(Path.Combine(apiDir, project, project + ".csproj"));
 
 	private static string Dir(string value, string label) =>
 		string.IsNullOrWhiteSpace(value)
@@ -635,47 +719,101 @@ public static class LocalStackTemplate
 		AddDotnetHost(config, apiDir, "c# gateway", "BeamableGateway", o.gatewayUrl, aspnetUrls: null,
 			LocalStackDependencies.LoginServicesTag, ScalaForCSharpTag);
 
-		// The message-rail runtime — a dedicated backend worker (sibling to the gateway) that drains the
-		// message-rail Mongo staging and delivers to the last-mile federations. Without it, message-rail
-		// sends stage but never deliver. Modeled on the gateway steps; run as a binary with an explicit
-		// ASPNETCORE_URLS so it doesn't collide with the gateway's :5000.
-		// Delivers to the rail microservices through the Scala gateway.
-		AddDotnetHost(config, apiDir, "c# message rail runtime", "BeamableMessageRailRuntime",
-			o.messageRailUrl, o.messageRailUrl, ScalaGatewayStep);
+		// The worker runtime: one host that runs the platform's background work as modules — journeys, the
+		// message rail and segmentation, and, in a checkout whose service list has them, analytics, stats,
+		// datasets and bundles. Without it, message-rail sends stage and never deliver, a journey publishes and
+		// then never enrolls, walks a lane or sends, and the segments that age gain members and never lose them —
+		// each of which looks like a broken feature rather than a missing process. A BeamableAPI checkout from
+		// before the worker has the three runtimes it replaced instead, so the manifest follows what the checkout
+		// holds.
+		// The analytics, stats and datasets modules are the steps in the stack that talk to real AWS: there is no
+		// local emulator for S3 Tables, Athena or Glue, so they use a dedicated shared `local` environment (see
+		// BeamableAPI's appsettings.Local.json and its README's "Analytics in Local Development"), with credentials
+		// that can assume its roles — `beam local setup --only aws` checks them. Without them the processes still
+		// start and serve /health; they log AWS errors and land nothing. The dataset queues of that environment
+		// are off locally, since every machine would compete for them.
+		// One build, and one process per entry of the worker's service list (Worker:Service), the layout of
+		// every deployed environment, so a mistake in how the list splits the work shows here first. Each
+		// process names its service after its entry in telemetry, as the deployed services do.
+		// Cluster Members, own ASPNETCORE_URLS, ready on /health. Deliver to the rail microservices, grant
+		// offers and push "entered segment" notifications through the Scala gateway, and read cluster state
+		// and presence from the actors the C# gateway hosts locally.
+		var runsWorker = HasProject(apiDir, WorkerRuntimeProject) || !HasProject(apiDir, "BeamableJourneyRuntime");
+		if (runsWorker)
+		{
+			AddDotnetBuild(config, apiDir, WorkerRuntimeStepName, WorkerRuntimeProject);
+			var workerServices = WorkerServices(apiDir);
+			if (workerServices.Length > o.workerUrls.Length)
+			{
+				throw new CliException(
+					$"The worker's service list has {workerServices.Length} entries and the local stack has ports for " +
+					$"{o.workerUrls.Length}: add a URL per entry to workerUrls.");
+			}
 
-		// The journey runtime — the worker that actually *runs* journeys. The gateway only authors them
-		// (validate, store the graph, write the directory row); enrolling the entry segment, walking each
-		// lane, and handing sends to the message rail all happen here, as does the Launching -> Active
-		// transition. Without it a journey publishes successfully and then does nothing at all, which
-		// looks identical to a broken journey — so it belongs in the default stack rather than being a
-		// thing you have to know to start. Same shape as the message-rail runtime: joins the actor cluster
-		// as a Member (so it needs Mongo + ActiveMQ from the docker step above), run as a binary with its
-		// own ASPNETCORE_URLS, ready on /health.
-		// Grants offers through the Scala gateway, and hands its sends to the message rail runtime.
-		AddDotnetHost(config, apiDir, "c# journey runtime", "BeamableJourneyRuntime",
-			o.journeyRuntimeUrl, o.journeyRuntimeUrl, ScalaGatewayStep, "c# message rail runtime");
+			for (var i = 0; i < workerServices.Length; i++)
+			{
+				var service = string.IsNullOrEmpty(workerServices[i]) ? "worker" : workerServices[i];
+				var environment = new Dictionary<string, string>
+				{
+					["DD_SERVICE"] = service,
+					["Serilog__WriteTo__0__Args__resourceAttributes__service.name"] = service
+				};
+				if (!string.IsNullOrEmpty(workerServices[i]))
+				{
+					environment["Worker__Service"] = workerServices[i];
+				}
 
-		// The segmentation runtime — the sole owner of the two reconciliation cadences: the hourly expiry pass
-		// and the nightly full sweep (SegmentSweepHost). The gateway only evaluates segments in reaction to a
-		// stat write, and for a rule built on a clock-derived attribute that fan-out can only ever ADD: a player
-		// who stops playing writes no stat, wakes no listener, and is never re-evaluated. So without this host
-		// the seeded segments that age (`active-today`, `dormant`, `first-time-payer`) gain members and never
-		// lose them, and the count in the portal drifts upward in silence until someone edits the rule or POSTs
-		// /reconcile — which looks like a broken number rather than a missing process. The scheduler cannot
-		// backstop it locally either (its dispatcher runs remotely and cannot call localhost back). Same shape
-		// as the workers above: cluster Member, own ASPNETCORE_URLS, ready on /health.
-		// Pushes "entered segment" notifications through the Scala gateway, and reads cluster state and presence from the
-		// actors the C# gateway hosts locally.
-		AddDotnetHost(config, apiDir, "c# segmentation runtime", "BeamableSegmentationRuntime",
-			o.segmentationRuntimeUrl, o.segmentationRuntimeUrl, ScalaGatewayStep, "scala: notification", LocalStackDependencies.GatewayStep);
+				AddDotnetRun(config, apiDir, WorkerStepName(workerServices[i]), WorkerRuntimeProject, o.workerUrls[i],
+					o.workerUrls[i], environment, ScalaGatewayStep, "scala: notification", LocalStackDependencies.GatewayStep);
+			}
+		}
+		else
+		{
+			// The message-rail runtime — a dedicated backend worker (sibling to the gateway) that drains the
+			// message-rail Mongo staging and delivers to the last-mile federations. Without it, message-rail
+			// sends stage but never deliver. Modeled on the gateway steps; run as a binary with an explicit
+			// ASPNETCORE_URLS so it doesn't collide with the gateway's :5000.
+			// Delivers to the rail microservices through the Scala gateway.
+			AddDotnetHost(config, apiDir, "c# message rail runtime", "BeamableMessageRailRuntime",
+				o.messageRailUrl, o.messageRailUrl, ScalaGatewayStep);
 
+			// The journey runtime — the worker that actually *runs* journeys. The gateway only authors them
+			// (validate, store the graph, write the directory row); enrolling the entry segment, walking each
+			// lane, and handing sends to the message rail all happen here, as does the Launching -> Active
+			// transition. Without it a journey publishes successfully and then does nothing at all, which
+			// looks identical to a broken journey — so it belongs in the default stack rather than being a
+			// thing you have to know to start. Same shape as the message-rail runtime: joins the actor cluster
+			// as a Member (so it needs Mongo + ActiveMQ from the docker step above), run as a binary with its
+			// own ASPNETCORE_URLS, ready on /health.
+			// Grants offers through the Scala gateway, and hands its sends to the message rail runtime.
+			AddDotnetHost(config, apiDir, "c# journey runtime", "BeamableJourneyRuntime",
+				o.journeyRuntimeUrl, o.journeyRuntimeUrl, ScalaGatewayStep, "c# message rail runtime");
+
+			// The segmentation runtime — the sole owner of the two reconciliation cadences: the hourly expiry pass
+			// and the nightly full sweep (SegmentSweepHost). The gateway only evaluates segments in reaction to a
+			// stat write, and for a rule built on a clock-derived attribute that fan-out can only ever ADD: a player
+			// who stops playing writes no stat, wakes no listener, and is never re-evaluated. So without this host
+			// the seeded segments that age (`active-today`, `dormant`, `first-time-payer`) gain members and never
+			// lose them, and the count in the portal drifts upward in silence until someone edits the rule or POSTs
+			// /reconcile — which looks like a broken number rather than a missing process. The scheduler cannot
+			// backstop it locally either (its dispatcher runs remotely and cannot call localhost back). Same shape
+			// as the workers above: cluster Member, own ASPNETCORE_URLS, ready on /health.
+			// Pushes "entered segment" notifications through the Scala gateway, and reads cluster state and presence from the
+			// actors the C# gateway hosts locally.
+			AddDotnetHost(config, apiDir, "c# segmentation runtime", "BeamableSegmentationRuntime",
+				o.segmentationRuntimeUrl, o.segmentationRuntimeUrl, ScalaGatewayStep, "scala: notification", LocalStackDependencies.GatewayStep);
+		}
+
+		// The three programs below are the analytics, datasets and bundles modules of a checkout whose worker
+		// list lacks them; with the modules, the worker's entries do their work on their ports.
+		//
 		// The analytics loader — the competing consumer that drains the analytics event stream and lands it as
 		// Parquet in S3, which the gateway's commit timer then folds into the Iceberg tables Athena reads.
 		// Without it, events reach ActiveMQ and stop there: `POST /analytics/query` returns nothing and anything
 		// built on the warehouse (the Journey builder's analytics-event picker, Journey Analytics) is empty
 		// locally for no visible reason.
 		//
-		// This is the ONE step in the stack that talks to real AWS. There is no local emulator for S3 Tables or
+		// It talks to real AWS, as the worker's analytics module does. There is no local emulator for S3 Tables or
 		// Athena, so it uses a dedicated shared `local` analytics environment (the beamable-local-analytics*
 		// buckets and the beamable-analytics-local workgroups; see BeamableAPI's appsettings.Local.json and its
 		// README's "Analytics in Local Development"). That means it needs credentials that can assume the
@@ -683,22 +821,31 @@ public static class LocalStackTemplate
 		// serves /health; it just logs AWS errors and lands nothing. To opt out entirely, set this step's
 		// "enabled": false in the manifest.
 		// Applies stat writes to the stats actors the C# gateway hosts locally.
-		AddDotnetHost(config, apiDir, "c# analytics loader", "BeamableAnalyticsLoader",
-			o.analyticsLoaderUrl, o.analyticsLoaderUrl, LocalStackDependencies.GatewayStep);
+		if (!runsWorker || !WorkerRunsModule(apiDir, "analytics"))
+		{
+			AddDotnetHost(config, apiDir, "c# analytics loader", "BeamableAnalyticsLoader",
+				o.analyticsLoaderUrl, o.analyticsLoaderUrl, LocalStackDependencies.GatewayStep);
+		}
 
 		// The dataset runtime — hosts the virtual stat job worker and sweep (recompute/backfill), plus dataset
 		// ingest and imports. Without it a recompute starts its Athena UNLOAD and then sits in Running forever.
 		// Talks to the same shared `local` AWS environment as the analytics loader, and merges into the stats
 		// actors the C# gateway hosts locally.
-		AddDotnetHost(config, apiDir, "c# dataset runtime", "BeamableDatasetRuntime",
-			o.datasetRuntimeUrl, o.datasetRuntimeUrl, LocalStackDependencies.GatewayStep);
+		if (!runsWorker || !WorkerRunsModule(apiDir, "datasets"))
+		{
+			AddDotnetHost(config, apiDir, "c# dataset runtime", "BeamableDatasetRuntime",
+				o.datasetRuntimeUrl, o.datasetRuntimeUrl, LocalStackDependencies.GatewayStep);
+		}
 
 		// The bundle runtime — runs the bundle lifecycle the gateway only records: the sweep that auto-updates
 		// installations (keep current, end of life, security advisories), the update runs, realm reconciliation
 		// and source deliveries. Without it an installation with auto-update on never moves. Joins the actor
 		// cluster as a Client of the actors the C# gateway hosts, and calls the Scala gateway.
-		AddDotnetHost(config, apiDir, BundleRuntimeStepName, "BeamableBundleRuntime",
-			o.bundleRuntimeUrl, o.bundleRuntimeUrl, ScalaGatewayStep, LocalStackDependencies.GatewayStep);
+		if (!runsWorker || !WorkerRunsModule(apiDir, "bundles"))
+		{
+			AddDotnetHost(config, apiDir, BundleRuntimeStepName, "BeamableBundleRuntime",
+				o.bundleRuntimeUrl, o.bundleRuntimeUrl, ScalaGatewayStep, LocalStackDependencies.GatewayStep);
+		}
 
 		// 2. Portal frontend (Vite dev server). Placed BEFORE the Scala group because it only serves the
 		//    frontend (the browser talks to the backend at runtime) — so it comes up in ~1s instead of waiting

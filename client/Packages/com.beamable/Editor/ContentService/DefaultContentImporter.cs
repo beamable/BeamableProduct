@@ -240,6 +240,9 @@ namespace Beamable.Editor.ContentService
 			return Directory.Exists(full) ? full : null;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static HashSet<string> _seedSpriteGuids;
 
 		/// <summary>

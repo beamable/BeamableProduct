@@ -94,6 +94,9 @@ namespace Beamable.Server
 			public string payload;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static readonly StringBuilder _builder = new StringBuilder();
 
 		public static string SerializeArgument(object arg)
@@ -313,19 +316,25 @@ namespace Beamable.Server
 					dictionary.Add(pair.Key, (T)(object)intValue);
 				}
 			}
-			else if (typeof(T) == typeof(float))
-			{
-				foreach (var pair in arrayDict)
-				{
-					var floatValue = (float)((double)pair.Value);
-					dictionary.Add(pair.Key, (T)(object)floatValue);
-				}
-			}
 			else
 			{
 				foreach (var pair in arrayDict)
 				{
-					dictionary.Add(pair.Key, (T)pair.Value);
+					// the parser gives a whole number as a long and any other number as a double, whatever
+					// the type of the dictionary is. So 1 in a dictionary of doubles arrives as a long, and
+					// every number in a dictionary of floats or decimals arrives as another type.
+					if (pair.Value is T typed)
+					{
+						dictionary.Add(pair.Key, typed);
+					}
+					else if (pair.Value == null)
+					{
+						dictionary.Add(pair.Key, (T)pair.Value);
+					}
+					else
+					{
+						dictionary.Add(pair.Key, Json.ConvertToType<T>(pair.Value));
+					}
 				}
 			}
 

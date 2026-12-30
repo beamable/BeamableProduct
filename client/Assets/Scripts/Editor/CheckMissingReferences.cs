@@ -11,8 +11,17 @@ namespace Beamable.Assets.Editor
 {
 	public class CheckMissingReferencesWindow : EditorWindow
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static string findString;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static string replaceString;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static int missingCount = -1;
 
 		[MenuItem(
@@ -57,11 +66,9 @@ namespace Beamable.Assets.Editor
 
 	public class CheckMissingReferences
 	{
-		private static HashSet<string> output = new HashSet<string>();
-
 		public static void CheckMissingReferencesForBuild()
 		{
-			FindMissing(Path.Combine("Packages", "com.beamable"));
+			var output = ScanPrefabs(Path.Combine("Packages", "com.beamable"));
 			if (output.Count > 0)
 			{
 				foreach (string prefab in output)
@@ -85,8 +92,13 @@ namespace Beamable.Assets.Editor
 
 		public static void FindMissing(string dirs, string findString = null, string replaceString = null)
 		{
-			CheckMissingReferencesWindow.missingCount = 0;
+			ScanPrefabs(dirs, findString, replaceString);
+		}
 
+		private static HashSet<string> ScanPrefabs(string dirs, string findString = null, string replaceString = null)
+		{
+			var output = new HashSet<string>();
+			CheckMissingReferencesWindow.missingCount = 0;
 
 			string[] files = System.IO.Directory.GetFiles(dirs, "*.prefab", System.IO.SearchOption.AllDirectories);
 			if (!UnityEditorInternal.InternalEditorUtility.inBatchMode)
@@ -130,7 +142,7 @@ namespace Beamable.Assets.Editor
 
 				if (go != null)
 				{
-					FindInGO(go);
+					FindInGO(go, output);
 					go = null;
 					EditorUtility.UnloadUnusedAssetsImmediate(true);
 				}
@@ -139,10 +151,10 @@ namespace Beamable.Assets.Editor
 			EditorUtility.UnloadUnusedAssetsImmediate(true);
 			GC.Collect();
 			EditorUtility.ClearProgressBar();
-
+			return output;
 		}
 
-		private static void FindInGO(GameObject go)
+		private static void FindInGO(GameObject go, HashSet<string> output)
 		{
 			Component[] components = go.GetComponents<Component>();
 			for (int i = 0; i < components.Length; i++)
@@ -167,10 +179,13 @@ namespace Beamable.Assets.Editor
 
 			foreach (Transform child in go.transform)
 			{
-				FindInGO(child.gameObject);
+				FindInGO(child.gameObject, output);
 			}
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static readonly List<MissingReferenceReplacement> KnownMissingReferences =
 			new List<MissingReferenceReplacement> {
 				MissingReferenceReplacement.Create(

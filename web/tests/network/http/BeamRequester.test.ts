@@ -239,6 +239,41 @@ describe('BeamRequester', () => {
     expect(res.body).toBe('ok');
   });
 
+  it('refreshes a zone-scoped requester in its customer scope', async () => {
+    // The real refresh call, not an earlier test's spy on it.
+    vi.restoreAllMocks();
+    const inner = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 401, headers: {}, body: '' })
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: {},
+          body: '{"access_token":"at","refresh_token":"nrt"}',
+        })
+        .mockResolvedValueOnce({ status: 200, headers: {}, body: '"ok"' }),
+    } as unknown as HttpRequester;
+    (tokenStorage.getTokenData as any).mockResolvedValue({
+      accessToken: 'test_token',
+      refreshToken: 'rt',
+      expiresIn: null,
+    });
+    const requester = new BeamRequester({
+      inner,
+      tokenStorage,
+      pid: 'ZONE_9',
+      cid: '123',
+      useSignedRequest: false,
+    });
+    const res = await requester.request<unknown, unknown>({ url: '/test' });
+    const refresh = (inner.request as any).mock.calls[1][0];
+    expect(refresh.url).toContain('/basic/auth/token');
+    // The gateway refuses a zone-scoped refresh: it goes out in the customer's scope.
+    expect(refresh.headers['X-BEAM-SCOPE']).toBe('123');
+    expect((inner.request as any).mock.calls[2][0].headers?.['X-BEAM-SCOPE']).toBeUndefined();
+    expect(res.body).toBe('ok');
+  });
+
   it('shares one token refresh between concurrent 401s', async () => {
     const inner = {
       request: vi

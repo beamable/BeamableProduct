@@ -16,6 +16,9 @@ using UnityEngine.Serialization;
 
 namespace Beamable.Editor.UI.ContentWindow
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class ContentWindow : BeamEditorWindow<ContentWindow>
 	{
 		private const int MARGIN_SEPARATOR_WIDTH = 10;

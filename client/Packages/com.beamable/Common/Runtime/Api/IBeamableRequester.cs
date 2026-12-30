@@ -236,6 +236,9 @@ namespace Beamable.Common.Api
 	[Serializable]
 	public class EmptyResponse
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static readonly EmptyResponse Unit = new EmptyResponse();
 	}
 

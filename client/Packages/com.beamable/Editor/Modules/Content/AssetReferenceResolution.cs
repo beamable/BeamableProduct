@@ -29,6 +29,9 @@ namespace Beamable.Editor.Content
 	/// an unresolved reference, which its property drawer does on every repaint. The content inspector
 	/// uses this to draw unresolved references itself instead.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class AssetReferenceResolution
 	{
 		public const string GUID_PROPERTY = "m_AssetGUID";

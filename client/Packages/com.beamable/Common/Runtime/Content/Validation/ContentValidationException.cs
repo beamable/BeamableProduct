@@ -65,6 +65,9 @@ namespace Beamable.Common.Content.Validation
 
 	public class ContentNameValidationException : ContentException
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Dictionary<char, string> INVALID_CHARACTERS = new Dictionary<char, string>
 	  {
 		 {' ', "spaces"},
@@ -79,6 +82,9 @@ namespace Beamable.Common.Content.Validation
 		 {'>', "greater than symbols"},
 	  };
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static char[] INVALID_CHARS = INVALID_CHARACTERS.Keys.ToArray();
 
 		public char InvalidChar { get; }

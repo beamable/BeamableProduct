@@ -2085,7 +2085,8 @@ public class LocalStackToolchainTests
 		List<string> Builds(string name) => LocalStackControl.BuildsFor(steps.Single(s => s.name == name), steps, stacks.TagsOf).Select(s => s.name).ToList();
 
 		Assert.That(Builds("c# gateway"), Is.EqualTo(new[] { "build: c# gateway" }));
-		Assert.That(Builds("c# journey runtime"), Is.EqualTo(new[] { "build: c# journey runtime" }));
+		// The worker's steps (one per entry of its service list) share one build, found by the binary they run.
+		Assert.That(Builds("c# worker"), Is.EqualTo(new[] { "build: c# worker runtime" }));
 		Assert.That(Builds("scala: auth"), Is.EqualTo(new[] { "build: scala" }));
 		Assert.That(Builds("portal frontend"), Is.EqualTo(new[] { "build: portal deps" }));
 		Assert.That(Builds("docker: api deps + caddy"), Is.Empty);
@@ -2161,6 +2162,25 @@ public class LocalStackToolchainTests
 		Assert.That(LocalStackTargets.CidOfAlias(Newtonsoft.Json.Linq.JObject.Parse("{\"alias\":\"x\",\"available\":false,\"cid\":\"42\"}")), Is.EqualTo("42"));
 		Assert.That(LocalStackTargets.CidOfAlias(Newtonsoft.Json.Linq.JObject.Parse("{\"alias\":\"free\",\"available\":true}")), Is.Null);
 		Assert.That(LocalStackTargets.CidOfAlias(Newtonsoft.Json.Linq.JObject.Parse("{\"alias\":\"free\",\"cid\":null}")), Is.Null);
+	}
+
+	/// <summary>
+	/// After <c>beam init</c> moves the workspace to another org, the stack's saved dev login is stale and gets replaced;
+	/// another realm of the same org, a target that names its org or realm, or another host is left alone (F-76).
+	/// </summary>
+	[Test]
+	public void A_saved_login_on_another_org_than_the_workspace_is_stale()
+	{
+		var dev = new LocalStackTarget { host = "https://dev.api.beamable.com" };
+		var workspace = new LocalStackTargetLogin { host = "https://dev.api.beamable.com/", cid = "222", pid = "DE_2", refreshToken = "r" };
+		LocalStackTargetLogin Saved(string cid, string pid) => new() { host = dev.host, cid = cid, pid = pid, refreshToken = "s" };
+
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, dev), Is.True);
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("222", "DE_9"), workspace, dev), Is.False, "another realm of the same org");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, new LocalStackTarget { host = dev.host, cid = "111" }), Is.False, "the target names its org");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), workspace, new LocalStackTarget { host = "https://api.beamable.com" }), Is.False, "another host");
+		Assert.That(LocalStackTargets.IsStaleOrg(Saved("111", "DE_1"), new LocalStackTargetLogin { host = dev.host, cid = "my-alias", pid = "DE_2", refreshToken = "r" }, dev), Is.False, "an alias can't be compared");
+		Assert.That(LocalStackTargets.IsStaleOrg(null, workspace, dev), Is.False);
 	}
 
 	/// <summary>
@@ -2575,7 +2595,7 @@ public class LocalStackToolchainTests
 
 	/// <summary>
 	/// Picking the C# hosts brings the Scala services they call: the gateway the login set and the services behind its
-	/// requests, the workers the Scala gateway, the journey runtime the message rail runtime.
+	/// requests, the workers the Scala gateway, the worker runtime also the notification service and the C# gateway.
 	/// </summary>
 	[Test]
 	public void The_csharp_hosts_bring_the_scala_services_they_call()
@@ -2586,8 +2606,7 @@ public class LocalStackToolchainTests
 			LocalStackDependencies.Missing(catalogue.Where(s => names.Contains(s.name)).ToList(), catalogue, stacks.TagsOf, true).Select(m => m.name).ToList();
 
 		Assert.That(Missing("c# gateway"), Is.SupersetOf(new[] { "scala: auth", "scala: account", "scala: gateway", "scala: content", "scala: notification", "scala: session", "scala: stats" }));
-		Assert.That(Missing("c# journey runtime"), Does.Contain("scala: gateway").And.Contain("c# message rail runtime"));
-		Assert.That(Missing("c# segmentation runtime"), Does.Contain("scala: notification").And.Contain("c# gateway"));
+		Assert.That(Missing("c# worker"), Does.Contain("scala: gateway").And.Contain("scala: notification").And.Contain("c# gateway"));
 		Assert.That(Missing("c# analytics loader"), Does.Contain("c# gateway"));
 	}
 
@@ -2627,7 +2646,7 @@ public class LocalStackToolchainTests
 
 		var names = StepNames(stacks.Resolve("gw", config));
 		Assert.That(names, Does.Contain("build: c# gateway").And.Contain("build: portal deps").And.Contain("build: scala"));
-		Assert.That(names, Does.Not.Contain("build: c# journey runtime"));
+		Assert.That(names, Does.Not.Contain("build: c# worker runtime"));
 		Assert.That(StepNames(stacks.Resolve("gw:no-build", config)), Has.None.StartsWith("build:"));
 		Assert.That(StepNames(stacks.Resolve("gw-prebuilt", config)), Does.Not.Contain("build: c# gateway"));
 	}

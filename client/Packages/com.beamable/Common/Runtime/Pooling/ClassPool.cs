@@ -20,6 +20,9 @@ namespace Beamable.Common.Pooling
 	MyClass.Spawn();
 	MyClass.Recycle(myClassInstance);
 	*/
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class ClassPool<T> : IDisposable where T : ClassPool<T>, new()
 	{
 
@@ -27,6 +30,9 @@ namespace Beamable.Common.Pooling
 		private static object lockSignal = new object();
 
 		public LinkedListNode<T> poolNode;
+
+		// 1 while the instance is in the pool.
+		private int _pooled;
 
 		public ClassPool()
 		{
@@ -50,8 +56,8 @@ namespace Beamable.Common.Pooling
 				var node = freeList.First;
 				if (node == null)
 				{
+					// the constructor has made the node of the new instance.
 					var t = new T();
-					t.poolNode = new LinkedListNode<T>(t);
 #if UNITY_EDITOR
             if (!ClassPoolProfiler.totalAllocated.ContainsKey(typeof(T)))
             {
@@ -68,15 +74,26 @@ namespace Beamable.Common.Pooling
 
 				var ret = node.Value;
 				freeList.RemoveFirst();
+				ret._pooled = 0;
 				return ret;
 			}
 		}
 
 		public static void Recycle(ClassPool<T> obj)
 		{
+			if (Interlocked.Exchange(ref obj._pooled, 1) == 1)
+			{
+				// it is in the pool already. Putting it there twice would hand the one instance
+				// to two callers.
+				Beamable.Serialization.SmallerJSON.JsonLog.Error("An instance of " + typeof(T).Name + " was recycled twice. The second time is ignored.");
+				return;
+			}
+
+			// outside the lock: this is code of the type, and it must not hold up every other
+			// thread that spawns or recycles one.
+			obj.OnRecycle();
 			lock (lockSignal)
 			{
-				obj.OnRecycle();
 				freeList.AddFirst(obj.poolNode);
 			}
 		}
@@ -92,7 +109,7 @@ namespace Beamable.Common.Pooling
 				for (int i = 0; i < count; ++i)
 				{
 					var t = new T();
-					t.poolNode = new LinkedListNode<T>(t);
+					t._pooled = 1;
 					freeList.AddFirst(t.poolNode);
 				}
 #if UNITY_EDITOR
@@ -121,6 +138,9 @@ namespace Beamable.Common.Pooling
 #if UNITY_EDITOR
    public class ClassPoolProfiler
    {
+#if UNITY_6000_7_OR_NEWER
+      [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
       public static Dictionary<System.Type, int> totalAllocated = new Dictionary<System.Type, int>();
 
       [UnityEditor.MenuItem(Constants.MenuItems.Windows.Paths.MENU_ITEM_PATH_WINDOW_BEAMABLE_UTILITIES  +

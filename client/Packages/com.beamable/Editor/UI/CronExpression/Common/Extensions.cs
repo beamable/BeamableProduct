@@ -5,6 +5,9 @@ namespace Beamable.CronExpression
 {
 	public static class Extensions
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<CronLocale, string> _cronLocaleToLocale = new Dictionary<CronLocale, string>
 		{
 			{ CronLocale.en_US, "en-US" },

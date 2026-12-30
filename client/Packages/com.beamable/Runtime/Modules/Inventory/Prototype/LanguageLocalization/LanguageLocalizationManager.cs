@@ -4,6 +4,9 @@ namespace Beamable.Modules.Inventory.Prototypes
 {
 	public static class LanguageLocalizationManager
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<string, string> _plTranslations = new Dictionary<string, string>()
 		{
 			{"items.sword.name", "Miecz"},
@@ -15,6 +18,9 @@ namespace Beamable.Modules.Inventory.Prototypes
 			{"others.loading_data", "POBIERAM DANE"}
 		};
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<string, string> _enTranslations = new Dictionary<string, string>()
 		{
 			{"items.sword.name", "Sword"},
@@ -26,6 +32,9 @@ namespace Beamable.Modules.Inventory.Prototypes
 			{"others.loading_data", "DOWNLOADING DATA"}
 		};
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly Dictionary<string, Dictionary<string, string>> _languages =
 			new Dictionary<string, Dictionary<string, string>>
 			{
@@ -33,6 +42,9 @@ namespace Beamable.Modules.Inventory.Prototypes
 				{"EN", _enTranslations}
 			};
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static string _selectedLanguage = "EN";
 
 		public static string GetTranslation(string key)

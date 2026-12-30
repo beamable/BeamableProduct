@@ -84,6 +84,9 @@ namespace Beamable.Common
 		public static class Files
 		{
 			public const string COMMON_USS_FILE = Directories.BEAMABLE_PACKAGE_EDITOR_UI + "/Common/Common.uss";
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			public static readonly UTF8Encoding DEFAULT_FILE_ENCONDING = new UTF8Encoding(false);
 		}
 		public static class URLs

@@ -15,10 +15,13 @@ namespace Beamable.Inventory.Scripts
 		public InventoryGroup Group;
 	}
 
-	public class InventorySignals : DeSignalTower
+	public partial class InventorySignals : DeSignalTower
 	{
 		public ToggleEvent OnToggleInventory;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static bool _toggleState;
 
 

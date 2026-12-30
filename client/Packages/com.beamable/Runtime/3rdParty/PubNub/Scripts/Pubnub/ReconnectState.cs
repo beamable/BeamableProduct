@@ -81,6 +81,9 @@ namespace PubNubMessaging.Core
 	{
 
 		// private static volatile StoredRequestState instance;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly object syncRoot = new Object();
 
 		private StoredRequestState()

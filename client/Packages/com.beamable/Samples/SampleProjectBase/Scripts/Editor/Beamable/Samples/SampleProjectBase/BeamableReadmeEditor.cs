@@ -14,7 +14,7 @@ namespace Beamable.Samples.SampleProjectBase
 	[InitializeOnLoad]
 	public class BeamableReadmeEditor : UnityEditor.Editor
 	{
-		static float kSpace = 16f;
+		const float kSpace = 16f;
 
 		protected static Readme SelectReadme(string findAssetsFilter, string[] findAssetsFolders)
 		{

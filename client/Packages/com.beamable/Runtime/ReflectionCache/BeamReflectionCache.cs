@@ -40,6 +40,9 @@ namespace Beamable.Reflection
 
 		public class Registry : IReflectionSystem
 		{
+#if UNITY_6000_7_OR_NEWER
+			[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 			private static readonly AttributeOfInterest REGISTER_BEAMABLE_DEPENDENCIES_ATTRIBUTE = new AttributeOfInterest(
 				typeof(RegisterBeamableDependenciesAttribute),
 				new Type[] { typeof(BeamContextSystemAttribute) },

@@ -16,6 +16,9 @@ namespace Beamable.Endel
 {
 	public static class BeamMainThreadUtil
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static SynchronizationContext synchronizationContext { get; set; }
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

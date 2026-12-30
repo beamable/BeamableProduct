@@ -56,6 +56,8 @@
   sets and removes them in one batch, with a result per item. `ZoneStat.typeId` names the type a catalog
   stat reads through; `ZoneStatPreset` names its built-in preset.
 - `journeysGet` takes `segment`: only the submitted journey versions that read that segment.
+- `createStandaloneRequester` takes `timeout`: how long a request may take before it is aborted, in
+  milliseconds (default 10000). It applies to the default requester, not to a custom `requester`.
 
 ### Changed
 
@@ -68,6 +70,12 @@
   client can render progress, or decide to hide a row rather than show it locked. Prefer them over
   `message`, which was authored for an operator.
 - Responses carry `contractVersion`, so skew is detectable rather than discovered as a parse bug.
+
+### Fixed
+
+- A zone-scoped requester (`pid` `ZONE_…`) refreshes an expired token in its customer's scope. It
+  sent the refresh with the zone scope, which the gateway refuses without a zone role, so every
+  refresh answered 403 "Requires Set() but got Set()". Realm-scoped refreshes are unchanged.
 
 # Changelog
 

@@ -24,6 +24,9 @@ namespace Beamable.Editor.UI
 	///
 	/// </summary>
 	/// <typeparam name="TWindow"></typeparam>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public abstract class BeamEditorWindow<TWindow> 
 		: EditorWindow, ISerializationCallbackReceiver 
 		, IDelayedActionWindow

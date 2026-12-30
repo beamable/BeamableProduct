@@ -17,6 +17,9 @@ namespace PubNubMessaging.Core
 	public class LoggingMethod
 #endif
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static int logLevel = 0;
 
 #if UNITY_EDITOR && UNITY_2019_1_OR_NEWER
@@ -310,6 +313,9 @@ namespace PubNubMessaging.Core
 
 	public class PubnubErrorFilter
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static int errorLevel = 0;
 
 #if UNITY_2019_3_OR_NEWER && UNITY_EDITOR
@@ -583,6 +589,9 @@ namespace PubNubMessaging.Core
 
 	internal static class PubnubErrorCodeDescription
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<int, string> dictionaryCodes = new Dictionary<int, string>();
 
 		static PubnubErrorCodeDescription()

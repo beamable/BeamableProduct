@@ -292,6 +292,9 @@ Do not add them from the custom solution file that opens from Beam Services wind
 			}
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly ReferenceValidator Validator = ReferenceValidator.Build();
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

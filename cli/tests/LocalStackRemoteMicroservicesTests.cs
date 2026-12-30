@@ -185,6 +185,34 @@ public class LocalStackRemoteMicroservicesTests
 		Assert.That(runtime["ASPNETCORE_URLS"], Is.EqualTo("http://localhost:5060"), "the template's own settings stay");
 	}
 
+	/// <summary>With the bundles module in the worker, the deploy settings go to the process whose entry runs it, and
+	/// to no other worker process.</summary>
+	[Test]
+	public void Apply_GivesTheWorkerEntryThatRunsBundlesTheDeploySettings()
+	{
+		var apiDir = Path.Combine(Path.GetTempPath(), "beam-remote-ms-api-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			var worker = Path.Combine(apiDir, "BeamableWorkerRuntime");
+			Directory.CreateDirectory(worker);
+			File.WriteAllText(Path.Combine(worker, "BeamableWorkerRuntime.csproj"), "<Project />");
+			File.WriteAllText(Path.Combine(worker, "services.json"),
+				"[{\"name\":\"worker\",\"modules\":[\"journey\"]},{\"name\":\"worker-bundles\",\"modules\":[\"bundles\"]}]");
+			var config = TemplateConfig(apiDir);
+
+			RemoteMicroservices.Apply(config.steps, Settings("justin"));
+
+			Assert.That(config.steps.Any(s => s.name == RemoteMicroservices.BundleRuntimeStepName), Is.False);
+			Assert.That(Step(config, "c# worker-bundles").environment["BEAMABLE_Beamo__DockerRegistryHostAndPort"],
+				Is.EqualTo("justin-registry.ms.example.com:443"));
+			Assert.That(Step(config, "c# worker").environment.ContainsKey("BEAMABLE_Beamo__DockerRegistryHostAndPort"), Is.False);
+		}
+		finally
+		{
+			Directory.Delete(apiDir, recursive: true);
+		}
+	}
+
 	[Test]
 	public void Apply_WithoutTheBundleRuntime_StillApplies()
 	{
@@ -843,6 +871,15 @@ public class LocalStackRemoteMicroservicesTests
 			return arguments.StartsWith("application-autoscaling") ? Deregister(service) : Delete(service);
 		}
 
+		/// <summary>The calls so far, read under the lock <see cref="Run"/> records them under.</summary>
+		public List<string> CallsSnapshot()
+		{
+			lock (Calls)
+			{
+				return Calls.ToList();
+			}
+		}
+
 		public TimeSpan Budget = TimeSpan.FromSeconds(10);
 
 		public List<string> DeleteServices(string roleArn = RoleArn, string region = "us-west-2", string cid = "42") =>
@@ -906,9 +943,10 @@ public class LocalStackRemoteMicroservicesTests
 		var slow = new FakeAws();
 		var watch = Stopwatch.StartNew();
 		var deleted = RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
-			(a, arguments, c) => { Thread.Sleep(3000); return slow.Run(a, arguments, c); }, aws.Budget);
+			(a, arguments, c) => { Thread.Sleep(10000); return slow.Run(a, arguments, c); }, aws.Budget);
 		Assert.That(deleted, Is.Empty);
-		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+		// Far from both the budget and the call's length, so a busy machine doesn't decide the result.
+		Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
 	}
 
 	[Test]
@@ -916,18 +954,24 @@ public class LocalStackRemoteMicroservicesTests
 	{
 		// Past the deadline a later deploy may have recreated the services, so the worker must not go on to delete them.
 		var aws = new FakeAws();
+		// The first call returns only when the test lets it, which is after the budget ran out.
+		var firstCallMayReturn = new ManualResetEventSlim();
 		RemoteMicroservices.DeleteServices(RoleArn, "us-west-2", "42", "aws",
 			(a, arguments, c) =>
 			{
 				if (arguments.StartsWith("sts assume-role"))
 				{
-					Thread.Sleep(500);
+					firstCallMayReturn.Wait(TimeSpan.FromSeconds(30));
 				}
 
 				return aws.Run(a, arguments, c);
-			}, TimeSpan.FromMilliseconds(100));
-		Thread.Sleep(1000);
-		Assert.That(aws.Calls, Has.Count.EqualTo(1), string.Join("\n", aws.Calls));
+			}, TimeSpan.FromMilliseconds(100), out var worker);
+		firstCallMayReturn.Set();
+
+		// No sleep decides this: the worker is over, so every call it was going to make has been made.
+		Assert.That(worker.Wait(TimeSpan.FromSeconds(30)), Is.True, "the worker ends once the call it was in returns");
+		var calls = aws.CallsSnapshot();
+		Assert.That(calls, Has.Count.EqualTo(1), string.Join("\n", calls));
 	}
 
 	[Test]

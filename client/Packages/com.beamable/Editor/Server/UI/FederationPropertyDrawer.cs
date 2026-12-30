@@ -19,6 +19,9 @@ namespace Beamable.Server.Editor
 		private List<BeamManifestServiceEntry> _filteredServiceEntries;
 		private readonly List<FederationOption> _options = new List<FederationOption>();
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly List<string> _allowedInterfaces = new List<string>() {"IFederatedInventory"};
 
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)

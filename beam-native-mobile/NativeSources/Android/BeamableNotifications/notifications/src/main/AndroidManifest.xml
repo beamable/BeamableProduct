@@ -14,6 +14,12 @@
       </intent-filter>
     </service>
 
+    <!-- Replays funnel events persisted while offline (e.g. Doze) once the network is back. -->
+    <service
+        android:name="com.beamable.push.FunnelReplayJob"
+        android:permission="android.permission.BIND_JOB_SERVICE"
+        android:exported="false" />
+
     <!-- Fires scheduled local notifications (driven by AlarmManager). -->
     <receiver
         android:name="com.beamable.push.NotificationActionReceiver"

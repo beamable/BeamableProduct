@@ -8,8 +8,11 @@ namespace Beamable.Pooling
 		void OnRecycle();
 	}
 
-	public static class StaticClassPool
+	public static partial class StaticClassPool
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, Stack<IStaticClassPoolObject>> Pool = new Dictionary<Type, Stack<IStaticClassPoolObject>>();
 
 		public static T Spawn<T>() where T : IStaticClassPoolObject, new()

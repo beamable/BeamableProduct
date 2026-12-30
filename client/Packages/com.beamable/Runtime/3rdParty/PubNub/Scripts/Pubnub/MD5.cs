@@ -78,6 +78,9 @@ namespace PubNubMessaging.Core
 		private const byte S42 = 10;
 		private const byte S43 = 15;
 		private const byte S44 = 21;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		static private byte[] PADDING = new byte[] {
 			0x80, 0, 0, 0, 0, 0,
 			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

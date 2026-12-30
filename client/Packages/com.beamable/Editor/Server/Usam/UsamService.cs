@@ -65,6 +65,9 @@ namespace Beamable.Server.Editor.Usam
 			public List<CliLogMessage> logs;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static List<IFederationId> CompiledFederationIds = TypeCache.GetTypesDerivedFrom<IFederationId>()
 		                                                                   .Where(type => !type.IsAbstract && !type.IsInterface)
 		                                                                   .Select(

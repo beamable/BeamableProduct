@@ -70,6 +70,9 @@ namespace Beamable.Server.Editor
 			return assemblyDefInfo;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static string[] _assemblyDefGuidsCache;
 		public static IEnumerable<AssemblyDefinitionAsset> EnumerateAssemblyDefinitionAssets()
 		{

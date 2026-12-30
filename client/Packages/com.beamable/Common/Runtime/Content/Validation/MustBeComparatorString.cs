@@ -36,6 +36,9 @@ namespace Beamable.Common.Content.Validation
 	/// ![img beamable-logo]
 	///
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MustBeComparatorString : MustBeOneOf
 	{
 		public const string EQUALS = "eq";

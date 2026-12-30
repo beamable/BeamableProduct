@@ -16,6 +16,9 @@ namespace PubNubMessaging.Core
 
 	public class ExceptionHandlers
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static EventHandler<EventArgs> multiplexException;
 		public static event EventHandler<EventArgs> MultiplexException
 		{

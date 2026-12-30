@@ -36,6 +36,9 @@ namespace Beamable.Content
 
 	public class ContentCache : IContentCache 
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly ClientContentSerializer _serializer = new ClientContentSerializer();
 		
 		private readonly Dictionary<string, ContentCacheEntry> _cache =

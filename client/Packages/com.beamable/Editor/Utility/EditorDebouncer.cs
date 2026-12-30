@@ -5,6 +5,9 @@ namespace Beamable.Editor
 {
 	public static class EditorDebouncer
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<string, EditorTimeout> _debounces = new Dictionary<string, EditorTimeout>();
 
 		/// <summary>

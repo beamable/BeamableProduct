@@ -19,7 +19,7 @@ namespace Beamable.Experimental.Api.Sim
 	/// </summary>
 	public class SimNetworkEventStream : SimNetworkInterface
 	{
-		private static long REQ_FREQ_MS = 1000;
+		private const long REQ_FREQ_MS = 1000;
 
 #pragma warning disable CS0067
 		/// <inheritdoc cref="SimNetworkInterface.OnErrorStarted"/>

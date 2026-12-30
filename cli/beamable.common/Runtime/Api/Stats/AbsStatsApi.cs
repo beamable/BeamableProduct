@@ -14,7 +14,7 @@ namespace Beamable.Common.Api.Stats
 		public IBeamableRequester Requester { get; protected set; }
 		public IUserContext UserContext { get; }
 		protected IDependencyProvider Provider { get; }
-		private static long TTL_MS = 15 * 60 * 1000;
+		private const long TTL_MS = 15 * 60 * 1000;
 		private Dictionary<string, UserDataCache<Dictionary<string, string>>> caches = new Dictionary<string, UserDataCache<Dictionary<string, string>>>();
 
 		public AbsStatsApi(IBeamableRequester requester, IUserContext userContext, IDependencyProvider provider, UserDataCache<Dictionary<string, string>>.FactoryFunction cacheFactory)

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SmallerJSON benchmark guide</title>
+<meta name="claude:search" content="A guide to the SmallerJSON benchmarks of the Beamable SDK. Each test case is explained in plain words, with the places in the SDK that do the same work, and bars comparing three versions of the library by time or memory. Pick a runtime (.NET 10, .NET 8, Unity 7, Unity 6, Unity 2021) and a measure. Also shows a replayed microservice request under load. A benchmark report, performance comparison, chart page.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* layout idea: a lab notebook. One column of sections, each a grid of equal cards; a card reads
+   top to bottom as name, what it does, the bars, then where the SDK does it. */
+:root {
+  color-scheme: light;
+  --page: #f4f5f7;
+  --surface: #ffffff;
+  --line: #dfe2e8;
+  --text: #171a21;
+  --text-2: #5a6170;
+  --accent: #1b64be;
+  --track: #eceef2;
+  --s-main: #257de0;
+  --s-package: #f47230;
+  --s-perf: #00b894;
+  --s-single: #f2a600;
+  --good: #0a7a2a;
+  --bad: #b3261e;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #121419; --surface: #1b1e25; --line: #2e333d; --text: #eceef2; --text-2: #a0a7b4;
+    --accent: #6aabf1; --track: #262a33;
+    --s-main: #338ced; --s-package: #e76624; --s-perf: #00a888; --s-single: #d28e05;
+    --good: #4cc46a; --bad: #f2867f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #121419; --surface: #1b1e25; --line: #2e333d; --text: #eceef2; --text-2: #a0a7b4;
+  --accent: #6aabf1; --track: #262a33;
+  --s-main: #338ced; --s-package: #e76624; --s-perf: #00a888; --s-single: #d28e05;
+  --good: #4cc46a; --bad: #f2867f;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 var(--body); }
+main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; line-height: 1.1; font-weight: 600; }
+h2 { font-size: 23px; font-weight: 600; }
+h3 { font-size: 17px; font-weight: 600; line-height: 1.25; }
+p { margin: 0; }
+.lede { max-width: 68ch; color: var(--text-2); font-size: 16px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+code, .id { font-family: var(--mono); font-size: 12.5px; }
+.id { color: var(--text-2); }
+
+.bar { position: sticky; top: 0; z-index: 2; background: var(--page); border-bottom: 1px solid var(--line);
+  padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+.group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.group > span { color: var(--text-2); font-size: 13px; margin-right: 2px; }
+button.pick { font: 500 13px var(--body); color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button.pick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] button.pick[aria-pressed="true"] { color: #10131a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.pick[aria-pressed="true"] { color: #10131a; } }
+button.pick:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--text-2); }
+.legend b { color: var(--text); font-weight: 500; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.envnote { color: var(--text-2); font-size: 13px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.tile .n { font: 600 30px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.tile .l { font-weight: 500; }
+.tile .d { color: var(--text-2); font-size: 13px; }
+
+section { display: flex; flex-direction: column; gap: 12px; }
+section > p { max-width: 78ch; color: var(--text-2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card .what { color: var(--text-2); font-size: 14px; }
+.rows { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
+.row { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+.row.wide { grid-template-columns: 132px 1fr auto; }
+.row .name { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { background: var(--track); border-radius: 4px; height: 14px; overflow: hidden; }
+.fill { height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+.val { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; min-width: 118px; }
+.val small { color: var(--text-2); font-size: 12px; margin-left: 6px; display: inline-block; min-width: 40px; text-align: right; }
+.val small.better { color: var(--good); }
+.val small.worse { color: var(--bad); }
+.none { color: var(--text-2); font-size: 13px; font-style: italic; }
+.sdk { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13.5px; }
+.sdk b { font: 600 12px var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.sdk ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; min-width: 560px; }
+th, td { padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 500; color: var(--text-2); }
+footer { color: var(--text-2); font-size: 13px; max-width: 78ch; display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SmallerJSON benchmark guide</h1>
+    <p class="lede">SmallerJSON is the JSON library inside the Beamable SDK. This page explains each benchmark case in plain words, names the places in the SDK that do the same work, and shows how three versions of the library compare. Shorter bars are better.</p>
+    <div class="legend" id="legend"></div>
+  </header>
+
+  <div class="bar" role="toolbar" aria-label="What to show">
+    <div class="group" id="envs"><span>Runtime</span></div>
+    <div class="group" id="metrics"><span>Measure</span></div>
+  </div>
+  <p class="envnote" id="envnote"></p>
+
+  <div class="tiles" id="tiles"></div>
+  <div id="sections" style="display:flex;flex-direction:column;gap:32px"></div>
+
+  <section id="load">
+    <h2>The microservice request under load</h2>
+    <p>The same replayed request, run on .NET 10 in a process told it has two processors. First as fast as possible, to find the ceiling. Then at a fixed rate with 5 ms of waiting after each of the three backend calls, as a service waits for the network: 15 ms of every request is that waiting.</p>
+    <div class="cards" id="loadcards"></div>
+    <h3>Latency at a fixed rate</h3>
+    <div class="scroll"><table id="latency"></table></div>
+  </section>
+
+  <footer>
+    <p>How to read it: every bar is the mean time, or the bytes allocated, of one call of the case. The percentage compares with main. Each case was checked to give the same result in every version before it was timed.</p>
+    <p>Limits: one desktop machine (Apple M4 Pro). Unity numbers are macOS players; phones and IL2CPP were not measured. The library cases and the Unity runs used this branch at commit 8b0911dc9; the content cases and the microservice request used it at afdff7b61, and exist for .NET only. In the microservice cases the package bars come from a session a few hours before the others. The microservice request is a replay of its JSON work, without the socket, compression or logging.</p>
+    <p>Source: smallerjson/benchmarks/COMPARISON.md and the raw files in smallerjson/benchmarks/compare/results.</p>
+  </footer>
+</main>
+<script>
+const DATA = {"variants":[{"id":"main","label":"main","note":"The library as it is on main, inside Beamable.Common."},{"id":"package","label":"package","note":"feature/smallerjson-package: the library as its own package, same algorithms."},{"id":"perf","label":"perf","note":"feature/smallerjson-perf-pass: this branch."},{"id":"single","label":"perf + lean requester","note":"This branch, and the microservice reads only the envelope of a message (commit fb79aed35)."}],"envs":[{"id":"net10","label":".NET 10","note":"A microservice or the CLI on .NET 10. BenchmarkDotNet, Apple M4 Pro."},{"id":"net8","label":".NET 8","note":"A microservice or the CLI on .NET 8. BenchmarkDotNet, Apple M4 Pro."},{"id":"unity7","label":"Unity 7 alpha (CoreCLR)","note":"A macOS player built with Unity 7000.0.0a23, which runs scripts on .NET 10."},{"id":"unity6","label":"Unity 6 (Mono)","note":"A macOS player built with Unity 6000.0.71f1, Mono."},{"id":"unity2021","label":"Unity 2021.3 (Mono)","note":"A macOS player built with Unity 2021.3.58f1, Mono."}],"groups":[{"title":"Reading JSON into a generic tree","intro":"Json.Deserialize(string) turns JSON text into dictionaries, lists, strings and boxed numbers. Code that does not know the shape in advance, or only needs a few fields, reads JSON this way.","cases":[{"id":"Parse_Small","title":"Read a small reply into a tree","what":"One inventory item, 0.5 KB. The cost of the smallest useful parse: mostly fixed overhead.","sdk":["A game reads the reply of a microservice callable (MicroserviceClient).","Push and realtime notifications arrive as small JSON messages (BeamableSubscriptionManager, PubnubSubscriptionManager).","A microservice reads a string argument of a callable (ServiceMethodHelper.DeserializeStringParameter).","Realm configuration and environment files (ConfigDatabase, BeamableEnvironment)."],"values":{"net10":{"main":[1647.0677574475606,3808],"package":[1541.9315363566081,3808],"perf":[994.9556528727213,1912]},"net8":{"main":[1758.7604366649282,3808],"package":[1716.9908555348713,3808],"perf":[1095.6658797697587,1912]},"unity7":{"main":[1695.1,3808],"package":[1663.8,3808],"perf":[1118.4,1912]},"unity6":{"main":[6312.6,4773],"package":[6400.4,4777],"perf":[3870.0,2422]},"unity2021":{"main":[6436.7,4771],"package":[6470.7,4767],"perf":[3857.1,2416]}}},{"id":"Parse_Medium","title":"Read a mid-size document into a tree","what":"Twenty items, 9 KB. About the size of one content object or a modest API reply.","sdk":["Every content object is parsed to a tree before it becomes a typed object (ContentSerializer). A game that loads 200 content objects does this 200 times.","InventoryUpdateBuilder and InventoryViewEx read item properties from a tree.","Purchases waiting to be completed are read back from disk (TransactionManager)."],"values":{"net10":{"main":[31862.357080078124,57232],"package":[27384.539292768997,57232],"perf":[19200.792518615723,39192]},"net8":{"main":[33845.552017211914,57232],"package":[30921.062896728516,57232],"perf":[21411.951688130695,39192]},"unity7":{"main":[33391.1,57232],"package":[30378.2,57232],"perf":[20392.5,39192]},"unity6":{"main":[106478.9,72470],"package":[104625.1,72478],"perf":[76579.8,50128]},"unity2021":{"main":[108244.8,72453],"package":[106038.8,72449],"perf":[75947.1,50118]}}},{"id":"Parse_Large","title":"Read a large document into a tree","what":"Five hundred items, 242 KB. Where allocation and the garbage collector start to matter.","sdk":["A large content object, or the local content the editor reads (EditorLocalContentSource, ContentHistoryStreamParser).","Stored analytics batches are read back at start (PersistentBatchManager).","A microservice that reads a big reply as a tree instead of a type."],"values":{"net10":{"main":[861055.0536221591,1385428],"package":[747115.7700195312,1385428],"perf":[501277.83260091144,970972]},"net8":{"main":[921218.2987304687,1385427],"package":[855986.3850097656,1385427],"perf":[573531.0565592448,970969]},"unity7":{"main":[880249.1,1385424],"package":[823371.9,1385424],"perf":[548612.7,970968]},"unity6":{"main":[2904473.5,1759954],"package":[2880573.5,1759954],"perf":[2069718.0,1241006]},"unity2021":{"main":[2899973.5,1759954],"package":[2871677.1,1759524],"perf":[2036500.0,1240586]}}},{"id":"Parse_Large_Pretty","title":"Read an indented file","what":"The same 500 items, written with line breaks and indentation, so a third of the text is white space.","sdk":["Files people edit or tools write for people: content files on disk, CLI configuration (ConfigService), assembly definition files (AssemblyDefinitionHelper), package manifests (BeamablePackages)."],"values":{"net10":{"main":[1130612.2571614583,1385431],"package":[1017627.6115056818,1385431],"perf":[672000.9328613281,970972]},"net8":{"main":[1260732.0961914062,1385430],"package":[1179049.3650716145,1385430],"perf":[706059.15625,970969]},"unity7":{"main":[1142009.3,1385424],"package":[1069333.7,1385424],"perf":[712745.8,970968]},"unity6":{"main":[3331630.0,1759914],"package":[3158090.3,1760090],"perf":[2364475.0,1240622]},"unity2021":{"main":[3350443.3,1759505],"package":[3170845.2,1759430],"perf":[2353539.5,1240135]}}},{"id":"Parse_Large_Bytes","title":"Read UTF-8 bytes without making a string first","what":"Json.Deserialize(byte[]) on the 500 items. Skips the step of decoding the bytes into a string.","sdk":["Not on a hot path of the SDK today: every requester decodes to a string first.","It is the entry a requester would use to stop doing that, so it shows what that change would give."],"values":{"net10":{"main":[783292.6227213541,1385708],"package":[737422.0005696615,1385708],"perf":[511452.7548014323,971012]},"net8":{"main":[883691.8057528409,1385707],"package":[871869.0317382812,1385707],"perf":[570689.7750651041,971009]},"unity7":{"main":[785851.6,1385704],"package":[757181.2,1385704],"perf":[576117.6,971008]},"unity6":{"main":[3050484.4,1753600],"package":[2993709.4,1749120],"perf":[2035169.4,1241004]},"unity2021":{"main":[3031163.6,1752576],"package":[2965124.2,1762272],"perf":[2054485.4,1240565]}}},{"id":"Parse_LongStrings","title":"Read a document made of long strings","what":"Sixteen strings of 1 to 16 KB. Almost all the work is finding the end of each string and copying it.","sdk":["A game sends the arguments of a callable as one string that holds a JSON array, and the reply can come back the same way (MicroserviceClient).","Mail bodies, announcements, cloud saved data and anything that carries text or base64 inside JSON."],"values":{"net10":{"main":[242135.06579589844,280209],"package":[44992.52066650391,280208],"perf":[14543.041449228922,279256]},"net8":{"main":[229609.1125,280208],"package":[47823.74931335449,280208],"perf":[16338.150466918945,279256]},"unity7":{"main":[239282.9,280208],"package":[50293.0,280208],"perf":[19572.1,279256]},"unity6":{"main":[341901.3,329212],"package":[151920.7,329312],"perf":[114031.3,328050]},"unity2021":{"main":[334656.4,329254],"package":[146537.7,329298],"perf":[105811.4,328049]}}},{"id":"Parse_Numbers","title":"Read a document made of numbers","what":"5000 integers and 5000 doubles. Almost all the work is turning digits into numbers.","sdk":["Leaderboard scores and ranks, stats, currency amounts, analytics counters.","Content with numeric tables: curves, prices, drop rates, positions."],"values":{"net10":{"main":[491052.53480113635,898932],"package":[475126.8769124349,898930],"perf":[204346.02622477213,320233]},"net8":{"main":[576323.1171875,898930],"package":[577256.4733886719,898930],"perf":[227751.48010253906,320232]},"unity7":{"main":[512518.7,898928],"package":[513017.9,898928],"perf":[225110.5,320232]},"unity6":{"main":[1692166.1,1109321],"package":[1748030.4,1109225],"perf":[707054.4,401881]},"unity2021":{"main":[1674435.6,1109391],"package":[1734143.9,1109297],"perf":[728985.1,401817]}}}]},{"title":"Writing a generic tree as JSON","intro":"Json.Serialize of dictionaries and lists. Code that builds a request by hand writes JSON this way.","cases":[{"id":"WriteTree_Large","title":"Write a large tree","what":"The parsed 500 items written back as text, 242 KB.","sdk":["Request bodies built as dictionaries: stats updates (AbsStatsApi), leaderboard writes (LeaderboardApi), groups, presence, matchmaking and session start.","The envelope of every request a microservice sends to the backend (MicroserviceRequester).","ContentSerializer writes content objects for publishing and for the checksum."],"values":{"net10":{"main":[785059.326171875,1667266],"package":[679677.9418501421,852063],"perf":[326958.0907796224,497256]},"net8":{"main":[889493.9321289062,1667137],"package":[753151.1159667969,851809],"perf":[361560.7843017578,497155]},"unity7":{"main":[946117.8,1667088],"package":[672306.9,851745],"perf":[308307.0,497111]},"unity6":{"main":[3137962.5,2073633],"package":[2618597.4,1034994],"perf":[1847001.9,566461]},"unity2021":{"main":[3209025.8,2073104],"package":[2649800.0,1034406],"perf":[1877149.1,566484]}}},{"id":"WriteTree_Numbers","title":"Write a tree of numbers","what":"5000 integers and 5000 doubles written as text. Almost all the work is formatting numbers.","sdk":["Stat and score updates, analytics batches (PersistentBatchManager), numeric content."],"values":{"net10":{"main":[719734.0294596354,562828],"package":[680591.9185384115,562759],"perf":[425907.1704508464,166804]},"net8":{"main":[737422.9363606771,562790],"package":[743175.3208821615,562720],"perf":[448015.6960449219,166765]},"unity7":{"main":[691487.2,562768],"package":[706526.8,562696],"perf":[346006.3,166755]},"unity6":{"main":[3590251.9,647926],"package":[3602229.6,647774],"perf":[3467327.6,408187]},"unity2021":{"main":[3529514.3,647753],"package":[3567678.6,647899],"perf":[3432389.7,408187]}}},{"id":"WriteTree_LongStrings","title":"Write a tree of long strings","what":"Sixteen strings of 1 to 16 KB. The work is checking each character for escaping and copying.","sdk":["Arguments of a microservice callable, sent as one string (MicroserviceClient).","Anything that carries text or nested JSON as a string: mail, notifications (NotificationService), cloud data."],"values":{"net10":{"main":[179562.48138427734,558922],"package":[59264.54056803385,279232],"perf":[17971.327592329544,278930]},"net8":{"main":[218106.3513997396,558779],"package":[73779.40536499023,279206],"perf":[18875.402119954426,278912]},"unity7":{"main":[200743.0,558776],"package":[102594.3,279150],"perf":[90266.3,278921]},"unity6":{"main":[436590.5,611144],"package":[195455.4,282820],"perf":[116112.1,282624]},"unity2021":{"main":[430184.3,611170],"package":[220442.0,282804],"perf":[128143.2,282624]}}}]},{"title":"Plain classes, through reflection","intro":"Json.Deserialize<T> and Json.Serialize(object) read and write ordinary [Serializable] classes by looking at their fields. No Serialize method is written by hand.","cases":[{"id":"ReadObject_Small","title":"Read a small reply into a plain class","what":"One item into a class with ten fields, a nested class and a list.","sdk":["From the package branch on, the Unity requester reads typed replies this way where it used JsonUtility before (PlatformRequester).","A game reads the typed result of a microservice callable (MicroserviceClient)."],"values":{"net10":{"main":[5252.078326543172,8907],"package":[2249.9922096946025,4616],"perf":[1207.9049160697243,1552]},"net8":{"main":[9910.050590515137,9742],"package":[3108.515581448873,4648],"perf":[1547.6384747245095,1552]},"unity7":{"main":[5463.7,8909],"package":[2362.7,4616],"perf":[1268.4,1552]},"unity6":{"main":[86901.7,28689],"package":[17030.3,6033],"perf":[10878.4,2015]},"unity2021":{"main":[83573.7,28672],"package":[17212.8,6023],"perf":[10933.2,2017]}}},{"id":"ReadObject_Large","title":"Read a large reply into plain classes","what":"500 items into a class with a list of items. On main this builds the whole tree first and then copies it into objects; this branch fills the objects while it reads.","sdk":["The same callers as above with a large reply: a full inventory or a long list returned by a callable."],"values":{"net10":{"main":[2888473.8365885415,3941698],"package":[1122499.3151041667,1798120],"perf":[600470.6731178977,795289]},"net8":{"main":[5413721.98046875,4359560],"package":[1615598.7755533855,1814064],"perf":[779449.6729329427,795261]},"unity7":{"main":[3015503.0,3942806],"package":[1195975.9,1798119],"perf":[668730.9,795294]},"unity6":{"main":[43805050.0,13352960],"package":[7898558.3,2358613],"perf":[5466283.3,1060636]},"unity2021":{"main":[41135650.0,13363200],"package":[7987066.7,2339840],"perf":[5516444.4,1060181]}}},{"id":"WriteObject_Small","title":"Write a small plain class","what":"One item written from its fields.","sdk":["Request bodies given as plain classes (PlatformRequester, PlatformRequesterExtensions).","Arguments of a microservice callable that are classes (MicroserviceClient)."],"values":{"net10":{"main":[3242.1295630137124,9600],"package":[850.9938450654348,1600],"perf":[535.4688459743153,1008]},"net8":{"main":[4392.436403910319,9601],"package":[1486.0460289319356,1600],"perf":[691.1863584518433,1008]},"unity7":{"main":[3452.2,7904],"package":[1076.1,1600],"perf":[588.2,1008]},"unity6":{"main":[37335.8,27222],"package":[7000.6,2107],"perf":[6361.1,1789]},"unity2021":{"main":[39919.8,27213],"package":[6828.9,2095],"perf":[6300.4,1789]}}},{"id":"WriteObject_Large","title":"Write a large plain class","what":"500 items written from their fields.","sdk":["The same callers as above with a large body, for example a game state sent to a microservice."],"values":{"net10":{"main":[2077070.6734375,6219912],"package":[565237.2906901041,763135],"perf":[277149.6059977214,497251]},"net8":{"main":[2609190.904296875,6219405],"package":[776685.868733724,763060],"perf":[335669.6495117188,497152]},"unity7":{"main":[2540265.0,4873244],"package":[750013.1,762984],"perf":[316437.9,497112]},"unity6":{"main":[18685580.0,14892236],"package":[3411706.9,857193],"perf":[2995918.8,725984]},"unity2021":{"main":[19613380.0,14888140],"package":[3347900.0,856346],"perf":[2977524.2,725835]}}}]},{"title":"Generated API models","intro":"JsonSerializable.FromJson and ToJson call the Serialize method that every generated model has. This is the path of the generated OpenAPI clients, so of most calls the SDK makes to the backend.","cases":[{"id":"FromJson_Small","title":"Read a small API reply into a generated model","what":"One item, through the model's own Serialize method.","sdk":["Every reply of a generated client (the 68 files under Runtime/OpenApi): accounts, auth, sessions, small lookups.","The same clients inside a microservice (Services.Inventory, Services.Accounts and so on)."],"values":{"net10":{"main":[2014.7731794877486,4448],"package":[1858.2147234280903,4448],"perf":[1229.9866450916636,1440]},"net8":{"main":[2149.654836481268,4448],"package":[2109.6741914749146,4448],"perf":[1320.1917013168336,1440]},"unity7":{"main":[2077.0,4448],"package":[2032.4,4448],"perf":[1276.7,1440]},"unity6":{"main":[9253.5,5603],"package":[9449.3,5605],"perf":[4940.3,1726]},"unity2021":{"main":[9415.0,5597],"package":[9618.0,5599],"perf":[4971.1,1726]}}},{"id":"FromJson_Medium","title":"Read a mid-size API reply into generated models","what":"Twenty items.","sdk":["A typical inventory, a page of a leaderboard, a list of announcements (IAnnouncementsApi), a list of mail."],"values":{"net10":{"main":[39092.716217041016,70718],"package":[34447.23782857259,70718],"perf":[23289.932891845703,30059]},"net8":{"main":[41332.770919799805,70717],"package":[39043.51690673828,70717],"perf":[24907.264083862305,30058]},"unity7":{"main":[40486.4,70717],"package":[37606.4,70717],"perf":[23963.9,30058]},"unity6":{"main":[162285.2,90259],"package":[163669.7,90272],"perf":[95001.4,37300]},"unity2021":{"main":[166239.7,90221],"package":[166167.2,90221],"perf":[96078.4,37282]}}},{"id":"FromJson_Large","title":"Read a large API reply into generated models","what":"500 items, 242 KB.","sdk":["A full inventory of a long-time player, a content manifest, a deployment manifest in the CLI (DeploymentService)."],"values":{"net10":{"main":[1116988.1772017046,1714024],"package":[982565.0442116477,1714024],"perf":[602338.8153409091,741743]},"net8":{"main":[1158223.414506392,1714010],"package":[1109597.954264323,1714010],"perf":[641526.4779385653,741736]},"unity7":{"main":[1134000.0,1714022],"package":[1062597.9,1714021],"perf":[618646.9,741742]},"unity6":{"main":[4206416.7,2199730],"package":[4237165.2,2199195],"perf":[2478910.0,924979]},"unity2021":{"main":[4219458.3,2198698],"package":[4205956.5,2198661],"perf":[2475157.5,925196]}}},{"id":"ToJson_Small","title":"Write a small API request from a generated model","what":"One item.","sdk":["Every request body of a generated client: most are this size.","PartyService and other hand-written services that send generated models."],"values":{"net10":{"main":[726.2705504099528,1192],"package":[684.6712166468302,1192],"perf":[662.0205568833785,1016]},"net8":{"main":[954.5337000760165,1192],"package":[857.4434391657511,1192],"perf":[805.9404598077139,1016]},"unity7":{"main":[739.5,1192],"package":[688.8,1192],"perf":[710.4,1016]},"unity6":{"main":[4689.8,1697],"package":[4982.1,1695],"perf":[4533.4,1513]},"unity2021":{"main":[4679.0,1697],"package":[4969.6,1699],"perf":[4542.8,1515]}}},{"id":"ToJson_Medium","title":"Write a mid-size API request","what":"Twenty items.","sdk":["An inventory update with several items, a batch of stat changes."],"values":{"net10":{"main":[15082.26791381836,24080],"package":[13762.795555114746,24080],"perf":[12667.066797429865,20592]},"net8":{"main":[20098.975624084473,24080],"package":[17549.175956032494,24080],"perf":[15531.413291931152,20592]},"unity7":{"main":[14950.5,24080],"package":[14000.6,24080],"perf":[13580.1,20592]},"unity6":{"main":[89109.7,27729],"package":[92717.7,27723],"perf":[82574.7,24128]},"unity2021":{"main":[89627.6,27723],"package":[93455.4,27723],"perf":[82875.2,24127]}}},{"id":"ToJson_Large","title":"Write a large API request","what":"500 items.","sdk":["Publishing content or a deployment plan from the CLI (ContentService, BundlePlanFiles)."],"values":{"net10":{"main":[408658.719921875,599062],"package":[371966.24072265625,599053],"perf":[333929.6213378906,512428]},"net8":{"main":[515411.1024576823,598950],"package":[453679.9843343099,598944],"perf":[389748.99658203125,512373]},"unity7":{"main":[503579.1,598920],"package":[449764.4,598835],"perf":[353314.7,512221]},"unity6":{"main":[2258146.7,678912],"package":[2354772.1,678697],"perf":[2116718.8,590336]},"unity2021":{"main":[2271857.8,678843],"package":[2380081.4,678792],"perf":[2111408.3,590250]}}}]},{"title":"Content","intro":"The two documents the content system moves around: the manifest that lists every content object, and the request that publishes content.","cases":[{"id":"ContentManifestSmall_Parse","title":"Read a small content manifest into a tree","what":"Twelve entries.","sdk":["A new game with a handful of content objects, at start and at every content refresh."],"values":{"net10":{"main":[6031.037896050348,11656],"package":[3707.0158179601035,11656],"perf":[2825.315647125244,9112]}}},{"id":"ContentManifestSmall_Read","title":"Read a small content manifest into models","what":"Twelve entries, into typed entries.","sdk":["The same manifest through the generated model."],"values":{"net10":{"main":[6843.751536687215,12969],"package":[4483.124758911133,12969],"perf":[3480.27401490645,7752]}}},{"id":"ContentManifestLarge_Parse","title":"Read a large content manifest into a tree","what":"4096 entries.","sdk":["A live game with thousands of content objects. Read at start, so it is part of time to first frame."],"values":{"net10":{"main":[2291185.1754261362,3761171],"package":[1464692.9376953125,3761165],"perf":[1082265.0074869792,3072381]}}},{"id":"ContentManifestLarge_Read","title":"Read a large content manifest into models","what":"4096 entries, into typed entries.","sdk":["The same manifest through the generated model."],"values":{"net10":{"main":[2840941.3753551138,4187443],"package":[2013622.017578125,4187443],"perf":[1331221.3467684658,2646427]}}},{"id":"ContentEntries250_Parse","title":"Read a content publish request into a tree","what":"250 content definitions with their properties.","sdk":["What the editor and the CLI send when content is published, and what tools read back."],"values":{"net10":{"main":[169659.83494059244,356080],"package":[142585.71970214843,356080],"perf":[126483.29486083984,307376]}}},{"id":"ContentEntries250_Read","title":"Read a content publish request into models","what":"250 definitions; each property keeps its data as raw JSON text.","sdk":["Reading content definitions with properties of any shape (SerializeNestedJson)."],"values":{"net10":{"main":[201529.72751871744,470167],"package":[175236.32607421876,470167],"perf":[154394.77958170572,319339]}}}]},{"title":"A microservice request","intro":"One request replayed step by step with the libraries the microservice really uses: System.Text.Json for the envelope, Newtonsoft for arguments, hand-written APIs and the response, SmallerJSON for the rest. Only on .NET. The fourth bar adds the service change that reads only the envelope of a message.","cases":[{"id":"Svc_Request_Typical","title":"A whole request, typical size","what":"A client calls 'grant a reward'; the service reads the player's inventory (40 items, 8 KB), updates it, reads stats, and answers.","sdk":["A [ClientCallable] that uses Services.Inventory and Services.Stats: the common shape of game logic in a microservice."],"values":{"net10":{"main":[78085.95669833096,164742],"package":[71355.47841574928,162958],"perf":[65743.5170288086,126444],"single":[60938.00775655111,96029]},"net8":{"main":[82652.27212524414,164653],"package":[80581.07241821289,162932],"perf":[73115.53493652344,126418],"single":[63571.52936808268,96004]}}},{"id":"Svc_SJOnly_Typical","title":"The SmallerJSON part of that request","what":"Only the steps SmallerJSON does: the string argument, three outgoing envelopes, the update body, the two generated-client replies.","sdk":["Shows what share of the request the library is, and so how much of a library gain reaches the request."],"values":{"net10":{"main":[38500.2237701416,84151],"package":[35198.73280334473,82479],"perf":[28645.44236616655,45898],"single":[30031.464057922363,45898]},"net8":{"main":[42909.49185180664,84174],"package":[40530.745585123695,82502],"perf":[32021.637166341145,45922],"single":[32078.792541503906,45922]}}},{"id":"Svc_Request_Heavy","title":"A whole request, heavy size","what":"The same request for a player with 500 items: the inventory reply is 101 KB.","sdk":["A long-time player, or a service that reads large documents on each call."],"values":{"net10":{"main":[829502.509987571,1449136],"package":[772297.7822265625,1447343],"perf":[691578.172281901,1050679],"single":[558486.7896321615,730524]},"net8":{"main":[885854.8058416193,1448932],"package":[868840.6312144886,1447215],"perf":[739432.4288884943,1050556],"single":[594237.0642089844,730472]}}},{"id":"Svc_SJOnly_Heavy","title":"The SmallerJSON part of the heavy request","what":"The same steps as above with the 101 KB inventory.","sdk":["As above, for the heavy request."],"values":{"net10":{"main":[430633.5041503906,881745],"package":[400973.08349609375,880073],"perf":[323270.8095703125,483341],"single":[332515.7622477214,483341]},"net8":{"main":[480672.76155598956,881757],"package":[454391.5065104167,880087],"perf":[352066.280078125,483357],"single":[356377.399210612,483357]}}},{"id":"Svc_Inbound","title":"Step: receive the call","what":"Read the message of the gateway, its headers, and the two arguments of the callable.","sdk":["Every [ClientCallable], [Callable] and federation callback. Almost all System.Text.Json and Newtonsoft."],"values":{"net10":{"main":[3416.1822052001953,10632],"package":[3180.1682683771305,10616],"perf":[3269.7471205971456,10424],"single":[3494.1577287153764,10216]},"net8":{"main":[3602.21795018514,10616],"package":[3575.079311052958,10616],"perf":[3594.0701707204184,10424],"single":[3991.353771209717,10216]}}},{"id":"Svc_InventoryGet","title":"Step: one backend call with a large reply","what":"Send a GET through the generated client and read the 8 KB inventory that comes back.","sdk":["Services.Inventory.GetCurrent(), and any generated client call whose reply is large."],"values":{"net10":{"main":[64491.29275512695,127058],"package":[59641.73066202799,126673],"perf":[54218.635681152344,91082],"single":[46958.76345547763,62933]},"net8":{"main":[67768.46334006569,127033],"package":[65966.37850674716,126664],"perf":[57394.43925476074,91073],"single":[49530.19646107067,62924]}}},{"id":"Svc_InventoryPut","title":"Step: one backend call with a body","what":"Write an inventory update, send it, read the small reply.","sdk":["Services.Inventory.Update(), and any generated client call that sends a model."],"values":{"net10":{"main":[1738.5843963623047,5040],"package":[1385.0897761980693,4160],"perf":[1331.0856227874756,3616],"single":[1204.0551371574402,3272]},"net8":{"main":[1849.5171599388123,5048],"package":[1638.536386648814,4184],"perf":[1490.6878601710002,3640],"single":[1310.0861643155415,3296]}}},{"id":"Svc_Stats","title":"Step: one backend call through a hand-written API","what":"Newtonsoft writes the body and reads the reply; SmallerJSON only writes the envelope.","sdk":["Services.Stats, Services.Leaderboards, Services.Mail and the content manifest: the APIs that are not generated."],"values":{"net10":{"main":[6362.460585912068,18984],"package":[5918.017998377482,18480],"perf":[5993.741725921631,18297],"single":[5788.023206710815,16585]},"net8":{"main":[7126.234694047408,18936],"package":[7060.675409317017,18448],"perf":[7197.473447163899,18265],"single":[6701.899660746257,16553]}}},{"id":"Svc_Response","title":"Step: send the result","what":"Newtonsoft writes the result of the callable into the response.","sdk":["Every callable that returns a value. SmallerJSON is not involved."],"values":{"net10":{"main":[562.8167222340902,2312],"package":[537.4075755206021,2312],"perf":[545.6518582430753,2312],"single":[569.0518217086792,2312]},"net8":{"main":[609.8176642258962,2304],"package":[610.3897465070089,2304],"perf":[610.123289903005,2304],"single":[606.7128216136585,2304]}}}]}],"load":[{"size":"Typical","rate":200,"gc":"workstation","variant":"main","achieved":199.871,"p50":16484.0,"p99":21592.7,"bytes":165766.878,"pause":21.57425,"gen2":0.0,"cpu":2101.759,"repeats":3},{"size":"Typical","rate":500,"gc":"workstation","variant":"main","achieved":499.672,"p50":15268.9,"p99":17985.4,"bytes":165766.374,"pause":9.6836,"gen2":0.0,"cpu":2245.128,"repeats":3},{"size":"Typical","rate":1000,"gc":"workstation","variant":"main","achieved":999.26,"p50":15599.7,"p99":17171.6,"bytes":165766.403,"pause":15.1037,"gen2":0.0,"cpu":1189.455,"repeats":3},{"size":"Typical","rate":0,"gc":"workstation","variant":"main","achieved":22943.276,"p50":null,"p99":null,"bytes":164743.624,"pause":3.1908871396567204,"gen2":0.0,"cpu":82.829,"repeats":3},{"size":"Heavy","rate":200,"gc":"workstation","variant":"main","achieved":199.887,"p50":17402.3,"p99":20312.9,"bytes":1451040.136,"pause":319.08575,"gen2":146.5,"cpu":2941.23,"repeats":3},{"size":"Heavy","rate":500,"gc":"workstation","variant":"main","achieved":499.618,"p50":17798.2,"p99":24023.7,"bytes":1451244.303,"pause":387.8049,"gen2":124.5,"cpu":3040.776,"repeats":3},{"size":"Heavy","rate":1000,"gc":"workstation","variant":"main","achieved":951.284,"p50":1357672.9,"p99":3385548.0,"bytes":1450045.304,"pause":495.5433,"gen2":4.8,"cpu":2039.337,"repeats":3},{"size":"Heavy","rate":0,"gc":"workstation","variant":"main","achieved":1491.012,"p50":null,"p99":null,"bytes":1449644.497,"pause":186.40598175965664,"gen2":121.78111587982832,"cpu":1055.106,"repeats":3},{"size":"Heavy","rate":500,"gc":"server","variant":"main","achieved":499.622,"p50":16607.3,"p99":22739.9,"bytes":1450705.454,"pause":128.3078,"gen2":84.7,"cpu":3201.062,"repeats":3},{"size":"Typical","rate":200,"gc":"workstation","variant":"package","achieved":199.872,"p50":16627.0,"p99":19281.8,"bytes":163982.514,"pause":22.303,"gen2":0.0,"cpu":2498.583,"repeats":3},{"size":"Typical","rate":500,"gc":"workstation","variant":"package","achieved":499.669,"p50":15160.0,"p99":17484.0,"bytes":163982.028,"pause":6.4686,"gen2":0.0,"cpu":2201.698,"repeats":3},{"size":"Typical","rate":1000,"gc":"workstation","variant":"package","achieved":999.239,"p50":15192.8,"p99":17055.8,"bytes":163981.935,"pause":10.55635,"gen2":0.0,"cpu":1166.826,"repeats":3},{"size":"Typical","rate":0,"gc":"workstation","variant":"package","achieved":25839.908,"p50":null,"p99":null,"bytes":162959.444,"pause":2.624223590465981,"gen2":0.0,"cpu":74.191,"repeats":3},{"size":"Heavy","rate":200,"gc":"workstation","variant":"package","achieved":199.857,"p50":18052.0,"p99":21463.3,"bytes":1449088.094,"pause":257.3475,"gen2":146.75,"cpu":3257.642,"repeats":3},{"size":"Heavy","rate":500,"gc":"workstation","variant":"package","achieved":499.628,"p50":17117.6,"p99":22770.0,"bytes":1449161.413,"pause":337.7266,"gen2":139.1,"cpu":2882.161,"repeats":3},{"size":"Heavy","rate":1000,"gc":"workstation","variant":"package","achieved":998.729,"p50":47466.1,"p99":164007.3,"bytes":1448879.294,"pause":443.86805,"gen2":64.85,"cpu":1956.669,"repeats":3},{"size":"Heavy","rate":0,"gc":"workstation","variant":"package","achieved":1593.547,"p50":null,"p99":null,"bytes":1447888.679,"pause":166.39439006024097,"gen2":116.77961847389558,"cpu":952.603,"repeats":3},{"size":"Heavy","rate":500,"gc":"server","variant":"package","achieved":499.61,"p50":16341.1,"p99":22153.2,"bytes":1449005.118,"pause":111.2989,"gen2":74.3,"cpu":3039.114,"repeats":3},{"size":"Typical","rate":200,"gc":"workstation","variant":"perf","achieved":199.882,"p50":16594.3,"p99":21207.0,"bytes":127469.678,"pause":15.24225,"gen2":0.0,"cpu":2122.529,"repeats":3},{"size":"Typical","rate":500,"gc":"workstation","variant":"perf","achieved":499.651,"p50":15542.2,"p99":16879.5,"bytes":127468.608,"pause":6.9379,"gen2":0.0,"cpu":2237.782,"repeats":3},{"size":"Typical","rate":1000,"gc":"workstation","variant":"perf","achieved":999.281,"p50":15446.8,"p99":17067.8,"bytes":127468.854,"pause":10.4757,"gen2":0.0,"cpu":1185.165,"repeats":3},{"size":"Typical","rate":0,"gc":"workstation","variant":"perf","achieved":27036.867,"p50":null,"p99":null,"bytes":126445.81,"pause":1.9188408477271888,"gen2":0.0,"cpu":71.227,"repeats":3},{"size":"Heavy","rate":200,"gc":"workstation","variant":"perf","achieved":199.876,"p50":16952.6,"p99":19279.0,"bytes":1052893.054,"pause":186.2315,"gen2":144.75,"cpu":2710.528,"repeats":3},{"size":"Heavy","rate":500,"gc":"workstation","variant":"perf","achieved":499.652,"p50":16312.3,"p99":20115.6,"bytes":1052885.302,"pause":206.25439999999998,"gen2":130.7,"cpu":2936.703,"repeats":3},{"size":"Heavy","rate":1000,"gc":"workstation","variant":"perf","achieved":999.239,"p50":20010.3,"p99":29193.3,"bytes":1052868.563,"pause":293.3382,"gen2":94.05,"cpu":1834.043,"repeats":3},{"size":"Heavy","rate":0,"gc":"workstation","variant":"perf","achieved":2170.215,"p50":null,"p99":null,"bytes":1051360.629,"pause":92.35912085886744,"gen2":109.01718656406949,"cpu":811.981,"repeats":3},{"size":"Heavy","rate":500,"gc":"server","variant":"perf","achieved":499.644,"p50":15886.2,"p99":18765.7,"bytes":1052736.27,"pause":88.871,"gen2":71.7,"cpu":3007.644,"repeats":3},{"size":"Typical","rate":200,"gc":"workstation","variant":"single","achieved":199.876,"p50":16673.2,"p99":21327.3,"bytes":97054.602,"pause":12.732,"gen2":0.0,"cpu":2012.049,"repeats":3},{"size":"Typical","rate":500,"gc":"workstation","variant":"single","achieved":499.656,"p50":15448.3,"p99":17427.3,"bytes":97053.965,"pause":5.2087,"gen2":0.0,"cpu":2222.904,"repeats":3},{"size":"Typical","rate":1000,"gc":"workstation","variant":"single","achieved":999.269,"p50":15588.8,"p99":16903.8,"bytes":97053.976,"pause":8.38765,"gen2":0.0,"cpu":1180.391,"repeats":3},{"size":"Typical","rate":0,"gc":"workstation","variant":"single","achieved":31792.128,"p50":null,"p99":null,"bytes":96030.884,"pause":1.3721655872648408,"gen2":0.0,"cpu":60.943,"repeats":3},{"size":"Heavy","rate":200,"gc":"workstation","variant":"single","achieved":199.881,"p50":16894.3,"p99":20101.2,"bytes":732112.686,"pause":160.10775,"gen2":62.25,"cpu":2541.613,"repeats":3},{"size":"Heavy","rate":500,"gc":"workstation","variant":"single","achieved":499.614,"p50":16110.3,"p99":18988.4,"bytes":732325.346,"pause":144.0361,"gen2":61.8,"cpu":2731.949,"repeats":3},{"size":"Heavy","rate":1000,"gc":"workstation","variant":"single","achieved":999.188,"p50":18855.3,"p99":27497.0,"bytes":732062.535,"pause":253.76735,"gen2":54.35,"cpu":1676.036,"repeats":3},{"size":"Heavy","rate":0,"gc":"workstation","variant":"single","achieved":2746.277,"p50":null,"p99":null,"bytes":730862.747,"pause":57.316996795805416,"gen2":56.43751820565103,"cpu":626.688,"repeats":3},{"size":"Heavy","rate":500,"gc":"server","variant":"single","achieved":499.645,"p50":15872.4,"p99":18655.3,"bytes":732075.72,"pause":58.604,"gen2":35.5,"cpu":2798.35,"repeats":3}]};
+const state = { env: "net10", metric: 0 };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const color = v => `var(--s-${v})`;
+const label = v => DATA.variants.find(x => x.id === v).label;
+
+function time(ns) {
+  if (ns >= 1e6) return (ns / 1e6).toFixed(2) + " ms";
+  if (ns >= 1e3) return (ns / 1e3).toFixed(ns >= 1e5 ? 0 : 1) + " μs";
+  return ns.toFixed(0) + " ns";
+}
+function size(b) {
+  if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
+  if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+  return b.toFixed(0) + " B";
+}
+function delta(v, base, higherIsBetter) {
+  if (base == null || !base || v === base) return null;
+  const p = (v / base - 1) * 100;
+  const s = el("small", (p < 0) !== !!higherIsBetter ? "better" : "worse", (p > 0 ? "+" : "") + p.toFixed(0) + "%");
+  if (Math.abs(p) < 3) s.className = "";
+  return s;
+}
+
+// rows: [{variant, value}] ; one scale per card, starting at zero.
+function bars(rows, format, opts = {}) {
+  const box = el("div", "rows");
+  const max = Math.max(...rows.map(r => r.value));
+  const base = (rows.find(r => r.variant === "main") || {}).value;
+  for (const r of rows) {
+    const row = el("div", "row" + (opts.wide ? " wide" : ""));
+    row.title = `${label(r.variant)}: ${format(r.value)}`;
+    row.append(el("span", "name", label(r.variant)));
+    const track = el("div", "track"), fill = el("div", "fill");
+    fill.style.width = (max ? r.value / max * 100 : 0) + "%";
+    fill.style.background = color(r.variant);
+    track.append(fill);
+    const val = el("span", "val", format(r.value));
+    const d = r.variant === "main" ? null : delta(r.value, base, opts.higherIsBetter);
+    val.append(d || el("small", "", r.variant === "main" ? "" : "same"));
+    row.append(track, val);
+    box.append(row);
+  }
+  return box;
+}
+
+function card(c) {
+  const k = el("article", "card");
+  k.append(el("h3", "", c.title), el("span", "id", c.id), el("p", "what", c.what));
+  const vals = c.values[state.env];
+  const rows = vals ? DATA.variants.filter(v => vals[v.id]).map(v => ({ variant: v.id, value: vals[v.id][state.metric] })) : [];
+  const wide = rows.some(r => r.variant === "single");
+  k.append(rows.length ? bars(rows, state.metric ? size : time, { wide }) : el("p", "none", "Not measured on this runtime."));
+  const sdk = el("div", "sdk");
+  sdk.append(el("b", "", "Where the SDK does this"));
+  const ul = el("ul");
+  c.sdk.forEach(s => ul.append(el("li", "", s)));
+  sdk.append(ul);
+  k.append(sdk);
+  return k;
+}
+
+function tiles() {
+  const host = document.getElementById("tiles");
+  host.replaceChildren();
+  const pick = [["Svc_Request_Typical", "A typical microservice request", "single"], ["FromJson_Large", "Reading a large API reply", "perf"],
+                ["ReadObject_Large", "Reading into plain classes", "perf"], ["Parse_Large", "Reading into a tree", "perf"]];
+  const all = DATA.groups.flatMap(g => g.cases);
+  for (const [id, text, best] of pick) {
+    const v = (all.find(c => c.id === id) || {}).values?.[state.env];
+    if (!v || !v.main) continue;
+    const to = v[best] || v.perf;
+    if (!to) continue;
+    const p = (to[state.metric] / v.main[state.metric] - 1) * 100;
+    const t = el("div", "tile");
+    const f = state.metric ? size : time;
+    t.append(el("span", "n", (p > 0 ? "+" : "") + p.toFixed(0) + "%"), el("span", "l", text),
+             el("span", "d", `${f(v.main[state.metric])} on main, ${f(to[state.metric])} with ${v[best] ? label(best) : "perf"}`));
+    host.append(t);
+  }
+}
+
+function render() {
+  document.getElementById("envnote").textContent = DATA.envs.find(e => e.id === state.env).note;
+  tiles();
+  const host = document.getElementById("sections");
+  host.replaceChildren();
+  for (const g of DATA.groups) {
+    const s = el("section");
+    s.append(el("h2", "", g.title), el("p", "", g.intro));
+    const grid = el("div", "cards");
+    g.cases.forEach(c => grid.append(card(c)));
+    s.append(grid);
+    host.append(s);
+  }
+  for (const b of document.querySelectorAll("button.pick")) {
+    b.setAttribute("aria-pressed", String(b.dataset.env === state.env || b.dataset.metric === String(state.metric)));
+  }
+}
+
+function controls() {
+  const legend = document.getElementById("legend");
+  for (const v of DATA.variants) {
+    const s = el("span");
+    const sw = el("span", "sw"); sw.style.background = color(v.id);
+    s.append(sw, el("b", "", v.label), document.createTextNode(" " + v.note));
+    legend.append(s);
+  }
+  const envs = document.getElementById("envs");
+  for (const e of DATA.envs) {
+    const b = el("button", "pick", e.label); b.type = "button"; b.dataset.env = e.id;
+    b.onclick = () => { state.env = e.id; render(); };
+    envs.append(b);
+  }
+  const metrics = document.getElementById("metrics");
+  ["Time per call", "Memory allocated per call"].forEach((m, i) => {
+    const b = el("button", "pick", m); b.type = "button"; b.dataset.metric = String(i);
+    b.onclick = () => { state.metric = i; render(); };
+    metrics.append(b);
+  });
+}
+
+function loadSection() {
+  const L = DATA.load;
+  if (!L.length) { document.getElementById("load").remove(); return; }
+  const host = document.getElementById("loadcards");
+  const order = DATA.variants.map(v => v.id);
+  const of = (size, rate, gc) => L.filter(r => r.size === size && r.rate === rate && r.gc === gc).sort((a, b) => order.indexOf(a.variant) - order.indexOf(b.variant));
+  const rate = v => Math.round(v).toLocaleString("en-US") + " /s";
+  const ms = v => v.toFixed(0) + " ms";
+  const add = (title, what, rows, key, format, higherIsBetter, covers) => {
+    if (!rows.length) return;
+    const k = el("article", "card");
+    k.append(el("h3", "", title), el("p", "what", what),
+             bars(rows.map(r => ({ variant: r.variant, value: r[key] })), format, { wide: true, higherIsBetter }));
+    const sdk = el("div", "sdk"); sdk.append(el("b", "", "What it tells you")); const ul = el("ul"); covers.forEach(c => ul.append(el("li", "", c))); sdk.append(ul); k.append(sdk);
+    host.append(k);
+  };
+  add("Highest rate, typical request", "Requests per second with one loop per processor and no waiting. Longer bars are better here.", of("Typical", 0, "workstation"), "achieved", rate, true,
+      ["How many requests of this kind one small instance can serve before it needs another."]);
+  add("Highest rate, heavy request", "The same with the 101 KB inventory. Longer bars are better here.", of("Heavy", 0, "workstation"), "achieved", rate, true,
+      ["This request is limited by garbage collection of large objects, so less allocation raises the ceiling more than the time per call suggests."]);
+  add("Time paused for garbage collection", "Heavy request at 500 per second: milliseconds the process stood still per 1000 requests.", of("Heavy", 500, "workstation"), "pause", ms, false,
+      ["Pauses are what turns into slow outliers for players. They follow allocation, not time per call."]);
+  add("Memory allocated per request", "Heavy request at 500 per second, everything the request allocates.", of("Heavy", 500, "workstation"), "bytes", size, false,
+      ["A 101 KB reply costs about ten times its size on main, because the reply is parsed twice. The lean requester parses it once."]);
+
+  const table = document.getElementById("latency");
+  const variants = order.filter(v => L.some(r => r.variant === v));
+  const head = el("tr"); head.append(el("th", "", "Request and rate"));
+  variants.forEach(v => head.append(el("th", "", label(v) + ", median"), el("th", "", "99th percentile")));
+  table.append(head);
+  const keys = [...new Set(L.filter(r => r.rate > 0).map(r => `${r.size}|${r.rate}|${r.gc}`))]
+    .sort((a, b) => { const [s1, r1, g1] = a.split("|"), [s2, r2, g2] = b.split("|"); return (s1 !== "Typical") - (s2 !== "Typical") || g2.localeCompare(g1) || r1 - r2; });
+  for (const key of keys) {
+    const [sz, rt, gc] = key.split("|");
+    const tr = el("tr"); tr.append(el("td", "", `${sz}, ${rt} per second${gc === "server" ? ", server GC" : ""}`));
+    for (const v of variants) {
+      const r = L.find(x => x.variant === v && x.size === sz && String(x.rate) === rt && x.gc === gc);
+      tr.append(el("td", "", r ? (r.p50 / 1000).toFixed(1) + " ms" : "n/a"), el("td", "", r ? (r.p99 / 1000).toFixed(1) + " ms" : "n/a"));
+    }
+    table.append(tr);
+  }
+}
+
+controls();
+render();
+loadSection();
+</script>
+</body>
+</html>

@@ -10,6 +10,9 @@ using static Beamable.Common.Constants.Features.Environment;
 
 namespace Beamable
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class BeamableEnvironment
 	{
 		public const string FilePath = "Packages/com.beamable/Runtime/Environment/Resources/env-default.json";

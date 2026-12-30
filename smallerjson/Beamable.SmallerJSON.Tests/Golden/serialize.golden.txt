@@ -1,0 +1,208 @@
+### null
+null
+### true
+true
+### false
+false
+### int
+42
+### int min
+-2147483648
+### uint max
+4294967295
+### long max
+9223372036854775807
+### long min
+-9223372036854775808
+### ulong max
+18446744073709551615
+### byte
+255
+### sbyte
+-128
+### short
+-32768
+### ushort
+65535
+### char
+"x"
+### char quote
+"\""
+### char non ascii
+"\u00e9"
+### float
+1.5
+### float tenth
+0.1
+### float whole
+3
+### float max
+3.4028235E+38
+### float epsilon
+1E-45
+### float NaN
+NaN
+### float infinity
+Infinity
+### double
+1.5
+### double tenth
+0.1
+### double whole
+3
+### double third
+0.3333333333333333
+### double large
+1E+300
+### double small
+1E-07
+### double max
+1.7976931348623157E+308
+### double negative zero
+-0
+### double NaN
+THROWS CannotSerializeException
+### double infinity
+THROWS CannotSerializeException
+### double negative infinity
+THROWS CannotSerializeException
+### decimal
+1.1
+### decimal precise
+0.12345678901234569
+### decimal max
+7.922816251426434E+28
+### enum
+1
+### enum explicit value
+10
+### enum undefined value
+77
+### string empty
+""
+### string plain
+"hello world"
+### string escapes
+"q\" b\\ s/ \b \f \n \r \t"
+### string control characters
+"\u0000\u0001\u001f\u007f"
+### string latin
+"caf\u00e9"
+### string cjk
+"\u4e2d\u6587"
+### string emoji
+"\ud83d\ude00"
+### string lone surrogate
+"\ud83d"
+### string line separators
+"\u2028\u2029"
+### string printable ascii
+" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+### string escape at start
+"\nabc"
+### string escape at end
+"abc\n"
+### string escape in middle of long runs
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+### string consecutive escapes
+"\"\"\\\\\n\n\u0001\u0002"
+### string non ascii between runs
+"abc\u00e9def\u4e2dghi\ud83d\ude00jkl"
+### string single quote
+"\""
+### string single backslash
+"\\"
+### string delete and tilde
+"~\u007f~"
+### string space and unit separator
+" \u001f "
+### string long plain
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+### array empty
+[]
+### array ints
+[1,2,3]
+### array strings with null
+["a",null,"b"]
+### array jagged
+[[1],[],[2,3]]
+### list objects
+[1,"a",true,null,1.5,[],{}]
+### list of lists
+[[1],[]]
+### hash set
+[3,1,2]
+### queue
+["a","b"]
+### enumerable
+[0,2,4]
+### dictionary
+{"b":1,"a":"x","c":null}
+### dictionary int keys
+{"2":"two","1":"one"}
+### dictionary enum keys
+{"Mint":1}
+### dictionary key needs escape
+{"a\"b\n":1}
+### dictionary empty
+{}
+### array dict order
+{"z":1,"a":2,"m":{"k":null}}
+### value tuple
+{"Item1":1,"Item2":"two"}
+### anonymous type
+{"<a>i__Field":1,"<b>i__Field":"two"}
+### nullable with value
+5
+### scalars default
+{"text":null,"number":0,"big":0,"single":0,"precise":0,"money":0,"flag":false,"flavor":0,"letter":"\u0000"}
+### scalars set
+{"text":"t\"x","number":-7,"big":9223372036854775807,"single":0.25,"precise":0.3333333333333333,"money":12.5,"flag":true,"flavor":10,"letter":"z"}
+### field rules
+{"publicField":"public","privatePlain":"privatePlain","privateMarked":"privateMarked","markedAndNonSerialized":"markedAndNonSerialized","protectedField":"protected","internalField":"internal","readonlyField":"readonly","<MarkedAutoProperty>k__BackingField":"markedAuto","callback":null}
+### field rules with delegate unset
+{"publicField":"public","privatePlain":"privatePlain","privateMarked":"privateMarked","markedAndNonSerialized":"markedAndNonSerialized","protectedField":"protected","internalField":"internal","readonlyField":"readonly","<MarkedAutoProperty>k__BackingField":"changed","callback":null}
+### base rules
+{"basePublic":"basePublic","baseProtected":"baseProtected","baseInternal":"baseInternal","basePrivate":"basePrivate","basePrivateMarked":"basePrivateMarked","<BaseMarkedAuto>k__BackingField":"baseMarkedAuto"}
+### derived rules
+{"derivedPublic":"derivedPublic","derivedPrivate":"derivedPrivate","basePublic":"basePublic","baseProtected":"baseProtected","baseInternal":"baseInternal"}
+### hiding rules
+{"basePublic":"hiding","basePublic":"basePublic","baseProtected":"baseProtected","baseInternal":"baseInternal"}
+### struct
+{"x":1,"y":2,"hidden":0}
+### outer default
+{"name":null,"inner":null,"inners":null,"innerArray":null,"innerMap":null,"counts":null,"maybe":null,"grid":null,"anything":null,"point":{"x":0,"y":0,"hidden":0},"flavors":null}
+### outer filled
+{"name":"outer","inner":{"id":1,"label":"one"},"inners":[{"id":2,"label":"two"},null],"innerArray":[{"id":3,"label":null}],"innerMap":{"four":{"id":4,"label":"four"}},"counts":{"a":1,"b":2},"maybe":9,"grid":[[1,2],[3]],"anything":[1,"x"],"point":{"x":5,"y":6,"hidden":0},"flavors":[0,10]}
+### linked nodes
+{"value":1,"next":{"value":2,"next":null}}
+### unity types
+{"v2":{"x":1.5,"y":-2},"v3":{"x":1,"y":2,"z":3},"color":{"r":0.1,"g":0.2,"b":0.3,"a":1}}
+### vector2 direct
+{"x":1,"y":2}
+### list of classes
+[{"id":1,"label":"a"},null,{"id":0,"label":null}]
+### dictionary of classes
+{"k":{"id":1,"label":null}}
+### raw json direct
+{"pre":[1,2]}
+### raw json non ascii
+{"k":"caf\u00e9\u000a"}
+### raw json in class
+{"before":"b","raw":{"x":1},"after":"a"}
+### raw json null provider in class
+{"before":"b","raw":null,"after":"a"}
+### raw json null text
+THROWS NullReferenceException
+### raw json in list
+[1,[]]
+### raw json keeps quotes and backslashes
+{"a":"b\"c\\"}
+### raw json control characters between runs
+[1,\u00092,\u000d\u000a3,\u007f4]
+### raw json empty
+
+### raw json non ascii at both ends
+\u00e9[1]\u00e9
+### semantic types
+{"id":{"number":5,"text":"from-long"},"count":{"number":6},"name":{"text":"n"},"counts":null}

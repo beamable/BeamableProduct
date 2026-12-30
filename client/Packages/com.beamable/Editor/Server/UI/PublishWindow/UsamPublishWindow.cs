@@ -12,6 +12,9 @@ using UnityEngine;
 
 namespace Beamable.Editor.Microservice.UI2.PublishWindow
 {
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class UsamPublishWindow : EditorWindow
 	{
 		public static int instanceCount = 0;

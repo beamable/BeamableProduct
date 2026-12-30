@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SmallerJSON benchmark guide</title>
+<meta name="claude:search" content="A guide to the SmallerJSON benchmarks of the Beamable SDK. Each test case is explained in plain words, with the places in the SDK that do the same work, and bars comparing three versions of the library by time or memory. Pick a runtime (.NET 10, .NET 8, Unity 7, Unity 6, Unity 2021) and a measure. Also shows a replayed microservice request under load. A benchmark report, performance comparison, chart page.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* layout idea: a lab notebook. One column of sections, each a grid of equal cards; a card reads
+   top to bottom as name, what it does, the bars, then where the SDK does it. */
+:root {
+  color-scheme: light;
+  --page: #f4f5f7;
+  --surface: #ffffff;
+  --line: #dfe2e8;
+  --text: #171a21;
+  --text-2: #5a6170;
+  --accent: #1b64be;
+  --track: #eceef2;
+  --s-main: #257de0;
+  --s-package: #f47230;
+  --s-perf: #00b894;
+  --s-single: #f2a600;
+  --good: #0a7a2a;
+  --bad: #b3261e;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #121419; --surface: #1b1e25; --line: #2e333d; --text: #eceef2; --text-2: #a0a7b4;
+    --accent: #6aabf1; --track: #262a33;
+    --s-main: #338ced; --s-package: #e76624; --s-perf: #00a888; --s-single: #d28e05;
+    --good: #4cc46a; --bad: #f2867f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #121419; --surface: #1b1e25; --line: #2e333d; --text: #eceef2; --text-2: #a0a7b4;
+  --accent: #6aabf1; --track: #262a33;
+  --s-main: #338ced; --s-package: #e76624; --s-perf: #00a888; --s-single: #d28e05;
+  --good: #4cc46a; --bad: #f2867f;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 var(--body); }
+main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; line-height: 1.1; font-weight: 600; }
+h2 { font-size: 23px; font-weight: 600; }
+h3 { font-size: 17px; font-weight: 600; line-height: 1.25; }
+p { margin: 0; }
+.lede { max-width: 68ch; color: var(--text-2); font-size: 16px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+code, .id { font-family: var(--mono); font-size: 12.5px; }
+.id { color: var(--text-2); }
+
+.bar { position: sticky; top: 0; z-index: 2; background: var(--page); border-bottom: 1px solid var(--line);
+  padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+.group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.group > span { color: var(--text-2); font-size: 13px; margin-right: 2px; }
+button.pick { font: 500 13px var(--body); color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button.pick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] button.pick[aria-pressed="true"] { color: #10131a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.pick[aria-pressed="true"] { color: #10131a; } }
+button.pick:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--text-2); }
+.legend b { color: var(--text); font-weight: 500; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.envnote { color: var(--text-2); font-size: 13px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.tile .n { font: 600 30px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.tile .l { font-weight: 500; }
+.tile .d { color: var(--text-2); font-size: 13px; }
+
+section { display: flex; flex-direction: column; gap: 12px; }
+section > p { max-width: 78ch; color: var(--text-2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card .what { color: var(--text-2); font-size: 14px; }
+.rows { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
+.row { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+.row.wide { grid-template-columns: 132px 1fr auto; }
+.row .name { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { background: var(--track); border-radius: 4px; height: 14px; overflow: hidden; }
+.fill { height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+.val { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; min-width: 118px; }
+.val small { color: var(--text-2); font-size: 12px; margin-left: 6px; display: inline-block; min-width: 40px; text-align: right; }
+.val small.better { color: var(--good); }
+.val small.worse { color: var(--bad); }
+.none { color: var(--text-2); font-size: 13px; font-style: italic; }
+.sdk { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13.5px; }
+.sdk b { font: 600 12px var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.sdk ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; min-width: 560px; }
+th, td { padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 500; color: var(--text-2); }
+footer { color: var(--text-2); font-size: 13px; max-width: 78ch; display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SmallerJSON benchmark guide</h1>
+    <p class="lede">SmallerJSON is the JSON library inside the Beamable SDK. This page explains each benchmark case in plain words, names the places in the SDK that do the same work, and shows how three versions of the library compare. Shorter bars are better.</p>
+    <div class="legend" id="legend"></div>
+  </header>
+
+  <div class="bar" role="toolbar" aria-label="What to show">
+    <div class="group" id="envs"><span>Runtime</span></div>
+    <div class="group" id="metrics"><span>Measure</span></div>
+  </div>
+  <p class="envnote" id="envnote"></p>
+
+  <div class="tiles" id="tiles"></div>
+  <div id="sections" style="display:flex;flex-direction:column;gap:32px"></div>
+
+  <section id="load">
+    <h2>The microservice request under load</h2>
+    <p>The same replayed request, run on .NET 10 in a process told it has two processors. First as fast as possible, to find the ceiling. Then at a fixed rate with 5 ms of waiting after each of the three backend calls, as a service waits for the network: 15 ms of every request is that waiting.</p>
+    <div class="cards" id="loadcards"></div>
+    <h3>Latency at a fixed rate</h3>
+    <div class="scroll"><table id="latency"></table></div>
+  </section>
+
+  <footer>
+    <p>How to read it: every bar is the mean time, or the bytes allocated, of one call of the case. The percentage compares with main. Each case was checked to give the same result in every version before it was timed.</p>
+    <p>Limits: one desktop machine (Apple M4 Pro). Unity numbers are macOS players; phones and IL2CPP were not measured. The library cases and the Unity runs used this branch at commit 8b0911dc9; the content cases and the microservice request used it at afdff7b61, and exist for .NET only. In the microservice cases the package bars come from a session a few hours before the others. The microservice request is a replay of its JSON work, without the socket, compression or logging.</p>
+    <p>Source: smallerjson/benchmarks/COMPARISON.md and the raw files in smallerjson/benchmarks/compare/results.</p>
+  </footer>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const state = { env: "net10", metric: 0 };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const color = v => `var(--s-${v})`;
+const label = v => DATA.variants.find(x => x.id === v).label;
+
+function time(ns) {
+  if (ns >= 1e6) return (ns / 1e6).toFixed(2) + " ms";
+  if (ns >= 1e3) return (ns / 1e3).toFixed(ns >= 1e5 ? 0 : 1) + " μs";
+  return ns.toFixed(0) + " ns";
+}
+function size(b) {
+  if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
+  if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+  return b.toFixed(0) + " B";
+}
+function delta(v, base, higherIsBetter) {
+  if (base == null || !base || v === base) return null;
+  const p = (v / base - 1) * 100;
+  const s = el("small", (p < 0) !== !!higherIsBetter ? "better" : "worse", (p > 0 ? "+" : "") + p.toFixed(0) + "%");
+  if (Math.abs(p) < 3) s.className = "";
+  return s;
+}
+
+// rows: [{variant, value}] ; one scale per card, starting at zero.
+function bars(rows, format, opts = {}) {
+  const box = el("div", "rows");
+  const max = Math.max(...rows.map(r => r.value));
+  const base = (rows.find(r => r.variant === "main") || {}).value;
+  for (const r of rows) {
+    const row = el("div", "row" + (opts.wide ? " wide" : ""));
+    row.title = `${label(r.variant)}: ${format(r.value)}`;
+    row.append(el("span", "name", label(r.variant)));
+    const track = el("div", "track"), fill = el("div", "fill");
+    fill.style.width = (max ? r.value / max * 100 : 0) + "%";
+    fill.style.background = color(r.variant);
+    track.append(fill);
+    const val = el("span", "val", format(r.value));
+    const d = r.variant === "main" ? null : delta(r.value, base, opts.higherIsBetter);
+    val.append(d || el("small", "", r.variant === "main" ? "" : "same"));
+    row.append(track, val);
+    box.append(row);
+  }
+  return box;
+}
+
+function card(c) {
+  const k = el("article", "card");
+  k.append(el("h3", "", c.title), el("span", "id", c.id), el("p", "what", c.what));
+  const vals = c.values[state.env];
+  const rows = vals ? DATA.variants.filter(v => vals[v.id]).map(v => ({ variant: v.id, value: vals[v.id][state.metric] })) : [];
+  const wide = rows.some(r => r.variant === "single");
+  k.append(rows.length ? bars(rows, state.metric ? size : time, { wide }) : el("p", "none", "Not measured on this runtime."));
+  const sdk = el("div", "sdk");
+  sdk.append(el("b", "", "Where the SDK does this"));
+  const ul = el("ul");
+  c.sdk.forEach(s => ul.append(el("li", "", s)));
+  sdk.append(ul);
+  k.append(sdk);
+  return k;
+}
+
+function tiles() {
+  const host = document.getElementById("tiles");
+  host.replaceChildren();
+  const pick = [["Svc_Request_Typical", "A typical microservice request", "single"], ["FromJson_Large", "Reading a large API reply", "perf"],
+                ["ReadObject_Large", "Reading into plain classes", "perf"], ["Parse_Large", "Reading into a tree", "perf"]];
+  const all = DATA.groups.flatMap(g => g.cases);
+  for (const [id, text, best] of pick) {
+    const v = (all.find(c => c.id === id) || {}).values?.[state.env];
+    if (!v || !v.main) continue;
+    const to = v[best] || v.perf;
+    if (!to) continue;
+    const p = (to[state.metric] / v.main[state.metric] - 1) * 100;
+    const t = el("div", "tile");
+    const f = state.metric ? size : time;
+    t.append(el("span", "n", (p > 0 ? "+" : "") + p.toFixed(0) + "%"), el("span", "l", text),
+             el("span", "d", `${f(v.main[state.metric])} on main, ${f(to[state.metric])} with ${v[best] ? label(best) : "perf"}`));
+    host.append(t);
+  }
+}
+
+function render() {
+  document.getElementById("envnote").textContent = DATA.envs.find(e => e.id === state.env).note;
+  tiles();
+  const host = document.getElementById("sections");
+  host.replaceChildren();
+  for (const g of DATA.groups) {
+    const s = el("section");
+    s.append(el("h2", "", g.title), el("p", "", g.intro));
+    const grid = el("div", "cards");
+    g.cases.forEach(c => grid.append(card(c)));
+    s.append(grid);
+    host.append(s);
+  }
+  for (const b of document.querySelectorAll("button.pick")) {
+    b.setAttribute("aria-pressed", String(b.dataset.env === state.env || b.dataset.metric === String(state.metric)));
+  }
+}
+
+function controls() {
+  const legend = document.getElementById("legend");
+  for (const v of DATA.variants) {
+    const s = el("span");
+    const sw = el("span", "sw"); sw.style.background = color(v.id);
+    s.append(sw, el("b", "", v.label), document.createTextNode(" " + v.note));
+    legend.append(s);
+  }
+  const envs = document.getElementById("envs");
+  for (const e of DATA.envs) {
+    const b = el("button", "pick", e.label); b.type = "button"; b.dataset.env = e.id;
+    b.onclick = () => { state.env = e.id; render(); };
+    envs.append(b);
+  }
+  const metrics = document.getElementById("metrics");
+  ["Time per call", "Memory allocated per call"].forEach((m, i) => {
+    const b = el("button", "pick", m); b.type = "button"; b.dataset.metric = String(i);
+    b.onclick = () => { state.metric = i; render(); };
+    metrics.append(b);
+  });
+}
+
+function loadSection() {
+  const L = DATA.load;
+  if (!L.length) { document.getElementById("load").remove(); return; }
+  const host = document.getElementById("loadcards");
+  const order = DATA.variants.map(v => v.id);
+  const of = (size, rate, gc) => L.filter(r => r.size === size && r.rate === rate && r.gc === gc).sort((a, b) => order.indexOf(a.variant) - order.indexOf(b.variant));
+  const rate = v => Math.round(v).toLocaleString("en-US") + " /s";
+  const ms = v => v.toFixed(0) + " ms";
+  const add = (title, what, rows, key, format, higherIsBetter, covers) => {
+    if (!rows.length) return;
+    const k = el("article", "card");
+    k.append(el("h3", "", title), el("p", "what", what),
+             bars(rows.map(r => ({ variant: r.variant, value: r[key] })), format, { wide: true, higherIsBetter }));
+    const sdk = el("div", "sdk"); sdk.append(el("b", "", "What it tells you")); const ul = el("ul"); covers.forEach(c => ul.append(el("li", "", c))); sdk.append(ul); k.append(sdk);
+    host.append(k);
+  };
+  add("Highest rate, typical request", "Requests per second with one loop per processor and no waiting. Longer bars are better here.", of("Typical", 0, "workstation"), "achieved", rate, true,
+      ["How many requests of this kind one small instance can serve before it needs another."]);
+  add("Highest rate, heavy request", "The same with the 101 KB inventory. Longer bars are better here.", of("Heavy", 0, "workstation"), "achieved", rate, true,
+      ["This request is limited by garbage collection of large objects, so less allocation raises the ceiling more than the time per call suggests."]);
+  add("Time paused for garbage collection", "Heavy request at 500 per second: milliseconds the process stood still per 1000 requests.", of("Heavy", 500, "workstation"), "pause", ms, false,
+      ["Pauses are what turns into slow outliers for players. They follow allocation, not time per call."]);
+  add("Memory allocated per request", "Heavy request at 500 per second, everything the request allocates.", of("Heavy", 500, "workstation"), "bytes", size, false,
+      ["A 101 KB reply costs about ten times its size on main, because the reply is parsed twice. The lean requester parses it once."]);
+
+  const table = document.getElementById("latency");
+  const variants = order.filter(v => L.some(r => r.variant === v));
+  const head = el("tr"); head.append(el("th", "", "Request and rate"));
+  variants.forEach(v => head.append(el("th", "", label(v) + ", median"), el("th", "", "99th percentile")));
+  table.append(head);
+  const keys = [...new Set(L.filter(r => r.rate > 0).map(r => `${r.size}|${r.rate}|${r.gc}`))]
+    .sort((a, b) => { const [s1, r1, g1] = a.split("|"), [s2, r2, g2] = b.split("|"); return (s1 !== "Typical") - (s2 !== "Typical") || g2.localeCompare(g1) || r1 - r2; });
+  for (const key of keys) {
+    const [sz, rt, gc] = key.split("|");
+    const tr = el("tr"); tr.append(el("td", "", `${sz}, ${rt} per second${gc === "server" ? ", server GC" : ""}`));
+    for (const v of variants) {
+      const r = L.find(x => x.variant === v && x.size === sz && String(x.rate) === rt && x.gc === gc);
+      tr.append(el("td", "", r ? (r.p50 / 1000).toFixed(1) + " ms" : "n/a"), el("td", "", r ? (r.p99 / 1000).toFixed(1) + " ms" : "n/a"));
+    }
+    table.append(tr);
+  }
+}
+
+controls();
+render();
+loadSection();
+</script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+---
+name: beam-publish-bundles
+description: Publish every bundle of a workspace to one environment (dev, staging or production) in dependency order, by hand with `beam bundles` or with a GitHub Actions workflow, and make them public so other orgs can install them.
+---
+
+# Publish a Workspace's Bundles
+
+> Every `bundles` command, the config file, releases, notices and error codes: `beam-bundles`. Logging in: `beam-login-auth`. Pointing the workspace at an environment: `beam-initialize-project`.
+
+## High-Level Architecture
+
+```
+ workspace                          per bundle, dependencies first                     environment (one host)
+ ─────────                          ──────────────────────────────                     ──────────────────────
+ *.beam.bundle.json ──► order by ──► releases ──► create (no release yet) ──► plan ──► publish ──► release vN
+   "dependencies"        hard deps      │              │                       │          │
+                                        │              └─ visibility           │          └─ needs the plan
+                                        └─ latest version, or none             └─ isNoOp: nothing to publish
+
+ publishing org on that host ── alias = the bundles' namespace (@<alias>/<name>)
+                              └─ on the publishers allow list (public bundles only)
+```
+
+## Code Mapping
+
+| Part | File |
+|---|---|
+| Hosts per environment | `cli/cli/Contants.cs` |
+| Host, cid and pid resolution (options, `BEAM_*` variables, `.beamable/config.beam.json`) | `cli/cli/Services/ConfigService.cs` |
+| `init` | `cli/cli/Commands/InitCommand.cs` |
+| Bundle files of a workspace, dependencies | `cli/cli/Services/Bundles/BundleWorkspace.cs` |
+| Namespace from the org's alias | `cli/cli/Services/Bundles/BundleNamespace.cs` |
+| `bundles create`, `bundles update` | `cli/cli/Commands/BundleCommands/CreateBundleCommand.cs` |
+| `bundles plan`, `bundles publish` | `cli/cli/Commands/BundleCommands/BundlePlanCommand.cs`, `PublishBundleCommand.cs` |
+| `bundles releases` | `cli/cli/Commands/BundleCommands/BundleReleasesCommand.cs` |
+| Server: who may publish a public bundle | BeamableAPI `BeamableShared/Services/Beamo/Bundles/BundleService.cs` (`ThrowIfPublicNotAllowed`) |
+| Server: publishers allow list routes | BeamableAPI `BeamableGateway/Controllers/BeamoBundleAdminController.cs` |
+| A workflow that publishes a workspace | agentic-portal `.github/workflows/publish-bundles.yml` |
+
+## Business Goals Constraints
+
+- Each environment has its own catalog. A bundle published on dev does not exist on staging: publish it there too, from the same workspace.
+- A bundle's namespace is the publishing org's alias on that host. To publish the same `@<alias>/<name>` on another environment, the org there must have the same alias.
+- A bundle can only depend on public bundles, so a dependency is published and public before the bundle that needs it.
+- Only orgs on the environment's publishers allow list can make a bundle public, or publish to a public one. Any org can publish private bundles.
+- Another org can acquire and install a bundle only when it is public and has a release.
+
+## Performance Constraints
+
+| Limit | Value | Source |
+|---|---|---|
+| Bundles published at once | 1 by hand; 2 in the workflow | The workflow's `max-parallel` |
+| Projects built at once within one bundle | 8 | `--max-parallel-count` |
+| Uploads at once within one bundle | 6 | `--max-concurrent-uploads` |
+| A saved plan stays valid | Until the bundle gets another release | `publish` refuses a plan made against an older latest release |
+
+## Usage Guide
+
+Pass `-q` on every command: `publish` otherwise waits for a typed `yes`.
+
+### 1. Point the workspace at the environment
+
+| Environment | Host |
+|---|---|
+| dev | `https://dev.api.beamable.com` |
+| staging | `https://staging.api.beamable.com` |
+| production | `https://api.beamable.com` |
+
+```
+beam_exec("config -q")     # the current host, cid and pid: keep them to switch back
+beam_exec("init --host https://staging.api.beamable.com --cid <cid> --pid <pid> --email <email> --password <password> -q")
+```
+
+- `--host` takes the full URL. Ask the user which environment; never pick production yourself.
+- The user types the login themself, or sets `BEAM_HOST`, `BEAM_CID`, `BEAM_PID` and `BEAM_REFRESH_TOKEN` in the shell that started the MCP server. Never ask for a password in chat.
+- `create` and `update` need an org admin; `publish` needs a developer.
+{{ if commands["init"] }}
+| `beam init` option | Type | Description |
+|---|---|---|
+{{ for opt in commands["init"].options }}| `{{ opt.name }}` | {{ opt.type }} | {{ opt.description }} |
+{{ end }}{{ end }}
+
+### 2. Order the bundles
+
+```
+beam_exec("bundles list -q")     # local: the workspace's bundles; published: the org's catalog, with visibility
+```
+
+Read each `<name>.beam.bundle.json` and sort so that every bundle comes after the bundles in its `dependencies` with `"kind": "hard"` that this workspace authors. A dependency from another org must already be public on this host.
+
+### 3. Publish each bundle, one at a time
+
+```
+beam_exec("bundles releases <name> --limit 1 -q")                 # no release: create the name first
+beam_exec("bundles create <name> --visibility public -q")         # first publish only
+beam_exec("bundles plan <name> -q")
+beam_exec("bundles publish <name> --from-latest-plan -c \"<why>\" -q")
+beam_exec("bundles releases <name> --limit 1 -q")                 # the version went up
+```
+
+- `create` on a name that exists answers `BundleNameTaken`: go on to `plan`.
+- Show the plan's `changes` to the user before publishing. `isNoOp: true` means the content equals the latest release: skip `publish`.
+- `plan` and `publish` can exit 0 on a failure. A line with `"type":"error"` in the output is the failure.
+- For a later release, pass `--compatible-since <component>=<version>` for each changed component that stays compatible, or installations won't auto-update to it. Each component keeps the mark its last release gave it (`compatibleSince` in `bundles releases`); a component with none starts at the latest version.
+- A portal extension that links libraries with `file:` needs `npm install` run in each of those library folders first, or its build fails and the plan reports it as not built.
+
+### 4. Check visibility
+
+```
+beam_exec("bundles list -q")
+beam_exec("bundles update <name> --visibility public -q")     # an existing private bundle
+```
+
+Confirm with the user before making a bundle public: every org on the environment can acquire it from then on.
+
+### 5. Switch back
+
+```
+beam_exec("init --host <old host> --cid <old cid> --pid <old pid> --no-token-save -q")
+```
+
+### With a GitHub Actions workflow
+
+A workflow publishes what is on its branch, so merge first. The one in agentic-portal takes these inputs:
+
+| Input | Value |
+|---|---|
+| `environment` | `dev` or `staging`: the GitHub environment that holds `BEAM_USERNAME`, `BEAM_PASSWORD` (secrets) and `BEAM_CID`, `BEAM_PID` (variables) |
+| `cli_version` | A `Beamable.Tools` version on nuget.org |
+| `compatible` | Marks every changed component compatible, as in step 3 |
+| `plan_only` | Plans every bundle and publishes nothing |
+| `new_bundle_visibility` | `private` or `public`, for a bundle with no release yet |
+
+```
+gh workflow run publish-bundles.yml -f environment=staging -f cli_version=<version> -f new_bundle_visibility=public -f plan_only=true
+gh run watch
+```
+
+Run it with `plan_only=true` first and show the user the run's summary table (bundle, result, version, changes). Run it again with `plan_only=false` after they agree.
+
+### Errors
+
+| Error | Meaning | Fix |
+|---|---|---|
+| `BundlePublisherNotAllowed` (403) | The org is not on the environment's publishers allow list | A Beamable admin adds the org in Backstage, Bundles > Publishers, on that environment |
+| `BundleNotOwned` (403) | The name belongs to another org | The org's alias on this host is not the bundles' namespace |
+| `BundleDepNotPublic` (400) | A dependency is private | Publish the dependency first and make it public |
+| `BundleNameTaken` (409) | `create` on a name that exists | Go on to `plan` |
+| 401 or 403 on every command | The login is for another host, or lacks the role | Log in on this host as an admin of the publishing org |

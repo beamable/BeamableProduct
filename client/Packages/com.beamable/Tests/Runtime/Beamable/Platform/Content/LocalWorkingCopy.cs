@@ -98,6 +98,9 @@ namespace Beamable.Platform.Tests.Content
 	public class LocalReentrantRegressionContent : ContentObject, ISerializationCallbackReceiver
 	{
 		public int amount;
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static Action<LocalReentrantRegressionContent> AfterDeserialize;
 		public void OnBeforeSerialize() { }
 		public void OnAfterDeserialize() => AfterDeserialize?.Invoke(this);

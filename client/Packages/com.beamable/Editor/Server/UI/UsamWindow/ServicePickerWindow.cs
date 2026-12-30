@@ -10,6 +10,9 @@ namespace Beamable.Editor.Microservice.UI2
 {
 	public class ServicePickerWindow : EditorWindow
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		public static bool isOpen;
 		public UsamWindow usamWindow;
 		public Vector2 scrollPosition;

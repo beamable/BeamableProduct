@@ -1,0 +1,61 @@
+### ToJson
+{"title":"top \"level\"","child":{"name":"only","count":1},"children":[{"name":"a","count":1},{"name":"b\n","count":2}],"scores":{"x":1,"y":2}}
+### ToSmallerJson
+{"title":"top \"level\"","child":{"name":"only","count":1},"children":[{"name":"a","count":1},{"name":"b\n","count":2}],"scores":{}}
+### Serialize
+Dictionary<String,Object>{"title":"top \"level\"","child":Dictionary<String,Object>{"name":"only","count":Int32(1)},"children":List<Dictionary<String,Object>>[Dictionary<String,Object>{"name":"a","count":Int32(1)},Dictionary<String,Object>{"name":"b\u000a","count":Int32(2)}],"scores":Dictionary<String,Object>{}}
+### FromJson
+Parent("top \"level\"",Child("only",1),List<Child>[Child("a",1),Child("b\u000a",2)],Dictionary<String,Int32>{"x":Int32(1),"y":Int32(2)})
+### FromJson of ToSmallerJson
+Parent("top \"level\"",Child("only",1),List<Child>[Child("a",1),Child("b\u000a",2)],Dictionary<String,Int32>{})
+### Copy
+Parent("top \"level\"",Child("only",1),List<Child>[Child("a",1),Child("b\u000a",2)],Dictionary<String,Int32>{})
+### FromJson empty object
+Parent(null,null,null,null)
+### FromJson unknown keys
+Parent("t",Child("n",0),null,null)
+### FromJson array
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: [1,2]
+### FromJson array / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson number
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: 12
+### FromJson number / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson text
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: "x"
+### FromJson text / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson null
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: null
+### FromJson null / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson empty
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: 
+### FromJson empty / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson not json
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: nope
+### FromJson not json / throwOnInvalidJson
+THROWS ArgumentException
+### FromJson cut short
+null
+  LOG error: Could not deserialize json into type Beamable.SmallerJSON.Tests.Streams.Parent: {"title":"t"
+### FromJson cut short / throwOnInvalidJson
+THROWS ArgumentException
+### JsonSaveStream array of values
+["ignored":1,"ignored":"two"]
+### JsonSaveStream no wrapper
+"a":1,"b":"two"
+### JsonSaveStream empty object
+{}
+### Delete entries by id
+List<Entry>[Entry(1,"one",10),Entry(3,"three",30)]
+### Delete nothing
+List<Entry>[Entry(1,"one",10)]

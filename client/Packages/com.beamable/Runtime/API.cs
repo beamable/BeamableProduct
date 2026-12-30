@@ -235,8 +235,11 @@ namespace Beamable
 	/// ![img beamable-logo]
 	///
 	/// </summary>
-	public class API
+	public partial class API
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static Promise<IBeamableAPI> _instance;
 
 		/// <summary>

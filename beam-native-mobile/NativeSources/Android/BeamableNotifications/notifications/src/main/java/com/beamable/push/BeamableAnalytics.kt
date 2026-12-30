@@ -122,7 +122,9 @@ object BeamableAnalytics {
         val event = PendingFunnel.from(intent, type, offer)
         executor.execute {
             try {
-                postFunnel(appContext, event, persistOnFailure = true)
+                if (postFunnel(appContext, event, persistOnFailure = true) == -1) {
+                    FunnelReplayJob.schedule(appContext)
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "funnel post failed: ${t.message}")
                 PushManager.dispatchError("analytics_funnel", t.message ?: t.toString())
@@ -132,31 +134,39 @@ object BeamableAnalytics {
     }
 
     /**
-     * Drains all persisted funnel events and re-POSTs each on the background executor (the
-     * "connected to Beamable" replay trigger). Replay failures are NOT re-persisted
-     * ([persistOnFailure]=false) to avoid an unbounded retry loop. Best-effort.
+     * Drains all persisted funnel events and re-POSTs each on the background executor. The
+     * "connected to Beamable" trigger (configureAuth) does NOT re-persist failures, to avoid an
+     * unbounded retry loop; the network-back job ([FunnelReplayJob]) does, and [onDone] tells it
+     * whether any POST failed on transport so JobScheduler retries with backoff. Best-effort.
      */
-    fun flushPendingFunnel(context: Context) {
+    fun flushPendingFunnel(
+        context: Context,
+        persistOnFailure: Boolean = false,
+        onDone: ((transportFailed: Boolean) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         executor.execute {
+            var transportFailed = false
             val pending = drainPendingFunnel(appContext)
             for (event in pending) {
                 try {
-                    postFunnel(appContext, event, persistOnFailure = false)
+                    if (postFunnel(appContext, event, persistOnFailure) == -1) transportFailed = true
                 } catch (t: Throwable) {
                     Log.w(TAG, "funnel replay failed: ${t.message}")
                 }
             }
+            onDone?.invoke(transportFailed)
         }
     }
 
     // ---- Core POST -----------------------------------------------------------
 
+    /** Returns the final HTTP status, -1 on transport failure, or 0 when no POST was attempted. */
     private fun postFunnel(
         context: Context,
         event: PendingFunnel,
         persistOnFailure: Boolean
-    ) {
+    ): Int {
         val intent = event.toIntentData()
         Log.i(TAG, "postFunnel ${event.funnelType.name}: start (gamerTag=${intent.gamerTag}, cidPid=${intent.cidPid})")
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -168,15 +178,15 @@ object BeamableAnalytics {
             Log.i(TAG, "no cid/pid scope yet; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no scope; queued for replay")
-            return
+            return 0
         }
-        val gamerTag = intent.gamerTag ?: return
+        val gamerTag = intent.gamerTag ?: return 0
         val host = prefs.getString(KEY_HOST, null)?.trimEnd('/') ?: run {
             // Unrecoverable for now (not connected to Beamable yet): persist for replay.
             Log.i(TAG, "no host in prefs; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no host; queued for replay")
-            return
+            return 0
         }
 
         // Mirrors iOS's single-retry semantics: AT MOST ONE refresh round-trip per send. If
@@ -188,7 +198,7 @@ object BeamableAnalytics {
             Log.i(TAG, "no access token; persisting funnel for replay")
             if (persistOnFailure) appendPendingFunnel(context, event)
             PushManager.dispatchFunnelResult(event.funnelType.label, false, 0, "no token; queued for replay")
-            return
+            return 0
         }
         var accessToken = auth.token
         val alreadyRefreshed = auth.refreshed
@@ -217,21 +227,22 @@ object BeamableAnalytics {
                 Log.w(TAG, "funnel POST rejected after proactive refresh; persisting for replay")
                 if (persistOnFailure) appendPendingFunnel(context, event)
                 PushManager.dispatchFunnelResult(event.funnelType.label, false, code, "auth rejected; queued for replay")
-                return
+                return code
             }
             // Token looked valid but the server rejected it; refresh ONCE and retry the POST ONCE.
             val refreshed = refreshAccessToken(prefs, host, cid, pid) ?: run {
                 if (persistOnFailure) appendPendingFunnel(context, event)
                 PushManager.dispatchFunnelResult(event.funnelType.label, false, code, "token refresh failed; queued for replay")
-                return
+                return code
             }
             accessToken = refreshed
             code = doPost(primaryUrl, body, accessToken, scope)
         }
 
         // The gateway route is missing/unroutable (e.g. an older backend): fall back rather than
-        // drop the event. Auth failures are NOT retried here — the token was already proven above.
-        if (code !in 200..299 && code != HttpURLConnection.HTTP_UNAUTHORIZED &&
+        // drop the event. Auth failures are NOT retried here — the token was already proven above —
+        // and neither are transport failures (-1): the fallback is on the same host.
+        if (code !in 200..299 && code != -1 && code != HttpURLConnection.HTTP_UNAUTHORIZED &&
             code != HttpURLConnection.HTTP_FORBIDDEN
         ) {
             Log.i(TAG, "analytics endpoint unavailable (HTTP $code); falling back to report route")
@@ -245,6 +256,7 @@ object BeamableAnalytics {
         } else {
             PushManager.dispatchFunnelResult(event.funnelType.label, true, code, "ok")
         }
+        return code
     }
 
     /** Result of [currentAccessToken]: the usable token plus whether a refresh was performed. */

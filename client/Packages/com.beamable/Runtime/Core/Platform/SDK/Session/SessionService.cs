@@ -70,7 +70,7 @@ namespace Beamable.Api.Sessions
 	/// </summary>
 	public class SessionService : ISessionService
 	{
-		private static long TTL_MS = 60 * 1000;
+		private const long TTL_MS = 60 * 1000;
 
 		private UnityUserDataCache<Session> cache;
 		private IBeamableRequester _requester;

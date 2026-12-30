@@ -24,9 +24,8 @@ namespace Beamable.Editor.Content
 
 		#region Reuseable arrays
 
-		private static int _monthNum = 1;
 		private static readonly GUIContent[] monthNames =
-			DateTimeFormatInfo.InvariantInfo.MonthNames.Select(s => new GUIContent($"{(_monthNum++).ToString("00")} - {s}")).ToArray();
+			DateTimeFormatInfo.InvariantInfo.MonthNames.Select((month, index) => new GUIContent($"{index + 1:00} - {month}")).ToArray();
 
 		private static readonly int[] monthsArray = GetIncrementalArray(1, 12);
 		private static readonly int[] days28Array = GetIncrementalArray(1, 28);

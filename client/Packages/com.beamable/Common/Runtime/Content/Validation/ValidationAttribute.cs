@@ -32,6 +32,9 @@ namespace Beamable.Common.Content.Validation
 	[AttributeUsage(AttributeTargets.Field, AllowMultiple = true)]
 	public abstract class ValidationAttribute : PropertyAttribute
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static readonly List<Type> numericTypes = new List<Type>
 	  {
 		 typeof(byte),

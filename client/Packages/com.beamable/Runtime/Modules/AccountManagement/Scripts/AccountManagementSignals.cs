@@ -83,7 +83,7 @@ namespace Beamable.AccountManagement
 		}
 	}
 
-	public class ThirdPartyLoginResponse
+	public partial class ThirdPartyLoginResponse
 	{
 		public string AuthToken;
 		public readonly bool Cancelled;
@@ -124,6 +124,10 @@ namespace Beamable.AccountManagement
 		public static ThirdPartyLoginResponse NoCredentialFound() =>
 			new ThirdPartyLoginResponse(null, true, false, true);
 
+#if UNITY_6000_7_OR_NEWER
+		// The legacy cancellation object has a writable AuthToken.
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static ThirdPartyLoginResponse CANCELLED = new ThirdPartyLoginResponse(null, true);
 	}
 
@@ -139,7 +143,10 @@ namespace Beamable.AccountManagement
 	}
 
 	[HelpURL(Constants.URLs.Documentations.URL_DOC_ACCOUNT_HUD)]
-	public class AccountManagementSignals : DeSignalTower
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
+	public partial class AccountManagementSignals : DeSignalTower
 	{
 #pragma warning disable CS0649
 		[SerializeField] private AccountForgotPassword _accountForgotPassword;

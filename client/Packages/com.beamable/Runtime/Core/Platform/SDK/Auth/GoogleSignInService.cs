@@ -33,6 +33,10 @@ namespace Beamable.Platform.SDK.Auth
 	/// </code>
 	/// </para>
 	/// </remarks>
+#if UNITY_6000_7_OR_NEWER
+	// ResetStaticState owns the pending requests and request counter.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class GoogleSignInService
 	{
 		/// <summary>

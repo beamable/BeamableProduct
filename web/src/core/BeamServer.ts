@@ -55,6 +55,7 @@ export class BeamServer extends ServerServicesMixin(BeamBase) {
       tokenStorage: this.tokenStorage,
       useSignedRequest: !isBrowserEnv() && (config.useSignedRequest ?? false),
       pid: this.pid,
+      cid: this.cid,
     });
   }
 

@@ -18,7 +18,7 @@ namespace Beamable.Common.Api.Leaderboards
 		public IUserContext UserContext { get; }
 		protected IDependencyProvider Provider { get; }
 
-		private static long TTL_MS = 60 * 1000;
+		private const long TTL_MS = 60 * 1000;
 		private Dictionary<string, UserDataCache<RankEntry>> caches = new Dictionary<string, UserDataCache<RankEntry>>();
 
 		private Dictionary<string, LeaderboardAssignmentInfo> _assignmentCache =

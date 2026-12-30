@@ -34,6 +34,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "beamable.otel.common", "bea
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "unrealenginestubs", "..\microservice\unrealenginestubs\unrealenginestubs.csproj", "{3A7C8FE6-D91C-484A-BA0C-EA514788611F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Beamable.SmallerJSON", "..\smallerjson\Beamable.SmallerJSON\Beamable.SmallerJSON.csproj", "{00848B6E-BB39-4B22-9C25-F77301C92B28}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Beamable.SmallerJSON.Tests", "..\smallerjson\Beamable.SmallerJSON.Tests\Beamable.SmallerJSON.Tests.csproj", "{B2D68FE7-43A8-42CE-89B7-E244E2668585}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -118,5 +122,13 @@ Global
 		{9934B0A1-F36E-4717-A8AF-0B397DE12955}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9934B0A1-F36E-4717-A8AF-0B397DE12955}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9934B0A1-F36E-4717-A8AF-0B397DE12955}.Release|Any CPU.Build.0 = Release|Any CPU
+		{00848B6E-BB39-4B22-9C25-F77301C92B28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{00848B6E-BB39-4B22-9C25-F77301C92B28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{00848B6E-BB39-4B22-9C25-F77301C92B28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{00848B6E-BB39-4B22-9C25-F77301C92B28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2D68FE7-43A8-42CE-89B7-E244E2668585}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2D68FE7-43A8-42CE-89B7-E244E2668585}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2D68FE7-43A8-42CE-89B7-E244E2668585}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2D68FE7-43A8-42CE-89B7-E244E2668585}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

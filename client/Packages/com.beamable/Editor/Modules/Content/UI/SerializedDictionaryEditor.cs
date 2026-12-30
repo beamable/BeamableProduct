@@ -14,6 +14,9 @@ namespace Beamable.Editor.Content.UI
 #endif
 	public class SerializedDictionaryStringToSomethingEditor2 : PropertyDrawer
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<Type, Func<object>> _typeToDefaultInstance = new Dictionary<Type, Func<object>>()
 		{
 			[typeof(int)] = () => default(int),

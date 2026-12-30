@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { saveToken } from '@/core/BeamUtils';
+import { createStandaloneRequester, saveToken } from '@/core/BeamUtils';
 import type { TokenStorage } from '@/platform/types/TokenStorage';
 import type { TokenResponse } from '@/__generated__/schemas';
 
@@ -26,5 +26,45 @@ describe('saveToken()', () => {
         }),
       );
     });
+  });
+});
+
+describe('createStandaloneRequester()', () => {
+  it('aborts a request after the given timeout instead of the default', async () => {
+    const fetchMock = vi.fn(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+    try {
+      const requester = createStandaloneRequester({
+        cid: '123',
+        pid: 'DE_1',
+        timeout: 60_000,
+        tokenStorage: {} as unknown as TokenStorage,
+      });
+      let outcome = 'pending';
+      const call = requester
+        .request({ url: '/slow' })
+        .catch((e: Error) => {
+          outcome = e.message;
+        });
+
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(outcome).toBe('pending');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await call;
+      expect(outcome).toMatch(/timed out after 60000ms/);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

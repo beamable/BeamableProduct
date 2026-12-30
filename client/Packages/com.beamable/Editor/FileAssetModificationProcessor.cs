@@ -8,6 +8,9 @@ namespace Beamable.Editor
 	/// <summary>
 	/// Beamable may have types that try to serialize and save themselves, but they shouldn't. This class will prevent them from attempting to save.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class FileModificationWarning : UnityEditor.AssetModificationProcessor
 	{
 		public const string PREFIX = "Packages/com.beamable";

@@ -9,10 +9,13 @@ namespace Beamable.Announcements
 	public class ToggleEvent : DeSignal<bool> { }
 
 	[HelpURL(Documentations.URL_DOC_ANNOUNCEMENTS_FLOW)]
-	public class AnnouncementSignals : DeSignalTower
+	public partial class AnnouncementSignals : DeSignalTower
 	{
 		[Header("Flow Events")] public ToggleEvent OnToggleAnnouncement;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		private static bool _toggleState;
 
 		public static bool ToggleState => _toggleState;

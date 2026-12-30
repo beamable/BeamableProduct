@@ -18,12 +18,35 @@ public static class UnityProjectUtil
 	/// <param name="csProjPath"></param>
 	/// <param name="targetUnityPath"></param>
 	/// <returns></returns>
-	public static CopyProjectSrcToUnityCommandOutput CopyProject(string srcFolder, string targetUnityPath, UnityMetaSnapshot snapshot = null)
+	public static CopyProjectSrcToUnityCommandOutput CopyProject(string srcFolder, string targetUnityPath, UnityMetaSnapshot snapshot = null, IEnumerable<ExtraSource> extraSources = null)
 	{
 		Log.Debug($"Copying src files from {srcFolder} to {targetUnityPath}");
 
 		// TODO: at some point, this may be too much memory to hold all at once if we are copying an absolutely massive project. In that case, consider a streaming approach.
 		var sourceFiles = Enumerable.ToList<GeneratedFileDescriptor>(GetAllSourceInDirectory(srcFolder));
+
+		if (extraSources != null)
+		{
+			// every destination is checked before the first file is written, so that a bad entry
+			// does not leave a copy that is half done.
+			extraSources = extraSources.ToList();
+			foreach (var extraSource in extraSources)
+			{
+				ResolveInside(targetUnityPath, extraSource.relativeDst, "extra-source relativeDst");
+			}
+
+			foreach (var extraSource in extraSources)
+			{
+				Log.Debug($"Copying extra src files from {extraSource.srcFolder} to {Path.Combine(targetUnityPath, extraSource.relativeDst)}");
+				foreach (var file in GetAllSourceInDirectory(Path.GetFullPath(extraSource.srcFolder)))
+				{
+					// the file name is relative to the target folder, and it is also the seed for the
+					// meta guid, so prefixing it keeps the guid a file had when it lived in the main source.
+					file.FileName = Path.Combine(extraSource.relativeDst, file.FileName);
+					sourceFiles.Add(file);
+				}
+			}
+		}
 		var metaFiles = UnityCliGenerator.GenerateMetaFiles(sourceFiles);
 
 		WriteFilesAtDirectory(targetUnityPath, sourceFiles);
@@ -37,6 +60,53 @@ public static class UnityProjectUtil
 		{
 			filesCopied = sourceFiles.Count
 		};
+	}
+
+	/// <summary>
+	/// Resolve a relative path against a folder, and check that the result is that folder or
+	/// something inside it. A path such as <c>../elsewhere</c> or <c>Runtime/../..</c> is relative
+	/// and still leads out of the folder; the copy would then delete and write source and meta
+	/// files at a place nobody chose.
+	///
+	/// Links are not followed. The check is about the path that is written, not about where a
+	/// link in it may lead.
+	/// </summary>
+	/// <param name="root">the folder the result has to stay in</param>
+	/// <param name="relative">a path relative to <paramref name="root"/></param>
+	/// <param name="what">what the path is, for the message of the exception</param>
+	/// <returns>the full path</returns>
+	/// <exception cref="CliException">when the path leads out of <paramref name="root"/></exception>
+	public static string ResolveInside(string root, string relative, string what)
+	{
+		var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+
+		// a rooted path makes Path.Combine drop the root, and then fails the check below.
+		var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(fullRoot, relative)));
+
+		var isInside = fullPath == fullRoot ||
+		               fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+		if (!isInside)
+		{
+			throw new CliException($"given {what} must stay inside the target folder. {what}=[{relative}] resolves to [{fullPath}], which is outside of [{fullRoot}]");
+		}
+
+		return fullPath;
+	}
+
+	/// <summary>
+	/// A source folder that lives outside the main source folder given to <see cref="CopyProject"/>.
+	/// </summary>
+	public class ExtraSource
+	{
+		/// <summary>
+		/// The folder to copy .cs files from.
+		/// </summary>
+		public string srcFolder;
+
+		/// <summary>
+		/// Where the files go, relative to the folder the main source is copied into.
+		/// </summary>
+		public string relativeDst;
 	}
 
 	/// <summary>
@@ -57,8 +127,10 @@ public static class UnityProjectUtil
 			}
 			else
 			{
+				// a new directory must stay writable. On macOS and Linux a read only directory rejects
+				// the file that is about to be written into it, so the copy would fail on the first
+				// folder that did not exist yet.
 				Directory.CreateDirectory(dir);
-				File.SetAttributes(dir, FileAttributes.ReadOnly);
 			}
 			
 			if (File.Exists(fullPath))

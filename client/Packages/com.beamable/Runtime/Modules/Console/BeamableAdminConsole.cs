@@ -11,8 +11,11 @@ using UnityEngine.InputSystem;
 
 namespace Beamable.Console
 {
-	public class BeamableAdminConsole : MonoBehaviour
+	public partial class BeamableAdminConsole : MonoBehaviour
 	{
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+#endif
 		public static BeamableAdminConsole Instance { get; private set; }
 		public event Action<string> OnLogLine;
 		public bool IsActive => _isActive;
