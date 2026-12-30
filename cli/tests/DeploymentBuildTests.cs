@@ -940,6 +940,29 @@ public class DeploymentBuildTests
     }
 
     [Test]
+    public async Task AGeneratorThatWaitedForItsTurnReadsTheCurrentDocuments()
+    {
+        var a = Service("A");
+        WriteSpec(a.OpenApiPath, "A");
+        var clients = Extension("Extension", "A");
+        using var release = new ManualResetEventSlim();
+        using var holding = new ManualResetEventSlim();
+        var first = Task.Run(() => PortalClientSet.Publish(Path.Combine(_root, "Extension"), () =>
+        {
+            holding.Set();
+            Assert.That(release.Wait(TimeSpan.FromSeconds(30)), Is.True);
+            return (new List<WebClientCodeGenerator>(), new List<string>());
+        }));
+        Assert.That(holding.Wait(TimeSpan.FromSeconds(30)), Is.True);
+        var second = Task.Run(() => GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A" }, null));
+        await Task.Delay(500); // Long enough to read the document if it were read before the lock.
+        File.WriteAllText(a.OpenApiPath, File.ReadAllText(a.OpenApiPath).Replace("AResult", "NewerResult"));
+        release.Set();
+        await Task.WhenAll(first, second);
+        Assert.That(File.ReadAllText(Path.Combine(clients, "AClient.ts")), Does.Contain("Types.NewerResult"));
+    }
+
+    [Test]
     public async Task EachExtensionGetsOnePassWithAllClientsAndFederationData()
     {
         var a = Service("A");
@@ -980,61 +1003,90 @@ public class DeploymentBuildTests
         Assert.That(File.ReadAllText(index), Does.Contain("export type AResult"));
     }
 
-    [Test]
-    public async Task PartialPortalClientsTypeCheckBeforeAndAfterRecovery()
+    /// <summary>Type-checks a consumer that expects each client's <c>get</c> to return the given type.</summary>
+    private static async Task TypeCheck(string clients, params (string Service, string Dto)[] expected)
     {
         // Use the compiler pinned by cli/local-web/pnpm-lock.yaml. No compiler is shipped with the CLI.
         var compiler = Environment.GetEnvironmentVariable("BEAM_TEST_TSC") ?? Path.GetFullPath(Path.Combine(
             TestContext.CurrentContext.TestDirectory, "../../../../local-web/node_modules/typescript/bin/tsc"));
         if (!File.Exists(compiler)) Assert.Ignore("Install cli/local-web dependencies or set BEAM_TEST_TSC to typescript/bin/tsc.");
+        File.WriteAllText(Path.Combine(clients, "sdk.d.ts"), """
+            declare module '@beamable/sdk' {
+              export interface BeamBase {}
+              export interface BeamZoneSdk {}
+              export class BeamMicroServiceClient {
+                constructor(beam: BeamBase | BeamZoneSdk);
+                request<T>(args: unknown): Promise<T>;
+              }
+            }
+            """);
+        File.WriteAllText(Path.Combine(clients, "consumer.ts"), "import * as Types from './types';\n" + string.Concat(
+            expected.Select(e => $"import {{ {e.Service}Client }} from './{e.Service}Client'; declare const {e.Service}: {e.Service}Client; " +
+                                 $"export const {e.Service}Result: Promise<Types.{e.Dto}> = {e.Service}.get();\n")));
+        var start = new System.Diagnostics.ProcessStartInfo("node")
+        {
+            WorkingDirectory = clients, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            ArgumentList = { compiler, "--noEmit", "--strict", "--target", "es2020", "--module", "commonjs", "sdk.d.ts", "consumer.ts" }
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.That(process.ExitCode, Is.Zero, await output + await errors);
+    }
 
+    [Test]
+    public async Task PartialPortalClientsTypeCheckBeforeAndAfterRecovery()
+    {
         var a = Service("A");
         WriteSpec(a.OpenApiPath, "A");
         var clients = Extension("Partial", "A", "B");
         var independent = Extension("Independent", "A");
         Task Generate() => GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A" }, null);
-        async Task Check(string root, string dto, bool both)
-        {
-            File.WriteAllText(Path.Combine(root, "sdk.d.ts"), """
-                declare module '@beamable/sdk' {
-                  export interface BeamBase {}
-                  export interface BeamZoneSdk {}
-                  export class BeamMicroServiceClient {
-                    constructor(beam: BeamBase | BeamZoneSdk);
-                    request<T>(args: unknown): Promise<T>;
-                  }
-                }
-                """);
-            File.WriteAllText(Path.Combine(root, "consumer.ts"),
-                $"import {{ AClient }} from './AClient'; import * as Types from './types'; " +
-                $"declare const a: AClient; const result: Promise<Types.{dto}> = a.get();" +
-                (both ? "import { BClient } from './BClient'; declare const b: BClient; const second: Promise<Types.BResult> = b.get();" : ""));
-            var start = new System.Diagnostics.ProcessStartInfo("node")
-            {
-                WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-                ArgumentList = { compiler, "--noEmit", "--strict", "--target", "es2020", "--module", "commonjs", "sdk.d.ts", "consumer.ts" }
-            };
-            using var process = System.Diagnostics.Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            Assert.That(process.ExitCode, Is.Zero, await output + await errors);
-        }
 
         await Generate();
-        await Check(clients, "AResult", false);
+        await TypeCheck(clients, ("A", "AResult"));
+        // B has never had a client here, so A's client and types must keep following A's document.
+        var original = File.ReadAllText(a.OpenApiPath);
+        File.WriteAllText(a.OpenApiPath, original.Replace("AResult", "NewerResult"));
+        await Generate();
+        await TypeCheck(clients, ("A", "NewerResult"));
+        File.WriteAllText(a.OpenApiPath, original);
+
         var b = Service("B");
         b.ServiceScope = "zone";
         WriteSpec(b.OpenApiPath, "B");
         await Generate();
         File.Delete(b.OpenApiPath);
-        File.WriteAllText(a.OpenApiPath, File.ReadAllText(a.OpenApiPath).Replace("AResult", "ChangedResult"));
+        File.WriteAllText(a.OpenApiPath, original.Replace("AResult", "ChangedResult"));
         await Generate();
-        await Check(clients, "AResult", true);
-        await Check(independent, "ChangedResult", false);
+        await TypeCheck(clients, ("A", "AResult"), ("B", "BResult"));
+        await TypeCheck(independent, ("A", "ChangedResult"));
         WriteSpec(b.OpenApiPath, "B");
         await Generate();
-        await Check(clients, "ChangedResult", true);
+        await TypeCheck(clients, ("A", "ChangedResult"), ("B", "BResult"));
+    }
+
+    [Test]
+    public async Task ReorderedFieldsOfASharedTypeStillGenerateBothClients()
+    {
+        var a = Service("A");
+        var b = Service("B");
+        var clients = Extension("Both", "A", "B");
+        void Spec(BeamoServiceDefinition service, string properties)
+        {
+            WriteSpec(service.OpenApiPath, service.BeamoId);
+            File.WriteAllText(service.OpenApiPath, File.ReadAllText(service.OpenApiPath)
+                .Replace(service.BeamoId + "Result", service.BeamoId + ".SharedResult")
+                .Replace("\"value\":{\"type\":\"string\"}", properties));
+        }
+        const string value = "\"value\":{\"type\":\"string\"}";
+        const string count = "\"count\":{\"type\":\"integer\",\"format\":\"int32\"}";
+        Spec(a, value + "," + count);
+        Spec(b, count + "," + value);
+        await GeneratePortalExtensionClientsCommand.Generate(_manifest.ServiceDefinitions, new[] { "A", "B" }, null);
+        await TypeCheck(clients, ("A", "SharedResult"), ("B", "SharedResult"));
+        Assert.That(File.ReadAllText(Path.Combine(clients, "types", "index.ts")).Split("export type SharedResult"), Has.Length.EqualTo(2));
     }
 
     [Test]

@@ -4,6 +4,7 @@ using cli.Services;
 using Microsoft.OpenApi.Any;
 using Microsoft.OpenApi.Models;
 using NUnit.Framework;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -222,6 +223,48 @@ public class WebClientTypesTests
 		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext, manifest);
 		Assert.That(Directory.GetFiles(ext, "*.ts", SearchOption.AllDirectories), Is.EquivalentTo(before.Keys));
 		foreach (var pair in before) Assert.That(File.ReadAllBytes(pair.Key), Is.EqualTo(pair.Value));
+	}
+
+	private static OpenApiSchema Property(string kind) => kind switch
+	{
+		"string" => new OpenApiSchema { Type = "string" },
+		"int" => new OpenApiSchema { Type = "integer", Format = "int32" },
+		"ab" => new OpenApiSchema { Type = "string", Enum = { new OpenApiString("a"), new OpenApiString("b") } },
+		"ba" => new OpenApiSchema { Type = "string", Enum = { new OpenApiString("b"), new OpenApiString("a") } },
+		_ => throw new ArgumentOutOfRangeException(nameof(kind))
+	};
+
+	/// <summary>Order never makes two declarations differ. Names, types and requiredness do.</summary>
+	[TestCase("value:string,count:int", "count:int,value:string", true)]
+	[TestCase("value!:string,count:int", "count:int,value!:string", true)]
+	[TestCase("value:ab", "value:ba", true)]
+	[TestCase("value:string,count:int", "value:int,count:string", false)]
+	[TestCase("value!:string,count:int", "count!:int,value:string", false)]
+	[TestCase("value:string,count:int", "value:string,total:int", false)]
+	[TestCase("value:string,count:int", "value:string", false)]
+	public void SharedTypesAreComparedWithoutTheirOrder(string first, string second, bool same)
+	{
+		OpenApiDocument Declare(string service, string properties)
+		{
+			var doc = Doc(service, "Shared");
+			var schema = doc.Paths["/Get"].Operations[OperationType.Post].Responses["200"].Content["application/json"].Schema;
+			schema.Properties.Clear();
+			schema.Required.Clear();
+			foreach (var property in properties.Split(','))
+			{
+				var parts = property.Split(':');
+				var name = parts[0].TrimEnd('!');
+				schema.Properties[name] = Property(parts[1]);
+				if (parts[0].EndsWith('!')) schema.Required.Add(name);
+			}
+			return doc;
+		}
+
+		var ext = Extension("ext", "SvcA", "SvcB");
+		PortalExtensionAddDependencyCommand.GenerateDependenciesClients(ext,
+			Manifest(("SvcA", Declare("SvcA", first)), ("SvcB", Declare("SvcB", second))));
+		foreach (var name in new[] { "SvcAClient.ts", "SvcBClient.ts", Path.Combine("types", "index.ts") })
+			Assert.That(File.Exists(Path.Combine(ext, "beamable", "clients", name)), Is.EqualTo(same), name);
 	}
 
 	[Test]

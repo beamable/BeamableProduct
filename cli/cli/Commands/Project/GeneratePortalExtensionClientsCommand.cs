@@ -66,45 +66,52 @@ public class GeneratePortalExtensionClientsCommand : AppCommand<GeneratePortalEx
 
 		// Per extension rather than per service: `types/index.ts` is shared by all of an extension's
 		// clients, so every dependency's client is regenerated with it, not only the requested services.
-		await Parallel.ForEachAsync(extensionsToUpdate, parallelOptions, async (extension, cancellationToken) =>
+		await Parallel.ForEachAsync(extensionsToUpdate, parallelOptions, (extension, cancellationToken) =>
 		{
 			var extensionPath = extension.PortalExtensionDefinition.AbsolutePath;
 			using var timing = PublishTiming.Start("portal.clients", extension.BeamoId);
-			var generators = new List<WebClientCodeGenerator>();
-			var skippedDependencies = new List<string>();
-
-			foreach (var dependency in extension.PortalExtensionDefinition.MicroserviceDependencies.Distinct())
+			(List<WebClientCodeGenerator>, List<string>) Load()
 			{
-				if (string.IsNullOrWhiteSpace(dependency) || !micros.TryGetValue(dependency, out var ms))
+				var generators = new List<WebClientCodeGenerator>();
+				var skippedDependencies = new List<string>();
+
+				foreach (var dependency in extension.PortalExtensionDefinition.MicroserviceDependencies.Distinct())
 				{
-					skippedDependencies.Add(string.IsNullOrWhiteSpace(dependency) ? "<empty>" : dependency);
-					continue;
+					if (string.IsNullOrWhiteSpace(dependency) || !micros.TryGetValue(dependency, out var ms))
+					{
+						skippedDependencies.Add(string.IsNullOrWhiteSpace(dependency) ? "<empty>" : dependency);
+						continue;
+					}
+
+					var path = specPaths != null && specPaths.TryGetValue(dependency, out var current) ? current : ms.OpenApiPath;
+					// The lock belongs to this thread, so the read can't be awaited.
+					(bool hasOpenApiDocument, OpenApiDocument document) = BeamoServiceDefinition.TryGetOpenApiDocument(path,
+						specPaths == null ? null : $"the {ms.BeamoId} client of {extension.BeamoId}").GetAwaiter().GetResult();
+
+					if (!hasOpenApiDocument)
+					{
+						skippedDependencies.Add(ms.BeamoId);
+						continue;
+					}
+
+					if (ms.IsZoneScoped && !extension.IsZoneScoped)
+					{
+						Log.Warning("Realm-scoped portal extension {extension} depends on zone-scoped microservice {beamoId}; " +
+						            "a realm extension has no zone SDK to call it with.",
+							new object[] { extension.BeamoId, ms.BeamoId });
+					}
+
+					// The client binds to the SDK type that routes to the service's own scope, whatever the
+					// extension's scope is (a zone extension calls a realm service via assumeRealm's BeamBase).
+					generators.Add(new WebClientCodeGenerator(document, "ts", WebClientCodeGenerator.AugmentTypeFor(ms)));
 				}
 
-				var path = specPaths != null && specPaths.TryGetValue(dependency, out var current) ? current : ms.OpenApiPath;
-				(bool hasOpenApiDocument, OpenApiDocument document) = await BeamoServiceDefinition.TryGetOpenApiDocument(path,
-					specPaths == null ? null : $"the {ms.BeamoId} client of {extension.BeamoId}");
-
-				if (!hasOpenApiDocument)
-				{
-					skippedDependencies.Add(ms.BeamoId);
-					continue;
-				}
-
-				if (ms.IsZoneScoped && !extension.IsZoneScoped)
-				{
-					Log.Warning("Realm-scoped portal extension {extension} depends on zone-scoped microservice {beamoId}; " +
-					            "a realm extension has no zone SDK to call it with.",
-						new object[] { extension.BeamoId, ms.BeamoId });
-				}
-
-				// The client binds to the SDK type that routes to the service's own scope, whatever the
-				// extension's scope is (a zone extension calls a realm service via assumeRealm's BeamBase).
-				generators.Add(new WebClientCodeGenerator(document, "ts", WebClientCodeGenerator.AugmentTypeFor(ms)));
+				return (generators, skippedDependencies);
 			}
 
-			PortalClientSet.Publish(extensionPath, generators, skippedDependencies);
+			PortalClientSet.Publish(extensionPath, Load);
 			timing?.Finish();
+			return ValueTask.CompletedTask;
 		});
 	}
 }

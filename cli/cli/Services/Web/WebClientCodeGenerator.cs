@@ -35,6 +35,7 @@ public class WebClientCodeGenerator
 	private readonly HashSet<string> _schemas = new();
 	// The DTO types this client references as `Types.X`; written to `types/index.ts` by GenerateClientTypes.
 	private readonly List<TsTypeAlias> _clientTypes = new();
+	private readonly string _serviceName;
 
 	private static readonly List<string> CallableMethodsToGenerate = new()
 	{
@@ -61,7 +62,7 @@ public class WebClientCodeGenerator
 		IsTypeScript = string.Equals(langType, "typescript", StringComparison.OrdinalIgnoreCase) ||
 		               string.Equals(langType, "ts", StringComparison.OrdinalIgnoreCase);
 		_augmentType = augmentType.ToString();
-		var serviceName = document.Info.Title;
+		var serviceName = _serviceName = document.Info.Title;
 		var serviceClientClassName = $"{serviceName}Client";
 		var tsClass = new TsClass(serviceClientClassName);
 
@@ -358,18 +359,18 @@ public class WebClientCodeGenerator
 	}
 
 	// Standalone web generation retains its first-declaration behavior. A portal extension
-	// also needs to know when two clients disagree about a shared type.
+	// also needs to know when two clients disagree about a shared type. Order is not a disagreement.
 	internal static string RenderTypes(IEnumerable<WebClientCodeGenerator> generators, out string conflict)
 	{
 		conflict = null;
 		var file = new TsFile("index");
-		var types = new Dictionary<string, TsTypeAlias>();
-		foreach (var type in generators.SelectMany(g => g._clientTypes))
+		var types = new Dictionary<string, (TsTypeAlias Alias, string Service)>();
+		foreach (var (type, service) in generators.SelectMany(g => g._clientTypes.Select(t => (t, g._serviceName))))
 		{
-			if (types.TryAdd(type.Name, type))
+			if (types.TryAdd(type.Name, (type, service)))
 				file.AddDeclaration(type);
-			else if (types[type.Name].Render() != type.Render())
-				conflict ??= type.Name;
+			else if (types[type.Name] is var first && first.Alias.Type.Shape() != type.Type.Shape())
+				conflict ??= $"{type.Name} (declared differently by {first.Service} and {service})";
 		}
 		return types.Count == 0 ? null : file.Render();
 	}
