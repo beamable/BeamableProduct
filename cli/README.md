@@ -27,19 +27,21 @@ local build as skipped.
   counts MSBuild Exec tasks. Each task can launch other processes internally.
 - `openapi.host_build` groups compatible projects. Marked C# project references can
   also require Release specs before the Unix publish. `openapi.run_and_build` covers
-  a per-service fallback, including compilation and execution.
+  a per-service fallback, including compilation and execution. These runs share build
+  outputs, so they go one at a time. `fallback.queue_wait` shows the time spent waiting.
+- `portal.clients` reports `reason=msbuild-owned` when the runtime's own hook generates the
+  clients. This applies to runtimes before 7.4.0, and to plans that leave out a service an
+  extension depends on. `msbuild.GeneratePortalExtensionClients` then shows each hook run.
 - `workspace.projects` includes MSBuild evaluation. Deployments share parsed SDK imports
   only within a single scan. `plan.remote_v2` fetches the snapshot for both planning
   views. Release still checks the remote checksum independently.
 - `collector.prepare` records a missing collector or configuration for compatible
   projects. The runtime still copies both files. Use `exec_tasks` on
   `msbuild.ResolveAndCopyCollectorFiles` to distinguish a command launch from a copy.
-- `publish.overlap` covers the Debug host build and Docker builds running together
-  after Unix staging. The CLI splits `--max-parallel-count` between them. The
-  `service.reference` phase follows both and includes federation reads. Sequential
-  builds, incomplete staging, custom Dockerfile instructions, and missing or
-  overridden Docker ignore rules retain the original order. Shared libraries can
-  overlap when the CLI can verify their standard Debug and intermediate output paths.
+- `publish.images` covers every Docker build, including services that still need their own
+  publish. The Debug build in `openapi.host_build` starts only after it finishes. A project or
+  package can redirect Debug output into a Docker context, and that must not replace the
+  Release files Docker reads. `service.reference` follows both and includes federation reads.
 - `release.images` reports `reason=no-images` when no selected service needs an image.
   Portal assets and the release manifest are still processed.
 - Compare repeated runs with the same project selection, runner and packages.

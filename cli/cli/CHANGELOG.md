@@ -7,15 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Fixed slow `beam deploy plan` and local `beam deploy release` builds on clean checkouts with portal extensions. The CLI now restores missing NuGet imports before checking which services support batched portal client generation. CI no longer needs a separate restore step to enable batching.
-- Eligible services now share OpenAPI generation on clean builds as they do on incremental builds. Federation discovery and portal clients use the same specifications, avoiding repeated builds of shared libraries. Projects with unsupported targets and plans that omit portal dependencies still use MSBuild's generation hooks.
-- Fixed deployment plans hanging after restore or publish when MSBuild workers kept output streams open. Solution paths containing spaces now work during publish.
-- Portal clients and federation discovery now follow custom output paths supplied by restored packages. When build outputs may overlap Docker inputs, the CLI now finishes packaging Release images before running Debug builds. This protects shared libraries and extra files copied by custom Dockerfiles.
-- Fixed portal client generation writing clients with missing or outdated TypeScript declarations. On a clean checkout, available clients and their types are generated together. If a dependency is missing and existing files could be affected, the CLI preserves them and warns how to regenerate.
-- Fixed duplicate portal client generation during deployment with older runtimes such as 7.2.3. When a service or shared project has a portal generation target the CLI cannot disable, MSBuild retains control of generation.
-
 ### Changed
 
 - **Breaking: the Message Rail federation contract (`IFederatedMessageRail<T>`).** `SendMessage` is gone: the platform only calls `SendMessageBatch`. An answer is one `MessageRailResult` per outreach id in `MessageRailSendResponse.results`, with a status from the closed set in `MessageRailContract` (`sent`, `optedOut`, `invalid`, `notConfigured`, `network`, `overCapacity`); the platform decides retries, so `retriable`, `sentPlayers`, `errorPlayersWithStatus`, `sentPayloadFed` and `params` are gone, and `durable` replaces `params["delivery"]`. `MessageRailPayload.content` (a JSON object) replaces `extraDataFed`, `trackId` is the page's group id and `externalSystemTrackId` is gone. `UnregisterUserWithMessageRail` takes `registrationData` (empty removes everything). A player never registered with a channel is `optedOut`; `unknown` is gone. `MessageRailResults` and `MessageRailPayload.ContentFor` are optional helpers. The `beam-message-rail-federation` skill describes the new contract.
@@ -33,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed slow `beam deploy plan` and local `beam deploy release` builds. Services now share one OpenAPI build, and federation discovery and portal clients use its documents, so shared libraries are no longer built again for each service. This also applies to clean checkouts, where the CLI first restores missing NuGet imports, so CI needs no separate restore step.
+- `beam deploy plan` and `beam deploy release` generate the clients of a portal extension once instead of once per service. This needs `Beamable.Microservice.Runtime` 7.4.0 or later and a plan that includes every service the extensions depend on. Otherwise MSBuild still generates them.
+- Fixed deployment plans hanging after a build when MSBuild workers kept output streams open. Solution paths containing spaces now work during publish.
+- Deployment plans build every Docker image before they start a Debug build, so a project or package that redirects its Debug output can't replace the Release files in an image.
+- Portal clients and federation discovery follow custom output paths supplied by restored packages.
+- Fixed portal client generation writing clients with missing or outdated TypeScript declarations. If a dependency has no OpenAPI document and existing clients could be affected, or if two services declare the same type differently, the CLI leaves the files as they are and says why. The order of fields doesn't count as a difference.
+- Cancelling a deployment plan also stops a running `dotnet publish`.
 - `JsonSerializable.ToJson` escapes keys, and writes control characters in a string as `\uXXXX`. Before, a key with a quote or a backslash, or a string with a control character, gave JSON that does not parse.
 - `Json.FormatJson` no longer removes a comma inside a string, and no longer breaks lines at brackets or escaped quotes inside a string.
 - Reading a list that holds a `null`, a `Gradient`, or a field written with `SerializeKnownList` through `JsonSerializable` no longer throws.
